@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.8.0 (pre-release)
+## 0.8.0
 
 All the changes from 0.7.8, and EQ on CarPlay with NEMESIS 1.17's LivePatch (tested on a PC, with
-real mounts and mount namespaces laid out as on a car with that setup; not yet tested on a car):
+real mounts and mount namespaces laid out as on a car with that setup, and on a Hyundai Tucson
+(NX4) with Enhanced Phone Projection 3.0.0 on NEMESIS 1.17: wireless CarPlay):
 
 ### EQ on CarPlay with Enhanced Phone Projection on NEMESIS 1.17 or later
 

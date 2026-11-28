@@ -29,13 +29,13 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](#eq-on-carplay-and-other-add-ons)).
 
-**Current version: 0.7.8**, tested on the Ioniq 5 below: 0.7.7 plus
-[stereo width and mono bass](#positional-sound), Expert bands on the mid or the side only, and a
-Positional Sound page that shows the width on the car. What changed: [CHANGELOG.md](CHANGELOG.md).
-
-**0.8.0 is a pre-release**: 0.7.8 plus EQ on CarPlay with Enhanced Phone Projection 3.x on NEMESIS
-1.17 or later ([why 0.7.8 cannot](#eq-on-carplay-and-other-add-ons)). On older NEMESIS, and on cars
-without Enhanced Phone Projection, it does what 0.7.8 does. It has not been tested on a car yet.
+**Current version: 0.8.0**: effectively the same as 0.7.8, updated to support EQ on CarPlay with
+Enhanced Phone Projection 3.x on NEMESIS 1.17 or later
+([why 0.7.8 cannot](#eq-on-carplay-and-other-add-ons)); on other setups it does what 0.7.8 does.
+0.8.0 is tested on the Tucson below (Enhanced Phone Projection 3.0.0 on NEMESIS 1.17), 0.7.8 on the
+Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](#positional-sound), Expert bands on the
+mid or the side only, and a Positional Sound page that shows the width on the car. What changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
@@ -45,6 +45,7 @@ without Enhanced Phone Projection, it does what 0.7.8 does. It has not been test
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
+| Hyundai Tucson (NX4) | South Korea | Not known | 260902 | 0.8.0: CarPlay (wireless) |
 
 No other car or software version has been tested, including Kia cars and other Genesis models with
 the same head unit. Other cars may have a different amplifier, audio driver, audio settings or
@@ -315,8 +316,9 @@ EQ Engine keeps out of their way:
   rescue stick take it off there too.
 - This needs NEMESIS 1.17 and a package that adds a file there: NEMESIS 1.17 on its own, HMG-API's
   wireless package, or Enhanced Phone Projection on older NEMESIS (which writes `/system` itself)
-  do not build such a layer, and EQ Engine works as before there. Not yet tested on a car with
-  Enhanced Phone Projection.
+  do not build such a layer, and EQ Engine works as before there. Tested with Enhanced Phone
+  Projection 3.0.0 on NEMESIS 1.17 on the Tucson in [Verified vehicles](#verified-vehicles), whose
+  zygote does run in a mount namespace of its own.
 
 ## The 48 kHz switch
 
@@ -450,7 +452,7 @@ With the EQ off, CarPlay's music is passed through untouched too.
   audio and CarPlay alike), and its Status page says why. If one has laid its own file over the
   CarPlay app's library, only EQ on CarPlay stays off, and the app tells you. HMG-API and its
   wireless package are fine: the tested car runs them. With **Enhanced Phone Projection 3.x on
-  NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 (a pre-release, not yet tested on a car):
+  NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 or later:
   0.7.8 and older keep it off there and wrongly say another package's file is in the way
   ([why](#eq-on-carplay-and-other-add-ons)). Android Auto and Bluetooth audio are not affected.
 - Do this **parked**, never while reversing. The install itself restarts nothing, but you restart
