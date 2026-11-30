@@ -75,7 +75,7 @@
 /* Parameters: 32-bit id; values are int32 arrays (little-endian, as the device is). */
 #define EQE_PARAM_STATS    2  /* r:  int32[EQE_STATS_COUNT], see eqe_get_stats() */
 #define EQE_PARAM_VERSION  3  /* r:  EQE_LIB_VERSION */
-#define EQE_PARAM_SETTINGS 10 /* rw: int32[EQE_SET_COUNT], see eqe_settings (layouts 1 and 2 are still taken) */
+#define EQE_PARAM_SETTINGS 10 /* rw: int32[21 + 4 * EQE_NX] (layout 4), see eqe_settings (layouts 1 and 2 are still taken) */
 #define EQE_PARAM_RESPONSE 11 /* r:  int32[EQE_NRESP] EQ response in 0.01 dB at eqe_resp_hz() */
 #define EQE_PARAM_GAINS    12 /* r:  int32[EQE_NB] solved filter gains in 0.01 dB (diagnostic) */
 #define EQE_PARAM_VHQ      13 /* r:  int32[8] very high quality converter status, see vhq_status() */
@@ -98,7 +98,6 @@ static void vhq_status(int32_t *v);
 #define EQE_NRESP 96
 #define EQE_NSPEC 48            /* live view bands, 20 Hz .. 20 kHz, log spaced */
 #define EQE_STATS_COUNT 28
-#define EQE_SET_COUNT (21 + 4 * EQE_NX) /* layout 4 */
 #define EQE_SET3_BYTES ((19 + 4 * EQE_NX) * 4) /* layout 3 (0.7.1 .. 0.7.7): no width, mono bass or band channels */
 #define EQE_SET2_BYTES (17 * 4)  /* layout 2 (0.6.6 .. 0.6.10): no Expert mode */
 #define EQE_SET1_BYTES (16 * 4)  /* layout 1 (0.4 .. 0.6.4): no "ends" */

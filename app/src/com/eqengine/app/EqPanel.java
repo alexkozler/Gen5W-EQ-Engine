@@ -168,10 +168,6 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         return colW;
     }
 
-    float gapWidth() {
-        return gap;
-    }
-
     public float trackTop() {
         return trackTop;
     }

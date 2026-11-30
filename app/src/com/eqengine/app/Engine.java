@@ -517,11 +517,6 @@ final class Engine {
         return readInts(P_VHQ, 8);
     }
 
-    /** True when the audio server still runs a 0.4 filter (a car restart loads the new one). */
-    boolean oldFilter04() {
-        return fx != null && libVersion == LIB_VERSION_04;
-    }
-
     /** EQ response in 0.01 dB at Engine.respHz(k), or null when not attached. */
     int[] response() {
         if (fx != null && response == null) response = readInts(P_RESPONSE, NRESP);

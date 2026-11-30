@@ -15,7 +15,7 @@ import java.util.Locale;
  * EQ settings and presets. Stored in /data/eqengine/settings (a folder the installer gives to
  * this app, kept across EQ Engine updates), or in the app's own folder if that is not writable.
  * Files are read on whichever thread asks (the screen reads them on the background thread, Bg)
- * and written on the background thread. "hq" is a leftover from 0.4 and is not saved.
+ * and written on the background thread.
  */
 final class EqSettings {
     static final int NB = 10;
@@ -59,7 +59,6 @@ final class EqSettings {
     int preamp = 0;
     boolean guard = true;
     int[] bands = new int[NB];
-    boolean hq = true;
     String preset = "Flat";       // name shown on the EQ page: Flat, User 1-4, or Custom after a change
     boolean detailedLog = false;  // troubleshooting log level; off again after every install or update
     int position = 0;             // listening position: -100 driver's seat .. 0 centre .. +100 passenger's seat
@@ -86,7 +85,6 @@ final class EqSettings {
         s.preamp = preamp;
         s.guard = guard;
         s.bands = bands.clone();
-        s.hq = hq;
         s.preset = preset;
         s.detailedLog = detailedLog;
         s.position = position;
@@ -109,13 +107,6 @@ final class EqSettings {
     /** An Expert band's channel (CH_*): its fifth value, left and right when it has none. */
     static int ch(int[] b) {
         return b.length > 4 ? clamp(b[4], CH_LR, CH_SIDE) : CH_LR;
-    }
-
-    /** 0.7.8: the stereo width, mono bass or a band on the mid or the side only is set. */
-    boolean usesMs() {
-        if (width != 100 || monoHz != 0) return true;
-        if (expert) for (int[] b : xb) if (ch(b) != CH_LR) return true;
-        return false;
     }
 
     static ArrayList<int[]> copyBands(ArrayList<int[]> from) {
@@ -445,7 +436,6 @@ final class EqSettings {
             s.detailedLog = false;
             s.fromOtherVersion = true;
         }
-        s.hq = true;
         return s;
     }
 

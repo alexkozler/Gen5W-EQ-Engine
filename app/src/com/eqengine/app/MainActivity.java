@@ -2342,7 +2342,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         if (!attached && !est.equals(lastEngineState) && notListed && n.justInstalled)
             overlay.show(JUST_INSTALLED, Overlay.INFO);
         else if (!attached && !est.equals(lastEngineState) && (notListed && !n.lateList && !onRecently || est.startsWith("attaching failed")
-                || est.startsWith("the stage 1") || est.startsWith("unexpected")))
+                || est.startsWith("unexpected")))
             overlay.show(est, Overlay.WARN);
         crashCheck(bs);
         wasAttached = attached;

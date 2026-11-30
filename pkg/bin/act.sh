@@ -606,17 +606,6 @@ watch_on() {
 # tells the app what it found and state/output.log what it did; state/rate48_sent (the time of
 # the last switch) lets the boot step put an audio server crash right after a switch down to it.
 
-# 1 = 48 kHz wanted (the default), 0 = not (the setting is 0, or EQ Engine is off)
-rate48_wanted() {
-    _v=1
-    [ -f $D/settings/rate48 ] && read _v < $D/settings/rate48
-    [ -f $S/disabled ] && _v=0
-    case "$_v" in
-        0) echo 0 ;;
-        *) echo 1 ;;
-    esac
-}
-
 # "<io> <tid> <rate>" of the main output: the first output thread in the audio server's dump
 # (Android opens the primary output first and lists threads by io handle)
 main_out() {
@@ -1562,7 +1551,8 @@ keep_loop() {
         [ -f $KEEP_PID ] && read _kp < $KEEP_PID
         [ "$_kp" = $$ ] || exit 0
         [ $((_round % 3)) = 0 ] && cpw_guard > /dev/null 2>&1
-        # as rate48_wanted, with no subshell (every second for the whole drive; after 0.7.6)
+        # 48 kHz wanted (the default) unless the setting is 0 or EQ Engine is off; read with no
+        # subshell (every second for the whole drive; after 0.7.6)
         _w=1
         [ -f $D/settings/rate48 ] && read _w < $D/settings/rate48
         [ -f $S/disabled ] && _w=0
@@ -3126,18 +3116,6 @@ output_rates() {
         done
         echo $_r
     }
-}
-
-# The hardware links' rates while playing ("pcm2p 48000"), from the kernel.
-hw_rates() {
-    _o=""
-    for _f in $PROC/asound/card0/pcm*p/sub0/hw_params; do
-        [ -f $_f ] || continue
-        while read _k _v _rest; do
-            [ "$_k" = "rate:" ] && { _p=${_f%/sub0/hw_params}; _o="$_o ${_p##*/}=$_v"; }
-        done < $_f
-    done
-    echo $_o
 }
 
 # stays alive for LAB_SETTLE s: 0; died or replaced: 1

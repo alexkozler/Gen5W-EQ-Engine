@@ -25,7 +25,7 @@
 #define CPE_MAGIC 0x31455043u   /* "CPE1" */
 #define CPE_VERSION 1
 #define CPE_HDR 6               /* int32 values before the settings */
-#define CPE_NSET 101            /* EQE_SET_COUNT (layout 4, 0.7.8) */
+#define CPE_NSET 101            /* the filter's settings (layout 4, 0.7.8) */
 #define CPE_NSET3 99            /* layout 3 (0.7.3 .. 0.7.7) */
 
 #define CPL_MAGIC 0x314c5043u   /* "CPL1" */

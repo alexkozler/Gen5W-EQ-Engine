@@ -120,17 +120,6 @@ final class Root {
         return -1;
     }
 
-    static long uptimeSeconds() {
-        String s = readFirstLine(new File("/proc/uptime"));
-        if (s == null) return 0;
-        int dot = s.indexOf('.');
-        try {
-            return Long.parseLong(dot > 0 ? s.substring(0, dot) : s.trim().split(" ")[0]);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
-    }
-
     /** Mounted USB sticks, raw vold mounts first. */
     static List<String> usbRoots() {
         List<String> media = new ArrayList<String>();
