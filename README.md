@@ -13,7 +13,7 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
 
 1. **Sound quality, with no EQ needed.** On a stock car Android resamples every sample of Android
    Auto's 48 kHz music to 44.1 kHz with its simplest converter, which dulls the treble and adds
-   false tones ([what goes wrong](wiki/48khz-and-converter.md)). EQ Engine runs Android's main
+   false tones ([what goes wrong](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter)). EQ Engine runs Android's main
    output at 48 kHz instead, so Android Auto's music reaches the audio hardware without being
    resampled, and Bluetooth audio, which still has to be, goes through a better converter. CarPlay
    plays at the rate the phone sends (44.1 or 48 kHz) and is never resampled.
@@ -27,16 +27,16 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
 
 It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HMG-API; it works
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
-([how](wiki/carplay.md#with-other-add-ons)).
+([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**[The wiki](wiki/README.md)** explains every page and button, how it works, and what to do when
-something is wrong ([Troubleshooting](wiki/troubleshooting.md)).
+**[The wiki](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** explains every page and button, how it works, and what to do when
+something is wrong ([Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting)).
 
 **Current version: 0.8.0**: effectively the same as 0.7.8, updated to support EQ on CarPlay with
 Enhanced Phone Projection 3.x on NEMESIS 1.17 or later
-([why 0.7.8 cannot](wiki/carplay.md#with-other-add-ons)); on other setups it does what 0.7.8 does.
+([why 0.7.8 cannot](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)); on other setups it does what 0.7.8 does.
 0.8.0 is tested on the Tucson below (Enhanced Phone Projection 3.0.0 on NEMESIS 1.17), 0.7.8 on the
-Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](wiki/positional-sound.md), Expert bands on the
+Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound), Expert bands on the
 mid or the side only, and a Positional Sound page that shows the width on the car. What changed:
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -60,16 +60,16 @@ please send a [car report](#reporting-a-problem).
 
 | Feature | In short |
 |---|---|
-| [48 kHz output](wiki/48khz-and-converter.md) | On by default. Android Auto's music reaches the audio hardware without being resampled; checked against the rate the hardware really takes, and back to 44.1 kHz if anything disagrees |
-| [Easy EQ](wiki/eq-page.md#easy) | 10 bands, ±12 dB, accurate: the sliders are what you get, and the orange line is the filter's real response. Shelves at both ends if you want them |
-| [Expert EQ](wiki/eq-page.md#expert) | Parametric, up to 20 bands: peaks, shelves and low cuts at any frequency, on both speakers, or on the mid or the side only |
-| [Preamp, Auto and Clip guard](wiki/eq-page.md#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
-| [User 1-4, Curves on USB, Undo](wiki/eq-page.md#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
-| [Live view and output meter](wiki/eq-page.md#easy) | The music behind the curve, timed to match what you hear |
-| [Positional Sound](wiki/positional-sound.md) | Listening position (delays the nearer side for one seat), stereo width, mono bass |
-| [EQ on CarPlay](wiki/carplay.md) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
-| [Audio converter](wiki/48khz-and-converter.md#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
-| [Status and Diagnostics](wiki/status-and-diagnostics.md) | What EQ Engine is doing, a car report for sharing, logs |
+| [48 kHz output](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter) | On by default. Android Auto's music reaches the audio hardware without being resampled; checked against the rate the hardware really takes, and back to 44.1 kHz if anything disagrees |
+| [Easy EQ](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#easy) | 10 bands, ±12 dB, accurate: the sliders are what you get, and the orange line is the filter's real response. Shelves at both ends if you want them |
+| [Expert EQ](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#expert) | Parametric, up to 20 bands: peaks, shelves and low cuts at any frequency, on both speakers, or on the mid or the side only |
+| [Preamp, Auto and Clip guard](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
+| [User 1-4, Curves on USB, Undo](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
+| [Live view and output meter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#easy) | The music behind the curve, timed to match what you hear |
+| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Listening position (delays the nearer side for one seat), stereo width, mono bass |
+| [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
+| [Audio converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
+| [Status and Diagnostics](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics) | What EQ Engine is doing, a car report for sharing, logs |
 
 With the EQ switched off the audio comes out bit for bit unchanged, 1.3-1.4 ms later (the clip
 guard's look-ahead).
@@ -98,7 +98,7 @@ sound settings opens that page).
 CarPlay's music does not go through Android's audio server: the factory CarPlay app writes it to
 the speaker link itself. At each car start EQ Engine lays a small library of its own over that app's
 JNI library, in memory, and runs the same filter there. The whole story, and how it gets along with
-HMG-API and other add-ons: [EQ on CarPlay](wiki/carplay.md).
+HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay).
 
 ## Does it change system files?
 
@@ -165,7 +165,7 @@ HMG-API and other add-ons: [EQ on CarPlay](wiki/carplay.md).
   wireless package are fine: the tested car runs them. With **Enhanced Phone Projection 3.x on
   NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 or later:
   0.7.8 and older keep it off there and wrongly say another package's file is in the way
-  ([why](wiki/carplay.md#with-other-add-ons)). Android Auto and Bluetooth audio are not affected.
+  ([why](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)). Android Auto and Bluetooth audio are not affected.
 - Do this **parked**, never while reversing. The install itself restarts nothing, but you restart
   the head unit afterwards, and Android's audio server, which also runs the rear camera service,
   starts again with it.
@@ -275,7 +275,7 @@ stick. EQ Engine stays off until you turn it back on in the app, or uninstall it
 
 ## Reporting a problem
 
-Look at [Troubleshooting](wiki/troubleshooting.md) first: it lists what you may see or hear, and the app's messages.
+Look at [Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting) first: it lists what you may see or hear, and the app's messages.
 
 Status > Diagnostics > Save to USB has two buttons.
 
@@ -293,7 +293,7 @@ Status > Diagnostics > Save to USB has two buttons.
 ## Building from source
 
 The build runs on Linux x86_64, on Windows with WSL, or in Docker. What it needs, the commands, the
-tests and the repository layout: [Building from source](wiki/building.md).
+tests and the repository layout: [Building from source](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Building-from-source).
 
 ## License and credits
 
