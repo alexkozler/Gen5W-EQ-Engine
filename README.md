@@ -13,7 +13,7 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
 
 1. **Sound quality, with no EQ needed.** On a stock car Android resamples every sample of Android
    Auto's 48 kHz music to 44.1 kHz with its simplest converter, which dulls the treble and adds
-   false tones ([what goes wrong](#48-khz-output-on-by-default)). EQ Engine runs Android's main
+   false tones ([what goes wrong](wiki/48khz-and-converter.md)). EQ Engine runs Android's main
    output at 48 kHz instead, so Android Auto's music reaches the audio hardware without being
    resampled, and Bluetooth audio, which still has to be, goes through a better converter. CarPlay
    plays at the rate the phone sends (44.1 or 48 kHz) and is never resampled.
@@ -27,13 +27,16 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
 
 It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HMG-API; it works
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
-([how](#eq-on-carplay-and-other-add-ons)).
+([how](wiki/carplay.md#with-other-add-ons)).
+
+**[The wiki](wiki/README.md)** explains every page and button, how it works, and what to do when
+something is wrong ([Troubleshooting](wiki/troubleshooting.md)).
 
 **Current version: 0.8.0**: effectively the same as 0.7.8, updated to support EQ on CarPlay with
 Enhanced Phone Projection 3.x on NEMESIS 1.17 or later
-([why 0.7.8 cannot](#eq-on-carplay-and-other-add-ons)); on other setups it does what 0.7.8 does.
+([why 0.7.8 cannot](wiki/carplay.md#with-other-add-ons)); on other setups it does what 0.7.8 does.
 0.8.0 is tested on the Tucson below (Enhanced Phone Projection 3.0.0 on NEMESIS 1.17), 0.7.8 on the
-Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](#positional-sound), Expert bands on the
+Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](wiki/positional-sound.md), Expert bands on the
 mid or the side only, and a Positional Sound page that shows the width on the car. What changed:
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -55,125 +58,25 @@ please send a [car report](#reporting-a-problem).
 
 ## What it does
 
-### 48 kHz output (on by default)
+| Feature | In short |
+|---|---|
+| [48 kHz output](wiki/48khz-and-converter.md) | On by default. Android Auto's music reaches the audio hardware without being resampled; checked against the rate the hardware really takes, and back to 44.1 kHz if anything disagrees |
+| [Easy EQ](wiki/eq-page.md#easy) | 10 bands, ±12 dB, accurate: the sliders are what you get, and the orange line is the filter's real response. Shelves at both ends if you want them |
+| [Expert EQ](wiki/eq-page.md#expert) | Parametric, up to 20 bands: peaks, shelves and low cuts at any frequency, on both speakers, or on the mid or the side only |
+| [Preamp, Auto and Clip guard](wiki/eq-page.md#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
+| [User 1-4, Curves on USB, Undo](wiki/eq-page.md#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
+| [Live view and output meter](wiki/eq-page.md#easy) | The music behind the curve, timed to match what you hear |
+| [Positional Sound](wiki/positional-sound.md) | Listening position (delays the nearer side for one seat), stereo width, mono bass |
+| [EQ on CarPlay](wiki/carplay.md) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
+| [Audio converter](wiki/48khz-and-converter.md#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
+| [Status and Diagnostics](wiki/status-and-diagnostics.md) | What EQ Engine is doing, a car report for sharing, logs |
 
-**On a stock car**, Android Auto sends its music at 48,000 samples a second and the factory
-software runs Android's main output at 44,100, so Android converts every sample. The factory
-software does not choose a converter, so Android 4.4 uses its simplest one, linear interpolation,
-which has no low-pass filter. Measured with Android 4.4's own code on a PC:
-- the treble drops: -1.3 dB at 10 kHz, -3.3 dB at 16 kHz, -5.3 dB at 20 kHz;
-- every treble tone gets a false tone 3.9 kHz below it, unrelated to the music's harmonics: 23 dB
-  below a 10 kHz tone (at 6.1 kHz), 12 dB below a 16 kHz tone (at 12.1 kHz) and 6 dB below a
-  20 kHz tone (at 16.1 kHz).
-
-Treble in music is usually much quieter than the midrange, so the false tones are too; how audible
-they are has not been measured. [All the converters compared](#the-converter).
-
-**With EQ Engine**, the output and the hardware link behind it run at 48 kHz while the car runs,
-so Android Auto's music is not converted at all:
-- with Android's own run-time setting: nothing in `/system` changes and the audio server is not
-  restarted for it;
-- accepted only if Android, the audio driver and the rate the hardware really takes (counted by
-  the kernel) all say 48,000, and checked again whenever music starts. Otherwise it goes back to
-  44.1 kHz.
-
-This is for what plays through Android (Android Auto, Bluetooth audio). CarPlay does not go
-through Android's audio server: the CarPlay app opens the speaker link at the rate of the stream
-it plays, 44.1 or 48 kHz, so its music is never converted and needs no switch.
-
-On the Ioniq 5 the link ran at 47,995-48,004 frames a second, at the right pitch, with no
-clicks. [How the switch works](#the-48-khz-switch).
-
-### The EQ
-
-Two modes, switched at the top of the EQ page. Each keeps its own EQ; switching never changes the
-other one.
-
-- **Easy: 10 bands**, 31 Hz to 16 kHz, ±12 dB in 0.5 dB steps. The sliders are accurate (see
-  [How the EQ works](#how-the-eq-works)), and the orange line is the filter's real response.
-  - **Peak or shelf at the ends:** tap Peak/Shelf under the 31 Hz or 16 kHz slider. A peak lifts or
-    cuts the octave around its band. A shelf also lifts or cuts everything below 31 Hz, or above
-    16 kHz, and the slider still sets the level at 31 Hz or 16 kHz.
-- **Expert: a parametric EQ with up to 20 bands**, for curves the 10 sliders cannot follow (a
-  measured correction, say). Each band is a peak (0.1 to 4 octaves wide), a low or high shelf at
-  any frequency, or a low cut (12 dB an octave). Each band is a dot on the graph, numbered by
-  frequency: drag it sideways for its frequency and up or down for its gain, or use the card
-  beside the graph (frequency can be typed). The first switch to Expert offers to start from your
-  Easy EQ (the same sound, as 10 bands) or flat.
-  - Each dot shows its own band's gain; the orange line is all the bands added together, which is
-    what you hear. Bands may overlap, and where they do their boosts and cuts add up, so several
-    wide boosts side by side make a much bigger total than any one dot. The graph's scale grows
-    (±15, 27, 39 or 51 dB) so the whole line always fits.
-  - **L+R, Mid or Side:** a chip in the band card's top row sets what a band works on: both speakers
-    as usual (L+R), only what the two speakers have in common (Mid: a centred voice, the bass, a
-    kick drum) or only what differs between them (Side: the stereo spread, reverb and the room).
-    While a band is on Mid or Side, or stereo width or mono bass is set, the orange line is the
-    mid's response and a dashed green line the side's.
-- **Preamp and Auto:** Auto, under the preamp slider, sets the preamp to the largest boost the EQ
-  makes anywhere from 0 Hz to half the sample rate. It turns amber when the preamp leaves more
-  than 3 dB of boost to the clip guard.
-- **User 1-4** (hold one to save), shared by both modes: a slot saved in Expert switches the page
-  to Expert. **Curves on USB** saves the four to a stick, or loads them from it. **Flat** clears
-  the EQ. There are no built-in genre presets.
-- **Undo** steps back through up to 30 changes (until Android closes the app's screen).
-- **Clip guard:** a look-ahead limiter that acts only on samples a boost would push past full
-  scale. Its switch is on the EQ page and in Settings.
-- **Live view:** the Live switch shows how loud each part of the range is, behind the curve, in
-  time with what you hear. It is off by default and off again whenever you leave the app.
-- **Output meter** that follows the music in time with what you hear.
-- **EQ off is bit-exact:** the audio comes out unchanged, 1.3-1.4 ms later (the clip guard's
-  look-ahead).
+With the EQ switched off the audio comes out bit for bit unchanged, 1.3-1.4 ms later (the clip
+guard's look-ahead).
 
 ![Expert mode](images/eq-expert.png)
 
-### EQ on CarPlay (on by default)
-
-CarPlay's music, wired or wireless, gets the same EQ (Easy or Expert), preamp, clip guard,
-listening position, stereo width and mono bass as Android Auto, with the same filter code, at
-CarPlay's own rate (44.1 or 48 kHz) and with nothing converted. The meter, the live view and the
-Status page show CarPlay's music while it plays. Siri and calls are never processed. Added delay: 1.4 ms (the clip guard's
-look-ahead), plus the seat delay if you set one.
-
-Settings > EQ on CarPlay turns it off (CarPlay is flat at once) or on again (from the next car
-start, or at once when it was on at this car start). If it cannot load, or the CarPlay app keeps restarting with it, it turns itself off and the
-app says so the next time you open it. [How it works](#how-eq-on-carplay-works).
-
-### Positional Sound
-
-The Position page. Each of these works on Android Auto, CarPlay and Bluetooth audio, and is a
-setting of its own (not part of User 1-4 or Undo).
-
-- **Listening position:** the side nearer the chosen seat is delayed, so both sides arrive there
-  together (1.7 ms by default; a seat offset adjusts it). Volumes stay with the car's balance and
-  fader. Driver means the left seat and Passenger the right one.
-- **Stereo width**, 0 % (mono) to 150 % in 10 % steps; Off is 100 %, as recorded. It turns only
-  what differs between the two speakers (the side) up or down; what they have in common (the mid,
-  usually the voice and the bass) stays as it is. On the car picture the width is the line across
-  the windshield, and dragging that line sets it. Wider also raises a sound panned to one side (at
-  150 % a sound only in the left speaker comes out 1.9 dB louder there); Auto preamp and the clip
-  guard allow for it.
-- **Mono bass**, off or below 80, 120 or 150 Hz: below that frequency both speakers play the same
-  bass (the side is cut there, 12 dB an octave). Most music's deep bass is mono already, so it
-  matters only for recordings whose bass differs between the two sides.
-
 <img src="images/position.png" alt="The Position page" width="640">
-
-### Settings, Status and Diagnostics
-
-- **Settings:** the EQ, clip guard and 48 kHz output switches, the [converter](#the-converter)
-  (Stock, High or Very high), EQ Engine on/off, EQ on CarPlay, Restart Android audio, and a
-  shortcut to the car's own tone, fader and balance page.
-- **Status:** the boot step, the filter, the output rate, processing time, levels and the log,
-  with CarPlay's figures while CarPlay plays.
-- **Diagnostics** (from Status): detailed logging, Save to USB (a car report for sharing, or all
-  logs), Screenshot to USB (taken 5 s after the tap and written straight to the stick), a 120 s
-  audio trace, and what EQ on CarPlay is doing.
-
-<img src="images/settings.png" alt="The Settings page" width="640">
-
-<img src="images/status.png" alt="The Status page" width="640">
-
-<img src="images/diagnostics.png" alt="The Diagnostics page" width="640">
 
 ### What goes through it
 
@@ -190,204 +93,12 @@ The car's own Bass, Midrange, Treble, fader and balance still work after EQ Engi
 EQ Engine as the only tone control, set Bass, Midrange and Treble to Center (Settings > Factory
 sound settings opens that page).
 
-## How the EQ works
-
-**Accurate sliders (Easy).** A plain graphic EQ puts one filter on each slider, and neighbouring
-bands overlap, so raising several sliders overshoots: with all ten at +6 dB a plain octave EQ is
-off by up to 2.8 dB at the band centres. EQ Engine solves for the filter gains that make the
-response at each band's centre match its slider (an interaction matrix, then three refinement
-passes). For random settings within ±12 dB the centres are within 0.04 dB (PC tests). Sliders far
-apart on neighbouring bands (25 dB or more) cannot all be matched; the curve then shows what you
-get.
-
-**Expert bands are what they say.** In Expert mode there is no solver: each band is its own
-filter with the frequency, gain and width you set, and the bands add up, as on any parametric EQ.
-The dots show each band's own setting; the orange line shows the sum.
-
-**Mid and side.** While stereo width or mono bass is set, or an Expert band is on Mid or Side, the
-filter turns left and right into mid ((L+R)/2) and side ((L-R)/2), runs each band on each with its
-own settings (an L+R band the same on both), scales the side by the width, cuts the side below the
-mono bass frequency, and turns the two back into left and right. Moving into and out of this mode
-carries the filters' state over, and the width glides over 1024 samples, so nothing clicks; a
-centred signal comes back within 2 LSB of the original across the switch (PC tests). Without any
-of these settings the bands run on left and right exactly as in 0.7.7, bit for bit. Auto preamp
-then takes the largest level any input within full scale can reach at either speaker.
-
-**Bands one octave wide, all the way up.** The common filter formula makes bands narrower near
-the top of the range, so the 8 kHz and 16 kHz bands were narrower than the rest and left a dip of
-about 2 dB around 11-12 kHz when both were raised. The width is corrected (Expert's peaks too),
-and Easy's shelves turn over at 50 Hz and 11.3 kHz.
-
-All ten Easy sliders at +4 dB, at 48 kHz (calculated with the filter's own code):
-
-| | 15 Hz | 20 Hz | 12.5 kHz | 18 kHz | 20 kHz |
-|---|---|---|---|---|---|
-| Earlier bands | 0.7 dB | 1.5 dB | 2.1 dB | 2.1 dB | 0.6 dB |
-| Peaks now | 0.7 dB | 1.5 dB | 3.7 dB | 3.4 dB | 2.1 dB |
-| Shelves | 4.1 dB | 4.1 dB | 3.6 dB | 4.0 dB | 4.0 dB |
-
-**Clean processing.**
-- Double-precision arithmetic.
-- Your boosts are handled in three stages: the preamp makes room, the clip guard catches what
-  still goes over full scale, and TPDF dither is added only to samples that were changed.
-- Changes are click-free: filter settings glide over 1024 samples, and EQ on/off crossfades.
-- EQ off switches to a bit-exact path.
-- Clipping already in the music cannot be undone: those samples arrive flat-topped, and Status
-  counts them as "Arrived clipped".
-
-**Light on the head unit** (measured on the Ioniq 5, as a share of one of its four cores):
-- 0.4-0.5% with a flat EQ.
-- Each band in use costs about 35 ns per stereo sample, the same in Android's audio server and in
-  the CarPlay app: 20 Expert bands came to about 3-4% with 0.7.3. 0.7.5 runs each band over a block
-  of samples, with 8-12% fewer instructions (counted in an ARM emulator) and the same output bit
-  for bit.
-- In mid/side mode (above) each band runs on two signals with two sets of settings; what that
-  costs on the car has not been measured yet.
-- The live view, a 4096-point FFT of the output in 48 bands about 22 times a second, adds about
-  1.5% while the EQ page shows it. It is shown when that audio reaches the speakers, about 0.15 s
-  after the filter sees it.
-
 ## How EQ on CarPlay works
 
-CarPlay's music does not go through Android's audio server. The factory CarPlay app receives it
-from the phone and writes it to the speaker link itself, with TinyALSA, at the stream's own rate:
-usually 44.1 kHz, and 48 kHz when the phone sends that (seen on a Genesis G70, where it changed when
-the iPhone's Camera app opened or closed). So no Android audio effect can reach it; EQ Engine has
-to run inside that app.
-
-- **At each car start**, before the CarPlay app starts, EQ Engine lays a small library of its own
-  over the app's JNI library, `/system/lib/libCarPlayAndroid.so`, with an in-memory bind mount
-  (nothing on the car is written). Android then starts the app from the zygote as it always does.
-- When the app loads its JNI library, EQ Engine's library loads an **unchanged copy of the car's
-  own file** (made by EQ Engine and checked by md5) and hands it the app's call, so the app works
-  exactly as before. It then points four entries of the CarPlay audio library's import table
-  (`pcm_open`, `pcm_close`, `pcm_write`, `pcm_read`, found from its dynamic symbol table) at its
-  own functions. No code is changed.
-- Each of those calls is handed on to the car's TinyALSA. The stream it treats as **music** is
-  the one CarPlay opens on the main speaker link at 44.1 or 48 kHz, 16-bit stereo; that stream is
-  first run through EQ Engine's filter, into a buffer of its own. CarPlay's music always comes that
-  way. EQ Engine cannot see what a stream is for, so another sound CarPlay played there in that
-  format while no music played would get the EQ too; a second stream while music plays is left
-  alone. Siri and calls use other rates and are handed on untouched, and the music goes dry while
-  the microphone is open.
-- The app's settings reach it through a small file it reads ten times a second, so changes are
-  heard within a fraction of a second. Its levels and live view come back the same way.
-- Before it is used, at the install and again after a factory software update, EQ Engine checks it
-  in a separate process: that it finds TinyALSA, and that the car's file is the library it expects.
-- EQ Engine **does not restart the CarPlay app** to turn EQ on CarPlay on or off: that takes effect
-  at the next car start. Restarting that app while a phone is connected loses the session (seen on
-  the test car with test builds). The one exception: if EQ Engine's layer could not load, CarPlay
-  cannot work in that run of the app anyway, so EQ Engine takes the layer off and restarts the app
-  once, and only when it finds no phone connected; otherwise it asks you to restart the car.
-- If the CarPlay app restarts twice within two minutes with it, or the library cannot load, EQ
-  Engine takes it off (from the CarPlay app's next start), turns the switch off and tells you.
-
-### EQ on CarPlay and other add-ons
-
-Add-ons such as HMG-API hook the CarPlay app when Android starts it from the zygote, and HMG-API's
-wireless package patches the CarPlay libraries in memory after checking their md5 at their path.
-EQ Engine keeps out of their way:
-- the app is always started by Android from the zygote, never by EQ Engine, so their hooks are set
-  up as usual;
-- EQ Engine stands in only for `libCarPlayAndroid.so`. It never lays anything over the CarPlay
-  libraries those patches check (`libCarPlayAudio.so`, `libCarPlayCore.so`, `libCarPlayUtils.so`,
-  `libiap2session.so`), so their patches go in unchanged;
-- it was tested with HMG-API and its wireless CarPlay and Android Auto package: wired and wireless
-  CarPlay played through EQ Engine with HMG-API's hooks in the app. Diagnostics shows whether
-  HMG-API's hooks are in the CarPlay app;
-- if another package has laid a file of its own over `libCarPlayAndroid.so`, EQ on CarPlay stays
-  off (and says so) rather than covering it, and turning EQ Engine off, uninstalling it or the
-  rescue stick never take another package's mount away: EQ Engine unmounts only its own files
-  (checked by md5);
-- **NEMESIS 1.17's LivePatch** shows a folder in which a package adds a new file through a
-  read-only layer of symlinks laid over the whole folder, pointing at a view of the stock files.
-  Enhanced Phone Projection 3.x adds one to `/system/lib`. That view is a private mount: a file
-  laid over one of its files reaches only the mount namespace it was laid over in, and on a car
-  with this setup Android's zygote, which starts the CarPlay app, is in another one. A file laid
-  over `libCarPlayAndroid.so` before the layer was built is hidden by it as well. Either way the
-  CarPlay app gets the factory library, and through 0.7.8 EQ Engine then took the factory file it
-  saw for another package's: EQ on CarPlay stayed off and said "another package has a file laid
-  over /system/lib/libCarPlayAndroid.so".
-- From 0.8.0, EQ Engine lays its file over once Android's zygote runs (LivePatch builds its layers
-  just before it), on the file the layer points to, inside the zygote's mount namespace when that
-  is another one, and tells another package's file from the factory one by what the CarPlay app
-  would open. If the layer is built again later, or a new zygote starts, EQ Engine's background
-  check lays it over again for the CarPlay app's next start. Turning it off, uninstalling and the
-  rescue stick take it off there too.
-- This needs NEMESIS 1.17 and a package that adds a file there: NEMESIS 1.17 on its own, HMG-API's
-  wireless package, or Enhanced Phone Projection on older NEMESIS (which writes `/system` itself)
-  do not build such a layer, and EQ Engine works as before there. Tested with Enhanced Phone
-  Projection 3.0.0 on NEMESIS 1.17 on the Tucson in [Verified vehicles](#verified-vehicles), whose
-  zygote does run in a mount namespace of its own.
-
-## The 48 kHz switch
-
-- The factory driver ignores the rate asked for when an output opens, but follows Android's
-  run-time `sampling_rate` setting while its stream is active.
-- **While nothing plays** (at a car start or after an audio restart), a small helper plays a few
-  seconds of silence so the link runs. It asks for no audio focus, so nothing is paused or
-  ducked. EQ Engine switches during it, and the music then starts at 48 kHz with no gap.
-- **While music plays**, it switches at once, with one short gap.
-- **Android 4.4 can leave audio tracks on a freed buffer** at a rate change, which can silence
-  them. For every change EQ Engine holds each audio session of the main output with a disabled
-  copy of its filter, so Android moves its tracks along, then checks every track's buffer.
-  Without the hold, no change is made.
-- **Fallbacks:**
-  - a switch the link does not follow is put back within about 3 s, with the tracks held;
-  - anything that disagrees goes back to 44.1 kHz;
-  - an audio server crash within 20 s of a switch turns the setting off;
-  - EQ Engine never restarts the audio server for this, and does not switch while CarPlay (or any
-    other app) plays to the speaker link directly.
-
-## The converter
-
-The converter choice (Settings) applies to what Android converts between 44.1 and 48 kHz:
-- Bluetooth audio while the output is at 48 kHz;
-- Android Auto's music whenever the output is at 44.1 kHz (on a stock car, always).
-
-In Android 4.4's code the choice applies only between those two rates. Everything else Android
-converts, such as voice and navigation prompts at 16 or 22.05 kHz, always gets its linear
-converter, as on a stock car. CarPlay is never converted.
-
-Measured with Android 4.4's own converter code on a PC, relative to each converter's gain.
-"False tones and noise" is everything in the output except the tone itself, relative to the tone.
-
-48 → 44.1 kHz (Android Auto's music at a 44.1 kHz output):
-
-| Converter | Level at 10 / 16 / 20 kHz | False tones and noise, 10 / 20 kHz tone |
-|---|---|---|
-| Stock (Android's default: linear interpolation) | -1.3 / -3.3 / -5.3 dB | -22 / -6 dB |
-| High | 0.0 / -3.5 / -16.7 dB | -89 / -74 dB |
-| **Very high** (EQ Engine's default) | 0.0 / 0.0 / 0.0 dB | -91 / -92 dB |
-
-44.1 → 48 kHz (Bluetooth audio at EQ Engine's 48 kHz output; a stock car never does this):
-
-| Converter | Level at 10 / 16 / 20 kHz | False tones and noise, 10 / 20 kHz tone |
-|---|---|---|
-| Stock | -1.5 / -3.9 / -6.3 dB | -20 / -3 dB |
-| High | 0.0 / -1.2 / -10.0 dB | -87 / -30 dB |
-| **Very high** | 0.0 / 0.0 / -3.2 dB | -91 / -87 dB |
-
-- **Stock** has no low-pass filter: each tone also comes out 3.9 kHz away (lower at 48 → 44.1,
-  higher at 44.1 → 48). **High** has one but rolls off above about 12 kHz. **Very high** is
-  Android's very-high-quality converter with EQ Engine's own filter tables (a Kaiser-windowed
-  sinc, 40 taps a side, 512 phases).
-- **Prompts** (linear, whatever the choice): a 16 kHz voice comes out 2.9 dB down at 5 kHz, with a
-  false tone at 11 kHz 14 dB below it.
-- **Headroom:** the tables have -1.6 dB of gain, so the conversion cannot overflow. In the car's
-  logs, High let 588-1664 clipped samples through per 30 s of music; Very high let none. Stock
-  cannot overshoot (linear interpolation stays between neighbouring samples).
-- **Cost:** about 1.6% more of one core than High, on the car.
-- **Fallbacks:** if the tables fail their checksum, Android uses High, bit for bit. Each
-  unexpected audio server restart steps the choice down one level and keeps it.
-
-## Using it for 48 kHz only
-
-Switch the EQ off (EQ page, or Settings > Equalizer). The filter then passes the audio through
-bit-exact, while the 48 kHz output and the converter work as before. Leave Settings > 48 kHz
-output on and the converter on Very high (both defaults), and keep Settings > EQ Engine on (it is
-the master switch). Status > Output should say "48 kHz, unconverted" while Android Auto plays.
-With the EQ off, CarPlay's music is passed through untouched too.
+CarPlay's music does not go through Android's audio server: the factory CarPlay app writes it to
+the speaker link itself. At each car start EQ Engine lays a small library of its own over that app's
+JNI library, in memory, and runs the same filter there. The whole story, and how it gets along with
+HMG-API and other add-ons: [EQ on CarPlay](wiki/carplay.md).
 
 ## Does it change system files?
 
@@ -412,9 +123,9 @@ With the EQ off, CarPlay's music is passed through untouched too.
 **Downsides and limits**
 - **Not everything is EQ'd:** navigation prompts, Siri and calls are not.
 - **EQ on CarPlay changes at a car start:** turning it on takes effect at the next car start
-  (turning it off makes CarPlay flat at once). CarPlay has been tested on one car only, and other
-  head unit software may ship a different CarPlay app; EQ Engine checks it before use and turns
-  itself off if it does not load.
+  (turning it off makes CarPlay flat at once). CarPlay has been tested on three cars
+  ([Verified vehicles](#verified-vehicles)), and other head unit software may ship a different CarPlay
+  app; EQ Engine checks it before use and turns itself off if it does not load.
 - **A short gap** when the rate changes while music already plays (after an audio restart, or
   when 48 kHz output is turned on or off).
 - **About 1.6 dB louder at 48 kHz:** nothing is converted, so loud music reaches full scale.
@@ -454,7 +165,7 @@ With the EQ off, CarPlay's music is passed through untouched too.
   wireless package are fine: the tested car runs them. With **Enhanced Phone Projection 3.x on
   NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 or later:
   0.7.8 and older keep it off there and wrongly say another package's file is in the way
-  ([why](#eq-on-carplay-and-other-add-ons)). Android Auto and Bluetooth audio are not affected.
+  ([why](wiki/carplay.md#with-other-add-ons)). Android Auto and Bluetooth audio are not affected.
 - Do this **parked**, never while reversing. The install itself restarts nothing, but you restart
   the head unit afterwards, and Android's audio server, which also runs the rear camera service,
   starts again with it.
@@ -564,6 +275,8 @@ stick. EQ Engine stays off until you turn it back on in the app, or uninstall it
 
 ## Reporting a problem
 
+Look at [Troubleshooting](wiki/troubleshooting.md) first: it lists what you may see or hear, and the app's messages.
+
 Status > Diagnostics > Save to USB has two buttons.
 
 - **Report** makes the car report: one text file in the `EQENGINE` folder on the stick. Play some
@@ -579,81 +292,8 @@ Status > Diagnostics > Save to USB has two buttons.
 
 ## Building from source
 
-The build runs on Linux x86_64, on Windows with WSL, or in Docker. It was built and tested on Ubuntu
-24.04 with OpenJDK 21.
-
-**With Docker** (Windows or macOS): `tools/build-env/Dockerfile` has everything except the NDK.
-Keep the NDK in a Docker volume:
-
-```sh
-docker build -t eqengine-build tools/build-env
-docker volume create eqengine-ndk
-docker run --rm -v eqengine-ndk:/opt/ndk eqengine-build sh -c 'cd /opt/ndk && curl -sSLO https://dl.google.com/android/repository/android-ndk-r25c-linux.zip && echo "53af80a1cce9144025b81c78c8cd556bff42bd0e  android-ndk-r25c-linux.zip" | sha1sum -c - && unzip -q android-ndk-r25c-linux.zip && rm android-ndk-r25c-linux.zip'
-docker run --rm -v "$PWD:/src" -v eqengine-ndk:/opt/ndk eqengine-build sh build.sh
-```
-
-The checksum is Google's published SHA-1 for that file. Run the tests below the same way, with
-`bash -c '...'` after `eqengine-build`.
-
-**What it needs:**
-- The Android NDK r25c for Linux (`NDK=`, default `~/ndk/android-ndk-r25c`) and a JDK (`javac`,
-  `keytool`).
-- python3 with numpy, unicorn and Pillow; gcc with AddressSanitizer; zip, unzip, git, dash and
-  mksh.
-- `devtools/` (not in git): aapt2 8.13.2, `android-4.1.1.4.jar`, r8 8.13.25 and apksig 8.13.2.
-- `car-files/` (not in git): `framework-res.apk`, `audio_effects.conf`, `audio_policy.conf` and
-  `audio.primary.tcc803x.so`, copied from your own head unit. They are the car maker's files: never
-  commit or publish them. The app is linked against the car's `framework-res.apk`, and the tests
-  use the others.
-- `keys/eqengine.keystore` (not in git): the app's signing key. `build.sh` stops if it is missing.
-  `EQE_NEW_KEY=1` makes a new one, but an app signed with a new key cannot update one signed with
-  another.
-
-`EQE_TOOLS` and `EQE_CAR` can point to `devtools/` and `car-files/` elsewhere. The zips are named
-with the version from `pkg/NEMESIS.data`; the build stops if any other file says otherwise. Besides
-the two stick zips it writes `eqengine-<version>.zip`, the package on its own (the file for the
-NEMESIS Package Store, the same bytes as `packages/eqengine.zip` on the install stick). The zips
-are reproducible: every file gets one fixed time (`SOURCE_DATE_EPOCH`, or 2020-01-01 UTC), its mode
-is set by the build and the files go in a sorted order, so the same source always gives the same
-package.
-
-```sh
-sh build.sh                                   # native code, app, package and the zips
-for s in dash bash mksh; do bash tests/boot/run.sh $s; bash tests/act/run.sh $s; bash tests/install/run.sh $s; done
-bash vhq/host/run.sh 40 9                     # converter tables against Android's converter code, and Android's stock linear converter
-gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I tests -I native \
-    -o tests/host_test tests/host_test.c -lm -ldl -lpthread && ./tests/host_test   # after vhq/host
-sh native/cpwtest/run.sh                      # EQ on CarPlay against stand-ins of the CarPlay libraries
-python3 native/cpwtest/exports_test.py native/out/eqe_cpwatch.so \
-    $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf
-sh native/drvtest/run.sh                      # driver watch against a stand-in driver
-bash tests/lab/run.sh                         # eqe_lab: link rates, Android's settings, symbol tables
-python3 native/drvtest/tramp_test.py native/out/eqe_drvwatch.so \
-    $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf native/drvwatch_exports.txt
-python3 tests/meta/check_meta.py pkg/NEMESIS.data
-```
-
-**Shell scripts** run on the head unit's `/system/bin/sh` (mksh) with toolbox only, so they use
-shell builtins rather than printf, grep, sed, awk, head or tail. The tests run them under dash,
-bash and mksh, with printf missing as on the car.
-
-## Repository layout
-
-| Path | What |
-|---|---|
-| `native/eqengine.c` | the audio filter, loaded by Android's audio server (and, without its audio-effect parts, by EQ on CarPlay) |
-| `native/cpwatch.c`, `native/cpeq.h` | EQ on CarPlay: the library laid over the CarPlay app's JNI library, and the files it shares with the app |
-| `vhq/` | EQ Engine's converter tables: the design script, the generated tables and their tests, and the measurement of Android's stock linear converter |
-| `native/eqe_lab.c` | root helper: the links' real rate, Android's run-time settings, symbol tables for the report, EQ on CarPlay's check before use |
-| `native/drvwatch.c`, `native/gen_tramp.py` | a driver watch for troubleshooting (not in the app's screens since 0.7.5) |
-| `native/aosp44/`, `third_party/aosp-af/` | Android 4.4.2 headers and audio code, for building and testing |
-| `pkg/` | the NEMESIS package: `NEMESIS.data`, its icon (`favicon.png`), the boot step (`bin/boot.sh`), the app's root actions and the 48 kHz keeper (`bin/act.sh`), install scripts, and the effects list overlay |
-| `app/` | the Android app (Java, no Gradle), and `Hold.java`, the 48 kHz switch's helper |
-| `rescue/` | the rescue stick |
-| `stick/README-EQENGINE.txt` | the README that goes on the install stick |
-| `tests/`, `native/cpwtest/`, `native/drvtest/` | boot step, actions, install and uninstall scripts, filter, EQ on CarPlay, effects-list parsing and package metadata tests |
-| `tools/` | the signing helper, the package icon's generator (`tools/icon/`), a mockup renderer for the app's pages, and the Docker build environment |
-| `images/` | screenshots for this README (`position.png`: the page drawn at the car's size, with a real status bar) |
+The build runs on Linux x86_64, on Windows with WSL, or in Docker. What it needs, the commands, the
+tests and the repository layout: [Building from source](wiki/building.md).
 
 ## License and credits
 
