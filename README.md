@@ -1,5 +1,8 @@
 # EQ Engine
 
+**[Wiki (the manual)](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** · [Install](#install) · [Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting) ·
+[Releases](https://github.com/alexkozler/Gen5W-EQ-Engine/releases) · [Verified vehicles](#verified-vehicles)
+
 > [!WARNING]
 > **Mostly written by AI. Use at your own risk.** The code, the measurements and this README were
 > mostly written by an AI assistant. A person directed the work and tested it on one car, and
@@ -23,14 +26,21 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
    centers voices for one front seat, stereo width, mono bass, loudness that follows the car's
    volume, and a live view of the music behind the EQ curve.
 
+> [!TIP]
+> **The manual is [the wiki](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki).** It explains every page and button
+> ([EQ page](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page),
+> [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound),
+> [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness),
+> [Settings](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings)), how it works
+> ([EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay),
+> [48 kHz and the converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter)), and what to do when
+> something looks or sounds wrong ([Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting)).
+
 ![The EQ page with the live view on](images/eq-live.png)
 
 It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HMG-API; it works
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
-
-**[The wiki](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** explains every page and button, how it works, and what to do when
-something is wrong ([Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting)).
 
 **Current version: 0.8.2**: 0.8.0 plus [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness), a new
 [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) page (choose your seat, then move the voices), an EQ
@@ -195,7 +205,8 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
    CarPlay is laid over the CarPlay app before that app starts.
 6. Open EQ Engine from NEMESIS Manager > My Packages > EQ Engine > Launch. Play some music. On
    the Status page, the Output tile should show "48 kHz, unconverted" within about 10 s with
-   Android Auto, or "CarPlay, 44.1 kHz" (or 48 kHz) with CarPlay.
+   Android Auto, or "CarPlay, 44.1 kHz" (or 48 kHz) with CarPlay. What to do first:
+   [First steps](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki#first-steps) on the wiki.
 
 > [!IMPORTANT]
 > **Restart the head unit after installing or updating.** Until then Android's audio has not
