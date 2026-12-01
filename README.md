@@ -19,9 +19,9 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
    plays at the rate the phone sends (44.1 or 48 kHz) and is never resampled.
 2. **Tone and imaging, if you want them**, on Android Auto, CarPlay and Bluetooth audio: an
    accurate 10-band EQ whose end bands can be shelves, or a parametric EQ with up to 20 bands
-   (each on both speakers, or on the mid or the side only), a preamp, a clip guard, a
-   listening-position delay, stereo width, mono bass, and a live view of the music behind the EQ
-   curve.
+   (each on both speakers, or on the mid or the side only), a preamp, a clip guard, a delay that
+   centers voices for one front seat, stereo width, mono bass, loudness that follows the car's
+   volume, and a live view of the music behind the EQ curve.
 
 ![The EQ page with the live view on](images/eq-live.png)
 
@@ -32,13 +32,11 @@ alongside it, including HMG-API's wireless CarPlay and Android Auto package
 **[The wiki](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** explains every page and button, how it works, and what to do when
 something is wrong ([Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting)).
 
-**Current version: 0.8.0**: effectively the same as 0.7.8, updated to support EQ on CarPlay with
-Enhanced Phone Projection 3.x on NEMESIS 1.17 or later
-([why 0.7.8 cannot](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)); on other setups it does what 0.7.8 does.
-0.8.0 is tested on the Tucson below (Enhanced Phone Projection 3.0.0 on NEMESIS 1.17), 0.7.8 on the
-Ioniq 5. 0.7.8 was 0.7.7 plus [stereo width and mono bass](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound), Expert bands on the
-mid or the side only, and a Positional Sound page that shows the width on the car. What changed:
-[CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.8.2**: 0.8.0 plus [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness), a new
+[Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) page (choose your seat, then move the voices), an EQ
+switch that leaves both of them on, and a live view timed closer to the music. **0.8.2 itself has only been
+tested on a PC so far**: an earlier test build with Loudness ran on the Ioniq 5 with Android Auto, 0.8.0 on
+the Tucson below. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
@@ -66,17 +64,24 @@ please send a [car report](#reporting-a-problem).
 | [Preamp, Auto and Clip guard](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
 | [User 1-4, Curves on USB, Undo](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
 | [Live view and output meter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#easy) | The music behind the curve, timed to match what you hear |
-| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Listening position (delays the nearer side for one seat), stereo width, mono bass |
+| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Choose your seat and move the voices in front of you (the nearer speakers wait); stereo width, mono bass |
+| [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) | Off by default. Adds bass and treble at low car volume and takes them away as you turn it up, so that quiet music keeps its balance |
 | [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
 | [Audio converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
 | [Status and Diagnostics](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics) | What EQ Engine is doing, a car report for sharing, logs |
 
-With the EQ switched off the audio comes out bit for bit unchanged, 1.3-1.4 ms later (the clip
-guard's look-ahead).
+The EQ switch is for the sliders, bands and preamp; Loudness has its own switch, and each Positional Sound
+setting its own Off. With everything off, the audio comes out bit for bit unchanged, 1.3-1.4 ms later (the clip guard's
+look-ahead).
 
 ![Expert mode](images/eq-expert.png)
 
-<img src="images/position.png" alt="The Position page" width="640">
+<img src="images/position.png" alt="The Positional Sound page" width="640">
+
+<img src="images/loudness.png" alt="The Loudness page" width="640">
+
+(The last two are 0.8.2's pages drawn on real 0.8.1 screenshots; the ones above are 0.7.4's, with the rail
+redrawn.)
 
 ### What goes through it
 
@@ -110,13 +115,14 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
 - The 48 kHz rate and Android's converter property last only until the head unit restarts; EQ
   Engine sets them again at every start while it is on.
 - Its own files are the app and `/data/eqengine`; uninstalling removes them.
-- Nothing is sent to the car's audio controller or amplifier.
+- Nothing is sent to the car's audio controller or amplifier. Loudness only reads the car's volume
+  from the factory audio service.
 
 ## Upsides and downsides
 
 **Upsides**
 - No resampling of Android Auto's or CarPlay's music, and better conversion for Bluetooth audio.
-- The same EQ on Android Auto, CarPlay and Bluetooth audio: accurate, and bit-exact when it is off.
+- The same EQ on Android Auto, CarPlay and Bluetooth audio: accurate, and bit-exact when everything is off.
 - Light on the head unit, and nothing written to `/system`.
 - The car's own volume, balance, fader and tone controls keep working.
 
@@ -128,6 +134,8 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
   app; EQ Engine checks it before use and turns itself off if it does not load.
 - **A short gap** when the rate changes while music already plays (after an audio restart, or
   when 48 kHz output is turned on or off).
+- **Loudness presets are calculated**, not measured on any car's sound system, and how many dB a step of
+  the car's volume is has not been measured: set it to taste.
 - **About 1.6 dB louder at 48 kHz:** nothing is converted, so loud music reaches full scale.
   With EQ boosts, use the preamp or Auto.
 - **44.1 kHz sources through Android are converted up**, for example Bluetooth audio: flat to
@@ -216,8 +224,8 @@ head unit** (turn the car off and on again).
   Custom).
 - During the install the EQ drops out for a few seconds (NEMESIS reinstalls the app), then comes
   back. Until the restart, Android's audio server still has the old filter loaded: 48 kHz output
-  carries on, and features that need the new filter (from 0.7.7: stereo width, mono bass and
-  Mid/Side bands) wait for the restart; the app says so. If EQ on CarPlay was already running,
+  carries on, and features that need the new filter (from 0.8.0: Loudness, and Positional Sound
+  with the EQ off) wait for the restart; the app says so. If EQ on CarPlay was already running,
   the CarPlay app keeps the old version's layer, with your EQ, until then; otherwise EQ on CarPlay
   starts at that restart.
 - NEMESIS removes and reinstalls the app at every update, so a build signed with another key

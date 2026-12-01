@@ -52,7 +52,7 @@ static int32_t get_param(effect_handle_t h, int32_t id, void *value, uint32_t vs
 static eqe_settings mk(int eq_on, int pre, int guard, const int *bands) {
     eqe_settings s;
     memset(&s, 0, sizeof(s));
-    s.layout = 4;
+    s.layout = 5;
     s.width_pct = 100;
     s.eq_on = eq_on;
     s.preamp_cdb = pre;
@@ -219,7 +219,7 @@ int main(void) {
 
     /* ---- parameter checks */
     int32_t ver = 0;
-    CHECK(get_param(h, EQE_PARAM_VERSION, &ver, 4, &got) == 0 && ver == 0x326);
+    CHECK(get_param(h, EQE_PARAM_VERSION, &ver, 4, &got) == 0 && ver == 0x328);
     {
         /* very high quality loader: the marker was there at the first call, so the PC build of
            libaudio-resampler.so is loaded and its status is readable */
@@ -236,7 +236,9 @@ int main(void) {
     CHECK(apply(h, bad) == -EINVAL);
     bad.layout = 3; /* layout 3 is 99 values, not the whole struct */
     CHECK(apply(h, bad) == -EINVAL);
-    bad.layout = 5;
+    bad.layout = 4; /* layout 4 is 101 values, not the whole struct */
+    CHECK(apply(h, bad) == -EINVAL);
+    bad.layout = 6;
     CHECK(apply(h, bad) == -EINVAL);
     bad = mk(1, 0, 1, NULL);
     bad.ends = 4;
@@ -253,7 +255,7 @@ int main(void) {
         o2.nx = 5;
         CHECK(set_param_raw(h, EQE_PARAM_SETTINGS, &o2, EQE_SET2_BYTES) == 0);
         eqe_ctx *cc = (eqe_ctx *)h;
-        CHECK(cc->set.layout == 4 && cc->set.width_pct == 100 && cc->set.mode == 0 && cc->set.nx == 0 && cc->set.ends == EQE_ENDS_HIGH && cc->set.band_cdb[2] == -400);
+        CHECK(cc->set.layout == 5 && cc->set.width_pct == 100 && cc->set.mode == 0 && cc->set.nx == 0 && cc->set.ends == EQE_ENDS_HIGH && cc->set.band_cdb[2] == -400);
     }
     {
         /* an app from before 0.6.6 sends layout 1 (16 values): accepted, both ends peaks */
@@ -261,14 +263,16 @@ int main(void) {
         old.layout = 1;
         old.band_cdb[0] = 300;
         CHECK(set_param_raw(h, EQE_PARAM_SETTINGS, &old, EQE_SET1_BYTES) == 0);
-        CHECK(((eqe_ctx *)h)->set.layout == 4 && ((eqe_ctx *)h)->set.width_pct == 100 && ((eqe_ctx *)h)->set.mode == 0 && ((eqe_ctx *)h)->set.ends == 0 && ((eqe_ctx *)h)->set.band_cdb[0] == 300);
+        CHECK(((eqe_ctx *)h)->set.layout == 5 && ((eqe_ctx *)h)->set.width_pct == 100 && ((eqe_ctx *)h)->set.mode == 0 && ((eqe_ctx *)h)->set.ends == 0 && ((eqe_ctx *)h)->set.band_cdb[0] == 300);
     }
     bad = mk(1, 0, 1, NULL);
     bad.band_cdb[3] = 1501;
     CHECK(apply(h, bad) == -EINVAL);
     bad = mk(1, 601, 1, NULL);
     CHECK(apply(h, bad) == -EINVAL);
-    bad = mk(2, 0, 1, NULL);
+    bad = mk(3, 0, 1, NULL); /* (2 is 0x328's: the bands off, the rest on) */
+    CHECK(apply(h, bad) == -EINVAL);
+    bad = mk(-1, 0, 1, NULL);
     CHECK(apply(h, bad) == -EINVAL);
     bad = mk(1, 0, 1, NULL);
     CHECK(set_param_raw(h, EQE_PARAM_SETTINGS, &bad, sizeof(bad) - 8) == -EINVAL);
@@ -406,7 +410,7 @@ int main(void) {
         CHECK(c->clipped > 0);
         int32_t st[EQE_STATS_COUNT];
         CHECK(get_param(h, EQE_PARAM_STATS, st, sizeof(st), &got) == 0 && got == sizeof(st));
-        CHECK(st[0] == 3 && st[1] == 44100 && st[19] == 0x326 && st[6] == 70 && st[16] > 0 && st[23] == 1);
+        CHECK(st[0] == 3 && st[1] == 44100 && st[19] == 0x328 && st[6] == 70 && st[16] > 0 && st[23] == 1);
         AELI.release_effect(h);
     }
 
@@ -1138,6 +1142,64 @@ int main(void) {
                    "%d frames\n", fs, 10 * log10(tot), lv[3] / 100.0, lv[2], lv[4]);
             CHECK(fabs(10 * log10(tot) - lv[3] / 100.0) < 1.0);
             CHECK(lv[0] > 0 && lv[1] >= 0 && lv[2] > 0 && lv[4] == N && lv[5] == (int)fs);
+            /* 0x327: an analysis every SPEC_HOP frames, the newest SPEC_HIST read at once, each with where
+               its windows' centre is (lead, from the first sample of the buffer it was made in); the 1 kHz
+               and 10 kHz bands from the short window, 100 Hz from the long one. A click after silence: the
+               treble shows it only in analyses whose short window reaches it, highest in the one centred
+               nearest it (at most half a hop away); the bass only in those whose long window reaches it. */
+            {
+                int32_t sa[SPECTRA_INTS];
+                const int R = 3 + EQE_NSPEC;
+                CHECK(c->spec->shrt[b1k] && c->spec->shrt[b10k] && !c->spec->shrt[b100]);
+                long done = 0, click = -1, nearest = 1L << 30;
+                int ok_n = 1, ok_rec = 1, ok_s = 1, ok_l = 1, best_d = 1 << 30, best_lvl = -(1 << 30), nrec = 0;
+                for (int blk = 0; blk < 8; blk++) {
+                    for (int i = 0; i < N * 2; i++) mix[i] = 0;
+                    if (blk == 4) {
+                        mix[2 * 700] = mix[2 * 700 + 1] = 16384;
+                        click = done + 700;
+                    }
+                    uint32_t s0 = c->spec->seq;
+                    (*h)->process(h, &b, &b);
+                    if (c->spec->seq - s0 != N / SPEC_HOP) ok_n = 0;
+                    CHECK(get_param(h, EQE_PARAM_SPECTRA, sa, sizeof(sa), &got) == 0 && got == sizeof(sa));
+                    /* the two made in this buffer, newest first: centred at its first sample, and a hop before */
+                    if (!(sa[0] == SPEC_HIST && sa[1] == EQE_NSPEC && sa[2] == (int)fs && sa[3] == (int)c->spec->seq &&
+                          sa[4] == (int)c->spec->seq && sa[4 + R] == sa[4] - 1 && sa[4 + 2] == N - SPEC_N / 2 &&
+                          sa[4 + R + 2] == N - SPEC_HOP - SPEC_N / 2 && sa[4 + 1] >= 0 && sa[4 + 1] < 1000))
+                        ok_rec = 0;
+                    for (int k = 0; click >= 0 && k < 2; k++) {
+                        int32_t *r = sa + 4 + k * R;
+                        long d = labs(done + r[2] - click);
+                        int tr = r[3 + b10k], bs = r[3 + b100];
+                        if (d >= SPEC_S / 2 && tr != -12000) ok_s = 0;
+                        if (d < SPEC_S / 2 - 64 && tr == -12000) ok_s = 0;
+                        if (d >= SPEC_N / 2 && bs != -12000) ok_l = 0;
+                        if (d < SPEC_N / 2 - 256 && bs == -12000) ok_l = 0;
+                        if (tr > best_lvl) {
+                            best_lvl = tr;
+                            best_d = (int)d;
+                        }
+                        if (d < nearest) nearest = d;
+                        nrec++;
+                    }
+                    done += N;
+                }
+                printf("%.0f Hz live view timing: %d analyses a %d-frame buffer, the newest %d read at once with their "
+                       "centres: %s; a click after silence in %d analyses: treble only within the short window %s, "
+                       "bass only within the long one %s, highest %ld frames from the click (the nearest centre)\n",
+                       fs, N / SPEC_HOP, N, SPEC_HIST, ok_rec ? "right" : "WRONG", nrec, ok_s ? "yes" : "NO", ok_l ? "yes" : "NO",
+                       (long)best_d);
+                CHECK(ok_n && ok_rec && ok_s && ok_l && nrec >= 6 && best_d == nearest && nearest <= SPEC_HOP / 2);
+                /* a steady 1 kHz sine read from the short window reads its level as before */
+                for (int blk = 0; blk < 6; blk++) {
+                    for (int f2 = 0; f2 < N; f2++, ph += 2 * EQE_PI * 1000.0 / fs)
+                        mix[2 * f2] = mix[2 * f2 + 1] = (int16_t)lrint(0.1 * 32768.0 * sin(ph));
+                    (*h)->process(h, &b, &b);
+                }
+                CHECK(get_param(h, EQE_PARAM_SPECTRA, sa, sizeof(sa), &got) == 0);
+                CHECK(abs(sa[4 + 3 + b1k] + 2301) <= 40 && abs(sa[4 + R + 3 + b1k] + 2301) <= 40);
+            }
             /* not read for longer than SPEC_KEEP_NS: the analysis stops */
             uint32_t seq = c->spec->seq;
             c->spec_wanted_ns -= SPEC_KEEP_NS + 1;
@@ -1497,7 +1559,275 @@ int main(void) {
             o3.width_pct = 0; /* past the 99 values: not sent */
             CHECK(set_param_raw(hm, EQE_PARAM_SETTINGS, &o3, EQE_SET3_BYTES) == 0);
             eqe_ctx *c = (eqe_ctx *)hm;
-            CHECK(c->set.layout == 4 && c->set.width_pct == 100 && c->set.mono_hz == 0 && c->set.x[0][0] == EQE_X_PEAK);
+            CHECK(c->set.layout == 5 && c->set.width_pct == 100 && c->set.mono_hz == 0 && c->set.x[0][0] == EQE_X_PEAK);
+        }
+        AELI.release_effect(hm);
+
+        /* 0x327: the loudness lift, a low shelf (+6 dB at 100 Hz) and a high shelf (+4 dB at 8 kHz)
+           after the bands, the same on both lanes (a side-only tone gets it too, and the lanes stay
+           left and right); the EQ's largest boost (Auto preamp's answer) leaves it out; EQ off takes it
+           off with the rest; layout 4 (101 values) is still taken, with no lift */
+        hm = make(R48, buf, buf, NF, 0);
+        cmd_int(hm, EFFECT_CMD_ENABLE, 0, NULL, &reply);
+        s = mk(1, 0, 0, NULL);
+        s.loud_lo_cdb = 600;
+        s.loud_lo_hz = 100;
+        s.loud_hi_cdb = 400;
+        s.loud_hi_hz = 8000;
+        CHECK(apply(hm, s) == 0);
+        {
+            eqe_ctx *c = (eqe_ctx *)hm;
+            coefs_t klo = shelf(0, 100, 6.0, R48), khi = shelf(1, 8000, 4.0, R48);
+            const double fs[3] = {30, 1000, 16000};
+            double got_db[3], want_db[3], side30;
+            for (int k = 0; k < 3; k++) {
+                want_db[k] = coefs_db(&klo, fs[k], R48) + coefs_db(&khi, fs[k], R48);
+                tone_lr(hm, R48, fs[k], 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+                got_db[k] = gl;
+                CHECK(fabs(gl - want_db[k]) < 0.05 && fabs(gr - want_db[k]) < 0.05);
+            }
+            tone_lr(hm, R48, 30, 0.1, -0.1, 2.0, buf, NF, &gl, &gr);
+            side30 = gl;
+            CHECK(fabs(gl - want_db[0]) < 0.05 && c->ms == 0);
+            printf("loudness +6 dB below 100 Hz, +4 dB above 8 kHz: 30 Hz %+.2f dB (designed %+.2f), 1 kHz %+.2f (%+.2f), "
+                   "16 kHz %+.2f (%+.2f); side-only 30 Hz %+.2f, lanes left and right: %s\n",
+                   got_db[0], want_db[0], got_db[1], want_db[1], got_db[2], want_db[2], side30, c->ms == 0 ? "yes" : "no");
+            int32_t pk[3];
+            CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &s, sizeof(s)) == 0 && get_param(hm, EQE_PARAM_PEAK, pk, sizeof(pk), &got) == 0);
+            CHECK(pk[0] <= 1);
+            int pk_flat = pk[0];
+            s.width_pct = 150; /* the mid/side answer leaves it out too */
+            CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &s, sizeof(s)) == 0 && get_param(hm, EQE_PARAM_PEAK, pk, sizeof(pk), &got) == 0);
+            CHECK(pk[0] >= 352 && pk[0] <= 353);
+            s.width_pct = 100;
+            printf("loudness and the largest boost: a flat EQ with the lift on answered %+.2f dB, with width 150%% %+.2f dB\n",
+                   pk_flat / 100.0, pk[0] / 100.0);
+            s.eq_on = 0;
+            CHECK(apply(hm, s) == 0);
+            tone_lr(hm, R48, 30, 0.1, 0.1, 1.0, buf, NF, &gl, &gr);
+            CHECK(fabs(gl) < 0.03);
+            s.eq_on = 1;
+            eqe_settings o4 = s; /* an app from 0.7.8 .. 0.8.0: layout 4, 101 values */
+            o4.layout = 4;
+            CHECK(set_param_raw(hm, EQE_PARAM_SETTINGS, &o4, EQE_SET4_BYTES) == 0);
+            CHECK(c->set.layout == 5 && c->set.loud_lo_cdb == 0 && c->set.loud_hi_cdb == 0);
+            tone_lr(hm, R48, 30, 0.1, 0.1, 1.0, buf, NF, &gl, &gr);
+            CHECK(fabs(gl) < 0.03);
+            o4.layout = 5; /* layout 5 sent as 101 values */
+            CHECK(set_param_raw(hm, EQE_PARAM_SETTINGS, &o4, EQE_SET4_BYTES) == -EINVAL);
+            /* what layout 5 refuses */
+            eqe_settings r = s;
+            r.loud_lo_cdb = 1501;
+            CHECK(apply(hm, r) == -EINVAL);
+            r = s;
+            r.loud_hi_cdb = 1201;
+            CHECK(apply(hm, r) == -EINVAL);
+            r = s;
+            r.loud_lo_cdb = -1;
+            CHECK(apply(hm, r) == -EINVAL);
+            r = s;
+            r.loud_lo_hz = 39;
+            CHECK(apply(hm, r) == -EINVAL);
+            r = s;
+            r.loud_hi_hz = 16001;
+            CHECK(apply(hm, r) == -EINVAL);
+            r = s;
+            r.loud_lo_cdb = 0;
+            r.loud_lo_hz = 0; /* off: its frequency is not looked at */
+            CHECK(apply(hm, r) == 0);
+            printf("loudness: EQ off takes it off; layout 4 still taken (no lift); out-of-range lifts refused\n");
+        }
+        AELI.release_effect(hm);
+
+        /* 0x328: eq_on 2, the EQ's bands off and the rest on. The sliders and Expert bands do not
+           play, the loudness lift, the preamp as sent, the seat delay, the width and the mono bass
+           do; the EQ's curve, its solved gains and Auto preamp's answer are still the sliders'; with
+           nothing else set it is bit-exact; off with eq_on 0; 3 is refused */
+        hm = make(R48, buf, buf, NF, 0);
+        cmd_int(hm, EFFECT_CMD_ENABLE, 0, NULL, &reply);
+        {
+            eqe_ctx *c = (eqe_ctx *)hm;
+            int b2[10] = {600, -300, 0, 0, 0, 900, 0, 0, -600, 1200};
+            s = mk_ends(1, 0, 0, b2, EQE_ENDS_LOW | EQE_ENDS_HIGH);
+            int32_t r1[EQE_NRESP], r2[EQE_NRESP], g1[EQE_NB], g2[EQE_NB], p1[3], p2[3];
+            CHECK(apply(hm, s) == 0);
+            CHECK(get_param(hm, EQE_PARAM_RESPONSE, r1, sizeof(r1), &got) == 0 && get_param(hm, EQE_PARAM_GAINS, g1, sizeof(g1), &got) == 0);
+            CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &s, sizeof(s)) == 0 && get_param(hm, EQE_PARAM_PEAK, p1, sizeof(p1), &got) == 0);
+            s.eq_on = EQE_ON_REST;
+            CHECK(apply(hm, s) == 0);
+            CHECK(get_param(hm, EQE_PARAM_RESPONSE, r2, sizeof(r2), &got) == 0 && get_param(hm, EQE_PARAM_GAINS, g2, sizeof(g2), &got) == 0);
+            CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &s, sizeof(s)) == 0 && get_param(hm, EQE_PARAM_PEAK, p2, sizeof(p2), &got) == 0);
+            CHECK(memcmp(r1, r2, sizeof(r1)) == 0 && memcmp(g1, g2, sizeof(g1)) == 0 && memcmp(p1, p2, sizeof(p1)) == 0);
+            /* the bands do not play, the lift does */
+            s.loud_lo_cdb = 600;
+            s.loud_lo_hz = 100;
+            CHECK(apply(hm, s) == 0);
+            coefs_t klo = shelf(0, 100, 6.0, R48);
+            double w30 = coefs_db(&klo, 30, R48), g30, g1k;
+            tone_lr(hm, R48, 30, 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+            g30 = gl;
+            tone_lr(hm, R48, 1000, 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+            g1k = gl;
+            CHECK(fabs(g30 - w30) < 0.05 && fabs(g1k) < 0.05);
+            /* the preamp as sent, the width and the mono bass */
+            s.preamp_cdb = -600;
+            s.width_pct = 50;
+            s.mono_hz = 120;
+            CHECK(apply(hm, s) == 0);
+            tone_lr(hm, R48, 1000, 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+            double mid = gl;
+            tone_lr(hm, R48, 1000, 0.1, -0.1, 2.0, buf, NF, &gl, &gr);
+            double side = gl;
+            CHECK(fabs(mid + 6.0) < 0.05 && fabs(side + 12.02) < 0.1);
+            /* Expert, with a band on the side only: it does not play either, and alone it keeps the
+               lanes left and right */
+            s = mk(EQE_ON_REST, 0, 0, NULL);
+            s.mode = 1;
+            s.nx = 2;
+            s.x[0][0] = EQE_X_PEAK; s.x[0][1] = 100000; s.x[0][2] = 900; s.x[0][3] = 1000;
+            s.x[1][0] = EQE_X_PEAK | EQE_CH_SIDE << 4; s.x[1][1] = 300000; s.x[1][2] = 900; s.x[1][3] = 1000;
+            CHECK(apply(hm, s) == 0);
+            tone_lr(hm, R48, 1000, 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+            CHECK(fabs(gl) < 0.03 && c->ms == 0);
+            CHECK(get_param(hm, EQE_PARAM_RESPONSE, r2, sizeof(r2), &got) == 0);
+            s.eq_on = 1;
+            CHECK(apply(hm, s) == 0);
+            CHECK(get_param(hm, EQE_PARAM_RESPONSE, r1, sizeof(r1), &got) == 0);
+            CHECK(memcmp(r1, r2, sizeof(r1)) == 0);
+            tone_lr(hm, R48, 1000, 0.1, 0.1, 2.0, buf, NF, &gl, &gr);
+            CHECK(fabs(gl - 9.0) < 0.1);
+            printf("EQ off, the rest on: 30 Hz %+.2f dB (the lift %+.2f), 1 kHz %+.2f; preamp -6 dB, width 50%%: mid %+.2f, side %+.2f dB; "
+                   "curve, gains and Auto's answer as with the EQ on\n", g30, w30, g1k, mid, side);
+            /* the seat delay: left and right 0.5 ms (24 samples) apart */
+            s = mk(EQE_ON_REST, 0, 0, b2);
+            s.delay_us[0] = 500;
+            CHECK(apply(hm, s) == 0);
+            audio_buffer_t b = { (size_t)NF, { buf } };
+            for (int k = 0; k < 4; k++) {
+                memset(buf, 0, (size_t)NF * 4);
+                (*hm)->process(hm, &b, &b);
+            }
+            memset(buf, 0, (size_t)NF * 4);
+            buf[2 * 10] = buf[2 * 10 + 1] = 16000;
+            (*hm)->process(hm, &b, &b);
+            int al = -1, ar = -1;
+            for (int i = 0; i < NF; i++) {
+                if (al < 0 && buf[2 * i] > 8000) al = i;
+                if (ar < 0 && buf[2 * i + 1] > 8000) ar = i;
+            }
+            CHECK(al - ar == 24 && ar == 10 + LA - 1);
+            /* nothing else set: bit for bit, 63 samples late */
+            s = mk(EQE_ON_REST, 0, 1, b2);
+            CHECK(apply(hm, s) == 0);
+            for (int k = 0; k < 4; k++) {
+                memset(buf, 0, (size_t)NF * 4);
+                (*hm)->process(hm, &b, &b);
+            }
+            int16_t *in = (int16_t *)malloc((size_t)NF * 4);
+            uint32_t rr = 12345;
+            for (int i = 0; i < 2 * NF; i++) { rr = rr * 1664525u + 1013904223u; in[i] = (int16_t)(rr >> 16); }
+            memcpy(buf, in, (size_t)NF * 4);
+            (*hm)->process(hm, &b, &b);
+            CHECK(memcmp(buf + 2 * (LA - 1), in, (size_t)(NF - LA + 1) * 4) == 0);
+            /* 1 -> 2 -> 0 -> 2 -> 1 while it plays: finite, no step larger than the tone's own plus the ramps' */
+            static const int seq[6] = {1, 2, 0, 2, 1, 0};
+            double ph = 0;
+            int last = 0, jump = 0, big = 0;
+            s = mk(1, 0, 1, b2);
+            s.loud_lo_cdb = 300;
+            s.loud_lo_hz = 200;
+            for (int k = 0; k < 24; k++) {
+                if (k % 4 == 0) { s.eq_on = seq[k / 4]; CHECK(apply(hm, s) == 0); }
+                for (int i = 0; i < NF; i++) {
+                    buf[2 * i] = buf[2 * i + 1] = (int16_t)(4000 * sin(ph));
+                    ph += 2.0 * EQE_PI * 200 / R48;
+                }
+                (*hm)->process(hm, &b, &b);
+                for (int i = 0; i < NF; i++) {
+                    int d = abs(buf[2 * i] - last);
+                    if (d > jump && (k > 0 || i > 2 * LA)) jump = d;
+                    if (abs(buf[2 * i]) > 20000 && (k > 0 || i > 2 * LA)) big++;
+                    last = buf[2 * i];
+                }
+            }
+            /* a 200 Hz tone of 4000 moves at most 105 a sample at 48 kHz; with about +5 dB, 190 */
+            CHECK(jump < 260 && big == 0);
+            /* the same with a bass-heavy curve and a 1 kHz tone, every way round: the level stays between the two
+               settings' own (dry is 0.25): nothing rings on the way (a ramped change peaked 6 dB over) */
+            {
+                int b3[10] = {1200, 1200, 900, 0, 0, 0, 0, 0, 0, 0};
+                static const int from_to[][2] = {{1, 2}, {2, 1}, {2, 0}, {0, 2}, {1, 0}, {0, 1}};
+                s = mk(1, -600, 0, b3);
+                s.loud_lo_cdb = 300;
+                s.loud_lo_hz = 200;
+                double worst = 0;
+                for (int q = 0; q < 6; q++) {
+                    double lev[2], mx = 0;
+                    eqe_settings sa = s, sb = s;
+                    sa.eq_on = from_to[q][0];
+                    sb.eq_on = from_to[q][1];
+                    if (sa.eq_on == 2) sa.preamp_cdb = 0;
+                    if (sb.eq_on == 2) sb.preamp_cdb = 0;
+                    if (sb.eq_on == 0) sb.preamp_cdb = sa.preamp_cdb;
+                    if (sa.eq_on == 0) sa.preamp_cdb = sb.preamp_cdb;
+                    CHECK(apply(hm, sa) == 0);
+                    ph = 0;
+                    for (int part = 0; part < 3; part++) {
+                        if (part == 1) CHECK(apply(hm, sb) == 0);
+                        double top = 0;
+                        for (int k = 0; k < (part == 1 ? 4 : 24); k++) {
+                            for (int i = 0; i < NF; i++) {
+                                buf[2 * i] = buf[2 * i + 1] = (int16_t)(8192 * sin(ph));
+                                ph += 2.0 * EQE_PI * 1000 / R48;
+                            }
+                            (*hm)->process(hm, &b, &b);
+                            if (part != 1 && k < 20) continue;
+                            for (int i = 0; i < NF; i++) if (abs(buf[2 * i]) > top) top = abs(buf[2 * i]);
+                        }
+                        if (part == 0) lev[0] = top;
+                        else if (part == 2) lev[1] = top;
+                        else mx = top;
+                    }
+                    double lim = lev[0] > lev[1] ? lev[0] : lev[1];
+                    if (lim < 8192) lim = 8192; /* through the dry sound */
+                    double over = 20 * log10(mx / lim);
+                    if (over > worst) worst = over;
+                    CHECK(((eqe_ctx *)hm)->swap == 0);
+                }
+                CHECK(worst < 0.6);
+                printf("EQ off, the rest on: switching 1/2/0 every way with a bass-heavy curve: at most %.2f dB over the louder of the two\n", worst);
+                /* toggled back within the fade: still right at the end */
+                s = mk(1, 0, 0, b3);
+                CHECK(apply(hm, s) == 0);
+                tone_lr(hm, R48, 1000, 0.1, 0.1, 0.5, buf, NF, &gl, &gr);
+                s.eq_on = 2;
+                CHECK(apply(hm, s) == 0);
+                s.eq_on = 1;
+                CHECK(apply(hm, s) == 0);
+                CHECK(c->swap == 0 && c->w_tgt == 1.0);
+                tone_lr(hm, R48, 63, 0.02, 0.02, 1.0, buf, NF, &gl, &gr);
+                CHECK(gl > 11.0);
+                s.eq_on = 2;
+                CHECK(apply(hm, s) == 0);
+                CHECK(c->swap == 1);
+                s.band_cdb[1] = 600; /* settings sent while it waits: the curve read is theirs, the bands stay off */
+                CHECK(apply(hm, s) == 0);
+                CHECK(get_param(hm, EQE_PARAM_RESPONSE, r1, sizeof(r1), &got) == 0);
+                tone_lr(hm, R48, 63, 0.02, 0.02, 1.0, buf, NF, &gl, &gr);
+                CHECK(fabs(gl) < 0.1 && c->swap == 0 && c->bands_on == 0);
+                CHECK(get_param(hm, EQE_PARAM_RESPONSE, r2, sizeof(r2), &got) == 0 && memcmp(r1, r2, sizeof(r1)) == 0);
+                /* Android resets the filter while a change waits: it is taken at the next buffer */
+                s.eq_on = 1;
+                CHECK(apply(hm, s) == 0 && c->swap == 1);
+                cmd_int(hm, EFFECT_CMD_RESET, 0, NULL, &reply);
+                tone_lr(hm, R48, 63, 0.02, 0.02, 1.0, buf, NF, &gl, &gr);
+                CHECK(c->swap == 0 && c->bands_on == 1 && gl > 5.0);
+            }
+            s.eq_on = 3;
+            CHECK(apply(hm, s) == -EINVAL);
+            printf("EQ off, the rest on: the seat delay plays (24 samples), bit-exact with nothing else set, switching 1/2/0 "
+                   "while a tone plays: largest step %d\n", jump);
+            free(in);
         }
         AELI.release_effect(hm);
         free(buf);

@@ -7,9 +7,9 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Material-style horizontal slider for the listening position: -100 (driver's seat) .. 0 (centre)
- * .. +100 (passenger's seat), in steps of 5. The active track runs from the centre to the thumb.
- * Double-tap returns to the centre.
+ * Material-style horizontal slider for where the voices come from (0.8.2): -100 the left .. 0 the
+ * middle .. +100 the right. Double-tap returns them to the middle. Disabled (no thumb, no touch) while
+ * no seat is chosen. The listener sets the value back as it keeps it (whole steps of the wait).
  */
 final class HSlider extends View {
     interface Listener {
@@ -20,9 +20,11 @@ final class HSlider extends View {
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Listener listener;
     private int value;
+    private boolean on;
     private boolean dragging;
     private long lastDown;
     private boolean centred;
+    private static final int OFF = android.graphics.Color.rgb(90, 98, 110);
 
     HSlider(Context c) {
         super(c);
@@ -33,8 +35,11 @@ final class HSlider extends View {
         listener = l;
     }
 
-    void setValue(int v) {
+    void setValue(int v, boolean enabled) {
+        if (v == value && enabled == on) return;
         value = v;
+        on = enabled;
+        if (!on) dragging = false;
         invalidate();
     }
 
@@ -62,29 +67,31 @@ final class HSlider extends View {
         p.setStyle(Paint.Style.FILL);
         p.setColor(Ui.SURFACE_TOP);
         c.drawRoundRect(new android.graphics.RectF(left(), y - 4 * d, right(), y + 4 * d), 4 * d, 4 * d, p);
-        float x0 = xFor(0), x = xFor(value);
-        p.setColor(Ui.PRIMARY);
-        c.drawRoundRect(new android.graphics.RectF(Math.min(x0, x), y - 4 * d, Math.max(x0, x), y + 4 * d), 4 * d, 4 * d, p);
         // ticks
-        for (int v = -100; v <= 100; v += 50) {
-            p.setColor(v == 0 ? Ui.ON_SURFACE_VAR : Ui.OUTLINE);
-            c.drawCircle(xFor(v), y, 2.5f * d, p);
+        for (int v = -100; v <= 100; v += 100) {
+            p.setColor(on ? Ui.ON_SURFACE_VAR : Ui.OUTLINE);
+            c.drawCircle(xFor(v), y, 3 * d, p);
         }
-        // thumb
-        p.setColor(dragging ? Ui.ON_PRIMARY_CONTAINER : Ui.PRIMARY);
-        c.drawCircle(x, y, (dragging ? 14 : 12) * d, p);
+        // thumb, in the color of the marker on the car
+        if (on) {
+            p.setColor(Ui.SECONDARY);
+            c.drawCircle(xFor(value), y, (dragging ? 15 : 13) * d, p);
+        }
         // labels
         t.setTextSize(16 * d);
-        t.setColor(value <= -95 ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
-        c.drawText("Driver", xFor(-100), y + 34 * d, t);
-        t.setColor(value == 0 ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
-        c.drawText("Center", xFor(0), y + 34 * d, t);
-        t.setColor(value >= 95 ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
-        c.drawText("Passenger", xFor(100), y + 34 * d, t);
+        label(c, "Left", -100, y + 34 * d);
+        label(c, "Voices in the middle", 0, y + 34 * d);
+        label(c, "Right", 100, y + 34 * d);
+    }
+
+    private void label(Canvas c, String s, int at, float y) {
+        t.setColor(!on ? OFF : value == at ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
+        c.drawText(s, xFor(at), y, t);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (!on) return false;
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             getParent().requestDisallowInterceptTouchEvent(true);
@@ -107,23 +114,21 @@ final class HSlider extends View {
         }
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
             float f = (e.getX() - left()) / (right() - left());
-            int v = Math.round((f * 200f - 100f) / 5f) * 5;
-            v = Math.max(-100, Math.min(100, v));
+            int v = Math.max(-100, Math.min(100, Math.round(f * 200f - 100f)));
             boolean done = a == MotionEvent.ACTION_UP;
             if (done) dragging = false;
             set(v, done);
         }
         if (a == MotionEvent.ACTION_CANCEL) {
             dragging = false;
-            invalidate();
+            set(value, true); // (what the drag did is kept, and saved)
         }
         return true;
     }
 
+    /** The listener puts the value back with setValue, in its own steps. */
     private void set(int v, boolean done) {
-        boolean changed = v != value;
-        value = v;
         invalidate();
-        if (listener != null && (changed || done)) listener.onSlide(v, done);
+        if (listener != null) listener.onSlide(v, done);
     }
 }

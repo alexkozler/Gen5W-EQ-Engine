@@ -1,10 +1,10 @@
-EQ Engine 0.8.0 (NEMESIS package "eqengine")
+EQ Engine 0.8.2 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
-listening-position delay, stereo width and mono bass for Android Auto,
-CarPlay (wired and wireless) and Bluetooth audio. Android's main output runs
-at 48 kHz, so Android Auto's 48 kHz music is not converted at all; CarPlay
+Positional Sound (seat, stereo width, mono bass) and Loudness for Android
+Auto, CarPlay (wired and wireless) and Bluetooth audio. Android's main output
+runs at 48 kHz, so Android Auto's 48 kHz music is not converted at all; CarPlay
 plays at the rate the phone sends (44.1 or 48 kHz), also unconverted.
 Navigation and Android Auto's directions voice use a second output that EQ
 Engine does not touch; Siri and calls are never processed.
@@ -42,7 +42,8 @@ CarPlay app's library, only EQ on CarPlay stays off, and the app tells you.
 HMG-API and its wireless package are fine: the tested car runs them.
 NEMESIS 1.17 or later with Enhanced Phone Projection 3.x: NEMESIS then shows
 /system/lib through a layer of its own (LivePatch). EQ on CarPlay works with
-that from 0.8.0 on (not yet tested on a car); 0.7.8 and older keep EQ on
+that from 0.8.0 on (tested with Enhanced Phone Projection 3.0.0 on NEMESIS
+1.17); 0.7.8 and older keep EQ on
 CarPlay off there and wrongly say another package's file is laid over the
 CarPlay library. Android Auto and Bluetooth audio are not affected.
 
@@ -80,7 +81,9 @@ Pages (rail on the left)
     leaves more than 3 dB of boost to the clip guard.
   - Switches at the top: Easy / Expert, Live (how loud each part of the range
     is, behind the curve; off by default and off again when you leave the
-    app), Clip guard, and EQ on/off (off is bit-exact).
+    app), Clip guard, and EQ on/off (the sliders, bands and preamp; Loudness
+    and Positional Sound go on playing. With those unset too, off is
+    bit-exact).
 - EQ, Expert: a parametric EQ with up to 20 bands, for curves the 10 sliders
   cannot follow (a measured correction, say). The first switch asks whether
   to start from your Easy EQ (the same sound, as 10 bands) or flat; each mode
@@ -109,23 +112,46 @@ Pages (rail on the left)
   (save User 1-4 to the stick's EQENGINE_CURVES folder, to keep or share
   them, or load them from it) and Undo (steps back through up to 30 EQ
   changes; the list is lost when Android closes the app's screen).
-- Position (the Positional Sound page): pick Driver, Center or Passenger (or
-  anything between; Driver is the left seat, Passenger the right). The side
-  nearer that seat is delayed so both sides arrive together there (1.7 ms by
-  default; Seat offset adjusts it). Tune it by ear from that seat with a
-  centered voice: too much pulls the voice toward the far side, too little
-  leaves it on the near side. Volumes stay with the car's balance and fader.
+- Position (the Positional Sound page): pick your seat, Driver or Passenger
+  (Driver is the left seat, Passenger the right), or Off. In a front seat the
+  nearer speakers are heard first, which pulls voices to that side; they wait
+  a little so both sides arrive together (1.3 ms puts the voices about in the
+  middle). The slider and the marker on the dashboard are where the voices
+  come from: drag them left and the voices move left. Do it by ear from that
+  seat with a centered voice (the arrows move one step, 0.1 ms; double-tap
+  the slider for the middle). Volumes stay with the car's balance and fader.
+  A delay set for one seat is wrong for the other: use Off with passengers.
   - Stereo width, 0 % (mono) to 150 % in 10 % steps (Off = 100 %, as
     recorded): turns only what differs between the speakers up or down; a
     centered voice and the bass stay as they are. On the car picture it is
     the line across the windshield: drag the line to set it. Wider also
     raises a sound panned to one side (at 150 % a sound only on the left
-    comes out 1.9 dB louder there); Auto and the clip guard allow for it.
+    comes out 1.9 dB louder there); Auto (with the EQ on) and the clip
+    guard allow for it.
   - Mono bass, Off or below 80, 120 or 150 Hz: below that both speakers play
     the same bass. Most music's deep bass is mono already, so it changes
     little.
-  - These settings are not part of User 1-4 or Undo, and apply to Android
-    Auto, CarPlay and Bluetooth audio.
+  - These settings are not part of User 1-4 or Undo, apply to Android Auto,
+    CarPlay and Bluetooth audio, and play with the EQ switch off too.
+- Loudness (off by default): hearing is less sensitive to low
+  and very high frequencies when music plays quietly, so music turned down
+  sounds thinner. This page adds some back at low car volume. At the Low
+  volume and below all of it plays; from the Normal volume up none of it
+  does; in between it changes smoothly (drag the two points on the graph, or
+  use - and +). Bass and Treble set how much at most, and from where (tap the
+  frequency to change it). Headroom: with Clip guard the clip guard turns
+  loud peaks down when the lift makes them too large (on loud recordings
+  that is much of the time); Lower preamp plays everything lower by the
+  largest lift, the same at every volume.
+  - The amounts of Gentle, Moderate and Strong are calculated from the ISO
+    226 standard (equal-loudness contours) for music 5, 10 and 15 dB quieter
+    than at the normal volume; they were not measured in any car. Their
+    volumes (Low 3, Normal 12) are about what suited one car: set them to
+    what you use, and the amounts to taste.
+  - EQ Engine reads the car's volume from the factory audio service (it
+    changes nothing there; seen with Android Auto so far). Not part of User
+    1-4 or Undo; Android Auto, CarPlay and Bluetooth audio; it plays with the
+    EQ switch off too.
 - Settings:
   - Equalizer, Clip guard.
   - 48 kHz output (on by default), for what plays through Android (Android
@@ -190,8 +216,8 @@ and restarts the app once, only with no phone connected; otherwise it asks
 you to restart the car). The layer loads an unchanged copy of the car's own
 library, hands everything to it, and runs EQ Engine's own filter on CarPlay's
 music: the EQ page's settings (Easy or Expert), the preamp, clip guard,
-listening position, stereo width and mono bass. It is checked first in a
-separate process, at the install and again after a factory software update.
+Positional Sound and Loudness. It is checked first in a separate process, at
+the install and again after a factory software update.
 - CarPlay plays at the rate the phone sends, usually 44.1 kHz and sometimes
   48 kHz, so nothing is converted, and 48 kHz output and the converter do
   not apply to it. Added delay: 1.4 ms (the clip guard's look-ahead), plus

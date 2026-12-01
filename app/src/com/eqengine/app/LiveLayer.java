@@ -15,10 +15,12 @@ import java.util.Locale;
  * Drawn behind the EQ face, at the same size (EqPanel in Easy mode, XPanel in Expert mode): the
  * output meter (Easy's column 11) and, when the Live switch is on, the live view: how loud each
  * part of the range is (48 bands, 20 Hz .. 20 kHz) as a filled shape on the face's frequency
- * axis. Only this view is redrawn as the music moves (about 20-25 times a second); the sliders
- * and curves in front of it are not.
- * The readings come lined up with what is heard (Delay); here they get meter-like movement: a
- * quick rise and a slower fall, so the shape does not flicker.
+ * axis. Only this view is redrawn as the music moves (0.8.1: at every screen frame while the live
+ * view is on, else about 20 times a second); the sliders and curves in front of it are not.
+ * The readings come lined up with what is heard (Delay); here they get meter-like movement: (0.8.1)
+ * an instant rise, so a drum hit shows the moment it is heard, and a slower fall, so the shape does
+ * not flicker. 0.8.1: the loudness lift playing in that reading is drawn as a violet strip along the
+ * top of the shape (how much of it the lift added at each frequency), fading downward.
  */
 final class LiveLayer extends View {
     /** Where the face in front draws: the live view's area and frequency axis, and the meter's column. */
@@ -45,7 +47,9 @@ final class LiveLayer extends View {
      * A top at -12 dBFS was too low: loud music (about -7 dBFS average) pressed against it.
      */
     private static final float SPEC_BOT_DB = -72f, SPEC_TOP_DB = -6f;
-    private static final float RISE_MS = 25f, FALL_MS = 300f, SPEC_FALL_MS = 350f;
+    private static final float FALL_MS = 300f, SPEC_FALL_MS = 350f;
+    /** The loudness strip's color (0.8.1): not the EQ curve's orange, the live view's blue or Side's green. */
+    static final int LOUD_COLOR = android.graphics.Color.rgb(199, 146, 234);
 
     private final Geometry panel;
     private final Paint pTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -56,6 +60,8 @@ final class LiveLayer extends View {
     private final Paint pValue = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pSpecFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pSpecLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pStrip = new Paint(Paint.ANTI_ALIAS_FLAG), pStripTop = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path strip = new Path(), stripTop = new Path();
     private final RectF r = new RectF();
     private final Path fill = new Path(), line = new Path();
 
@@ -70,6 +76,11 @@ final class LiveLayer extends View {
     private final float[] specX = new float[Engine.NSPEC];
     private long specAt;
     private boolean specVisible;
+    /** 0.8.1: the loudness lift in the reading shown, dB per band (null: none). */
+    private float[] lift;
+    // 0.8.1: drawing counted, for the log (frames and their time)
+    private int drawn;
+    private long drawNs, drawMaxNs;
 
     LiveLayer(Context c, Geometry panel) {
         super(c);
@@ -92,12 +103,19 @@ final class LiveLayer extends View {
         pSpecLine.setStyle(Paint.Style.STROKE);
         pSpecLine.setStrokeWidth(Math.max(2f, 1.5f * Ui.density(c)));
         pSpecLine.setStrokeJoin(Paint.Join.ROUND);
+        pStrip.setColor(LOUD_COLOR);
+        pStrip.setAlpha(80);
+        pStrip.setStyle(Paint.Style.FILL);
+        pStripTop.setColor(LOUD_COLOR);
+        pStripTop.setAlpha(110);
+        pStripTop.setStyle(Paint.Style.FILL);
         for (int b = 0; b < spec.length; b++) spec[b] = SPEC_BOT_DB - 10f;
     }
 
+    /** (0.8.1) up at once, down smoothly */
     private static float ease(float from, float to, float dtMs) {
-        float tc = to > from ? RISE_MS : FALL_MS;
-        return from + (to - from) * (float) (1.0 - Math.exp(-dtMs / tc));
+        if (to > from) return to;
+        return from + (to - from) * (float) (1.0 - Math.exp(-dtMs / FALL_MS));
     }
 
     /**
@@ -135,7 +153,16 @@ final class LiveLayer extends View {
 
     /** One live-view reading lined up with the sound (see eqengine.c spec_read), or null for silence. */
     void setSpectrum(int[] v) {
+        setSpectrum(v, null);
+    }
+
+    /** As setSpectrum(v), with the loudness lift playing in it (dB per band, or null). */
+    void setSpectrum(int[] v, float[] liftDb) {
         if (!specOn) return;
+        if (liftDb != lift) {
+            lift = liftDb;
+            invalidate();
+        }
         long now = SystemClock.uptimeMillis();
         float dt = specAt == 0 ? 1000f : Math.min(1000f, now - specAt);
         specAt = now;
@@ -144,8 +171,8 @@ final class LiveLayer extends View {
             boolean has = v != null && v.length >= 4 + spec.length && v[4 + b] != Engine.RESP_NONE;
             float target = has ? v[4 + b] / 100f : SPEC_BOT_DB - 10f;
             if (v != null) specHas[b] = has;
-            float tc = target > spec[b] ? RISE_MS : SPEC_FALL_MS;
-            spec[b] += (target - spec[b]) * (float) (1.0 - Math.exp(-dt / tc));
+            if (target > spec[b]) spec[b] = target;
+            else spec[b] += (target - spec[b]) * (float) (1.0 - Math.exp(-dt / SPEC_FALL_MS));
             if (specHas[b] && spec[b] > SPEC_BOT_DB) any = true;
         }
         if (any || specVisible) invalidate();
@@ -154,8 +181,22 @@ final class LiveLayer extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        long t0 = System.nanoTime();
         if (specOn && specVisible) drawSpectrum(c);
         drawMeter(c);
+        long dt = System.nanoTime() - t0;
+        drawn++;
+        drawNs += dt;
+        if (dt > drawMaxNs) drawMaxNs = dt;
+    }
+
+    /** Frames drawn since the last call, their average and longest drawing time (ms), for the log; resets. */
+    String drawStats() {
+        String s = String.format(Locale.US, "%d frames, drawing avg %.2f ms, max %.2f ms", drawn,
+                drawn > 0 ? drawNs / 1e6 / drawn : 0.0, drawMaxNs / 1e6);
+        drawn = 0;
+        drawNs = drawMaxNs = 0;
+        return s;
     }
 
     private float specY(float db) {
@@ -192,6 +233,35 @@ final class LiveLayer extends View {
         c.save();
         c.clipRect(gl, panel.specTop(), gr, bot);
         c.drawPath(fill, pSpecFill);
+        // 0.8.1: the loudness lift: from the top of the shape down by the lift at each band (the
+        // shape is the output, lift included), stronger in its upper half, so it fades downward
+        float[] lf = lift;
+        if (lf != null && lf.length == spec.length) {
+            strip.reset();
+            stripTop.reset();
+            int n = 0;
+            for (int b = first; b <= last; b++) {
+                if (!specHas[b]) continue;
+                float y = specY(spec[b]);
+                if (n++ == 0) {
+                    strip.moveTo(specX[b], y);
+                    stripTop.moveTo(specX[b], y);
+                } else {
+                    strip.lineTo(specX[b], y);
+                    stripTop.lineTo(specX[b], y);
+                }
+            }
+            for (int b = last; b >= first; b--) {
+                if (!specHas[b]) continue;
+                float l = Math.max(0f, lf[b]);
+                strip.lineTo(specX[b], specY(spec[b] - l));
+                stripTop.lineTo(specX[b], specY(spec[b] - l * 0.5f));
+            }
+            strip.close();
+            stripTop.close();
+            c.drawPath(strip, pStrip);
+            c.drawPath(stripTop, pStripTop);
+        }
         c.drawPath(line, pSpecLine);
         c.restore();
     }

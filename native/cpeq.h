@@ -10,8 +10,11 @@
  *   [4] live_until: CLOCK_MONOTONIC ms (Android's uptimeMillis) until which the live view is wanted
  *   [5] 0
  *   [6 ..] the EQ settings, exactly what the app sends Android's filter (eqengine.c eqe_settings:
- *          layout 4, CPE_NSET values, for a watch from 0.7.8 on; layout 3, CPE_NSET3 values, which
- *          every watch takes; the app writes layout 4 only to a watch whose cpl_live.lib is 0x326 or later)
+ *          layout 5, CPE_NSET values, for a watch from 0.8.1 on (with the loudness lift); layout 4,
+ *          CPE_NSET4 values, for a watch from 0.7.8 on; layout 3, CPE_NSET3 values, which every watch
+ *          takes; the app writes layout 5 only to a watch whose cpl_live.lib is 0x327 or later and
+ *          layout 4 only to one whose lib is 0x326 or later; eq_on 2, the EQ's bands off and the rest on, only
+ *          to one whose lib is 0x328 or later)
  *   Written to a temporary file and renamed, so the watch never reads half of one.
  *
  * The watch's live file, CPW_DIR "/live.bin" (CPL_BYTES long, written by the watch, read by the app
@@ -25,7 +28,8 @@
 #define CPE_MAGIC 0x31455043u   /* "CPE1" */
 #define CPE_VERSION 1
 #define CPE_HDR 6               /* int32 values before the settings */
-#define CPE_NSET 101            /* the filter's settings (layout 4, 0.7.8) */
+#define CPE_NSET 105            /* the filter's settings (layout 5, 0.8.1) */
+#define CPE_NSET4 101           /* layout 4 (0.7.8 .. 0.8.0) */
 #define CPE_NSET3 99            /* layout 3 (0.7.3 .. 0.7.7) */
 
 #define CPL_MAGIC 0x314c5043u   /* "CPL1" */
@@ -74,6 +78,9 @@ typedef struct {
     int32_t ans_peak[3];        /* the largest boost: 0.01 dB, Hz, the rate it is at (as EQE_PARAM_PEAK) */
     int32_t ans_rate;           /* the rate ans_gains are worked out for */
     int32_t ans_gains[10];      /* Easy settings: the solved filter gains, 0.01 dB (EQE_PARAM_GAINS); else 0 */
+    /* (0x327; 0 in an older watch) where the newest analysis's windows are centred: frames from the
+       first sample of the write it was made in (negative: in an earlier write), as eqengine.c's lead */
+    int32_t spec_lead;
 } cpl_live;
 
 #endif

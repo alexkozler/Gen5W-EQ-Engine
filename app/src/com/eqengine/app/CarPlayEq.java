@@ -23,7 +23,7 @@ import java.nio.channels.FileChannel;
 final class CarPlayEq {
     static final String CTL = "/data/eqengine/share/cp_eq.bin";
     static final String LIVE = "/data/eqengine/cpw/live.bin";
-    private static final int CPE_MAGIC = 0x31455043, CPE_VERSION = 1, CPE_HDR = 6, CPE_NSET3 = 99, CPE_NSET4 = 101;
+    private static final int CPE_MAGIC = 0x31455043, CPE_VERSION = 1, CPE_HDR = 6, CPE_NSET3 = 99, CPE_NSET4 = 101, CPE_NSET5 = 105;
     private static final int CPL_MAGIC = 0x314c5043, CPL_BYTES = 4096;
     /* cpl_live, as int32 indexes */
     private static final int L_MAGIC = 0, L_SEQ = 2, L_PID = 3, L_STATE = 4, L_WHY = 5, L_RATE = 6, L_FRAMES = 7, L_BLKSEQ = 8,
@@ -31,7 +31,9 @@ final class CarPlayEq {
             L_INCLIP = 17, L_CTLSEQ = 18, L_LIB = 19, L_SPECSEQ = 20, L_SPECMS = 21, L_SPEC = 22;
     /* (after 0.7.6) the answers for the settings in use: their seq, the largest boost (3), the rate, the solved gains (10) */
     private static final int L_ANSSEQ = L_SPEC + 48, L_ANSPEAK = L_ANSSEQ + 1, L_ANSRATE = L_ANSPEAK + 3, L_ANSGAINS = L_ANSRATE + 1;
-    static final int NSPEC = 48, L_N = L_ANSGAINS + 10;
+    /* (0x327) where the newest analysis's windows are centred, frames from its write's first sample */
+    private static final int L_SPECLEAD = L_ANSGAINS + 10;
+    static final int NSPEC = 48, L_N = L_SPECLEAD + 1;
     static final int IDLE = 0, PASSING = 1, PROCESSING = 2;
     static final int WHY_NONE = 0, WHY_SWITCH = 1, WHY_NOSET = 2, WHY_OFF = 3, WHY_FORMAT = 4, WHY_MIC = 5, WHY_STARTED = 6;
 
@@ -57,18 +59,24 @@ final class CarPlayEq {
     // ------------------------------------------------------------------ the control file
 
     /**
-     * 0.7.8: the settings layout the watch in the CarPlay app takes: 4 (stereo width, mono bass,
-     * mid/side bands) from a watch with filter 0x326 on, else 3 (every watch takes it; the CarPlay
-     * app keeps the watch it loaded at the car start, so an older one runs until the next).
+     * 0.7.8: the settings layout the watch in the CarPlay app takes: 5 (0.8.1: the loudness lift) from a
+     * watch with filter 0x327, 4 (stereo width, mono bass, mid/side bands) from one with 0x326, else 3
+     * (every watch takes it; the CarPlay app keeps the watch it loaded at the car start, so an older
+     * one runs until the next).
      */
-    static int layout() {
+    private static int layout(int[] v) {
+        return v != null && Engine.loudLib(v[L_LIB]) ? 5 : v != null && Engine.msLib(v[L_LIB]) ? 4 : 3;
+    }
+
+    /** The settings as the watch takes them (0.8.2: the EQ's bands off and the rest on, from a watch with filter 0x328). */
+    private static byte[] param(EqSettings s) {
         int[] v = snapshot();
-        return v != null && Engine.msLib(v[L_LIB]) ? 4 : 3;
+        return s.toParam(layout(v), v != null && Engine.restLib(v[L_LIB]));
     }
 
     /** The settings as they are now (called with every push to Android's filter, and at the start). */
     static void push(EqSettings s) {
-        byte[] b = s.toParam(layout());
+        byte[] b = param(s);
         synchronized (LOCK) {
             lastSet = b;
             lastOn = s.cpEq;
@@ -93,7 +101,7 @@ final class CarPlayEq {
 
     /** Every few seconds: writes the file again if it went away (EQ Engine off and on), maps the live file. */
     static void tick(EqSettings s) {
-        final byte[] b = s.toParam(layout());
+        final byte[] b = param(s);
         final boolean on = s.cpEq;
         final boolean changed;
         synchronized (LOCK) {
@@ -133,7 +141,7 @@ final class CarPlayEq {
 
     /** On the background thread: a temporary file, then renamed, so the watch never reads half of one. */
     private static void write(byte[] set, boolean on) {
-        if (set == null || (set.length != CPE_NSET3 * 4 && set.length != CPE_NSET4 * 4)) return;
+        if (set == null || (set.length != CPE_NSET3 * 4 && set.length != CPE_NSET4 * 4 && set.length != CPE_NSET5 * 4)) return;
         File f = new File(CTL), dir = f.getParentFile();
         if (dir == null || !dir.isDirectory()) return; // made by the installer (an older install has none yet)
         int[] h = {CPE_MAGIC, CPE_VERSION, ++seq, on ? 1 : 0, liveUntil, 0};
@@ -228,16 +236,25 @@ final class CarPlayEq {
         return new int[] {v[L_BLKSEQ], age(v[L_BLKMS]), v[L_PEAK], v[L_RMS], v[L_FRAMES], v[L_RATE]};
     }
 
-    /** As Engine.P_SPECTRUM: analyses, age ms (-1 none), bands, rate, band levels; null when there is none yet. */
+    /**
+     * As Engine.spectra()'s readings: analyses, age ms, lead (where its windows are centred, frames from
+     * the first sample of the write it was made in; an older layer's end at its write's newest sample),
+     * rate, band levels; null when there is none yet.
+     */
     static int[] spectrum(int[] v) {
         if (v[L_SPECSEQ] == 0) return null;
         int[] s = new int[4 + NSPEC];
         s[0] = v[L_SPECSEQ];
         s[1] = age(v[L_SPECMS]);
-        s[2] = NSPEC;
+        s[2] = Engine.loudLib(v[L_LIB]) ? v[L_SPECLEAD] : v[L_FRAMES] - 2048;
         s[3] = v[L_RATE];
         System.arraycopy(v, L_SPEC, s, 4, NSPEC);
         return s;
+    }
+
+    /** The filter core's version in the CarPlay app (0 none). */
+    static int lib(int[] v) {
+        return v == null ? 0 : v[L_LIB];
     }
 
     static int state(int[] v) {
@@ -250,7 +267,7 @@ final class CarPlayEq {
      * in 0.01 dB}; null when it has none for them (an older watch, not mapped, not caught up yet).
      */
     static int[] answers(EqSettings x) {
-        byte[] want = x.toParam(layout());
+        byte[] want = param(x);
         int ws, since;
         byte[] wb;
         synchronized (LOCK) {

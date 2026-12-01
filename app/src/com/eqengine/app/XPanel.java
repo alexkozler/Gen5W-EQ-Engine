@@ -459,7 +459,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
         r.set(cx - trackW / 2, trackTop, cx + trackW / 2, trackBottom);
         c.drawRoundRect(r, trackW / 2, trackW / 2, pTrack);
         float y0 = yPre(0), yv = yPre(preamp);
-        pFill.setAlpha(preamp >= 0 ? 255 : 170);
+        pFill.setAlpha(!eqOn ? 70 : preamp >= 0 ? 255 : 170);
         r.set(cx - trackW / 2, Math.min(y0, yv), cx + trackW / 2, Math.max(y0, yv));
         c.drawRoundRect(r, trackW / 2, trackW / 2, pFill);
         pFill.setAlpha(255);
@@ -469,10 +469,12 @@ final class XPanel extends View implements LiveLayer.Geometry {
         r.set(cx - tw / 2, yv - thumbH / 2 + lift, cx + tw / 2, yv + thumbH / 2 + lift);
         c.drawRoundRect(r, thumbH / 2, thumbH / 2, pShadow);
         pThumb.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
+        pThumb.setAlpha(eqOn ? 255 : 110); // (with the EQ off it does not play)
         r.set(cx - tw / 2, yv - thumbH / 2, cx + tw / 2, yv + thumbH / 2);
         c.drawRoundRect(r, thumbH / 2, thumbH / 2, pThumb);
         c.drawLine(cx - tw * 0.22f, yv, cx + tw * 0.22f, yv, pGrid);
         pValue.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
+        pValue.setAlpha(eqOn ? 255 : 120);
         c.drawText(EqSettings.db(preamp), cx, valueY, pValue);
         c.drawText("Preamp", cx, labelY + textSize, pText);
         EqPanel.drawAuto(c, cx, mode == 2, autoWarn(), colW, sub2Y, pSub.getTextSize(), pChip, pChipText, r, d);

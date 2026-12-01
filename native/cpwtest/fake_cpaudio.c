@@ -106,7 +106,7 @@ const void *fake_last_ptr(void);
 
 #define LA_DELAY 63
 static int32_t eq_set[CPE_NSET];
-static int eq_nset = CPE_NSET3; /* values written: layout 3 (an app before 0.7.8) or layout 4 */
+static int eq_nset = CPE_NSET3; /* values written: layout 3 (an app before 0.7.8), 4 or 5 */
 static uint32_t eq_seq;
 static short hin[44100 * 2 * 8];
 static unsigned int hin_n;
@@ -146,12 +146,40 @@ static void set_expert_peak(int f_cHz, int gain_cdb, int bw) {
 /* 0.7.8, layout 4: the layout 3 values, then the stereo width (percent) and the mono bass (Hz) */
 static void set_easy4(int width_pct, int mono_hz) {
     memset(eq_set, 0, sizeof(eq_set));
-    eq_nset = CPE_NSET;
+    eq_nset = CPE_NSET4;
     eq_set[0] = 4;
     eq_set[1] = 1;
     eq_set[3] = 1;
     eq_set[99] = width_pct;
     eq_set[100] = mono_hz;
+}
+
+/* 0.8.1, layout 5: layout 4 (width as recorded, no mono bass), then the loudness lift: the low
+   shelf's gain (0.01 dB) and midpoint (Hz), the high shelf's */
+static void set_easy5(int lo_cdb, int lo_hz, int hi_cdb, int hi_hz) {
+    set_easy4(100, 0);
+    eq_nset = CPE_NSET;
+    eq_set[0] = 5;
+    eq_set[101] = lo_cdb;
+    eq_set[102] = lo_hz;
+    eq_set[103] = hi_cdb;
+    eq_set[104] = hi_hz;
+}
+
+/* the RBJ shelf (S = 1) the filter uses for the lift: its level at f, dB */
+static double shelf_db(int high, double f0, double gain_db, double rate, double f) {
+    double A = pow(10.0, gain_db / 40.0), w0 = 2.0 * M_PI * f0 / rate, cw = cos(w0), sw = sin(w0);
+    double sa = 2.0 * sqrt(A) * sw / 2.0 * sqrt(2.0), b0, b1, b2, a0, a1, a2;
+    if (!high) {
+        b0 = A * ((A + 1) - (A - 1) * cw + sa); b1 = 2 * A * ((A - 1) - (A + 1) * cw); b2 = A * ((A + 1) - (A - 1) * cw - sa);
+        a0 = (A + 1) + (A - 1) * cw + sa; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - sa;
+    } else {
+        b0 = A * ((A + 1) + (A - 1) * cw + sa); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - sa);
+        a0 = (A + 1) - (A - 1) * cw + sa; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - sa;
+    }
+    double w = 2.0 * M_PI * f / rate, c1 = cos(w), s1 = sin(w), c2 = cos(2 * w), s2 = sin(2 * w);
+    double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = a0 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+    return 10.0 * log10((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
 static void write_ctl(const char *path, int on, int live_for_ms) {
@@ -337,7 +365,7 @@ int cpa_eq(void) {
     snprintf(what, sizeof(what), "the live file: processing at 44100 Hz, 1024-frame buffers, the output peak (%d, a +6 dB tone: about 6538), the settings in use, processing time (%d ns)",
              L.blk_peak, L.avg_ns);
     CHECK(ok && L.state == CPL_PROCESSING && L.why == CPE_WHY_NONE && L.rate == 44100 && L.frames == 1024 && L.blk_seq >= 30 &&
-              L.blk_peak > 6400 && L.blk_peak < 6700 && L.ctl_seq == (int32_t)eq_seq && L.avg_ns > 0 && L.lib == 0x326,
+              L.blk_peak > 6400 && L.blk_peak < 6700 && L.ctl_seq == (int32_t)eq_seq && L.avg_ns > 0 && L.lib == 0x328,
           what);
     snprintf(what, sizeof(what), "the live view: analysed (%u), its strongest band is the one at 1 kHz (band %d, %.1f dBFS)", L.spec_seq,
              best, L.spec[best] / 100.0);
@@ -426,6 +454,30 @@ int cpa_eq(void) {
     g = gain_db(8192);
     snprintf(what, sizeof(what), "layout 4: width 0 %% (mono) with mono bass: the left %.2f dB (-2.50 +-0.1)", g);
     CHECK(fabs(g - 20 * log10(0.75)) < 0.1, what);
+    /* 9c. (0.8.1) a layout 5 control file: the loudness lift, +12 dB below 300 Hz and +12 dB above
+       2 kHz, on the 1 kHz test tone: the two shelves' skirts */
+    set_easy5(1200, 300, 1200, 2000);
+    write_ctl(ctl, 1, 0);
+    play(p, 20, 1024, 44100);
+    g = gain_db(8192);
+    double want5 = shelf_db(0, 300, 12.0, 44100, 1000) + shelf_db(1, 2000, 12.0, 44100, 1000);
+    snprintf(what, sizeof(what), "layout 5: the loudness lift on the 1 kHz tone: %.2f dB (%.2f +-0.1)", g, want5);
+    CHECK(fabs(g - want5) < 0.1 && want5 > 1.0, what);
+    /* 9d. (0.8.2) eq_on 2: the EQ's bands off, the rest on: the 1 kHz slider at +6 dB does not play, the
+       lift does; a lift of 0 and nothing else: the tone as it came */
+    eq_set[1] = 2;
+    eq_set[4 + 5] = 600;
+    write_ctl(ctl, 1, 0);
+    play(p, 20, 1024, 44100);
+    g = gain_db(8192);
+    snprintf(what, sizeof(what), "the EQ off and the rest on: the 1 kHz slider does not play, the lift does: %.2f dB (%.2f +-0.1)", g, want5);
+    CHECK(fabs(g - want5) < 0.1, what);
+    eq_set[101] = eq_set[103] = 0;
+    write_ctl(ctl, 1, 0);
+    play(p, 20, 1024, 44100);
+    g = gain_db(8192);
+    snprintf(what, sizeof(what), "the EQ off and nothing else set: %.2f dB (0.00 +-0.03)", g);
+    CHECK(fabs(g) < 0.03, what);
     set_expert_peak(100000, 600, 1000);
     write_ctl(ctl, 1, 0);
     play(p, 20, 1024, 44100);

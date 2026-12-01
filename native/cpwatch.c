@@ -516,9 +516,9 @@ static int eq_why(void) {
 static void set_desc(const eqe_settings *s, char *b, size_t n) {
     if (s->mode == 1)
         snprintf(b, n, "Expert, %d bands, preamp %.1f dB, EQ %s, clip guard %s", s->nx, s->preamp_cdb / 100.0,
-                 s->eq_on ? "on" : "off", s->guard_on ? "on" : "off");
+                 eq_on_text(s->eq_on), s->guard_on ? "on" : "off");
     else
-        snprintf(b, n, "Easy, preamp %.1f dB, EQ %s, clip guard %s", s->preamp_cdb / 100.0, s->eq_on ? "on" : "off",
+        snprintf(b, n, "Easy, preamp %.1f dB, EQ %s, clip guard %s", s->preamp_cdb / 100.0, eq_on_text(s->eq_on),
                  s->guard_on ? "on" : "off");
     if (s->delay_us[0] || s->delay_us[1]) {
         size_t l = strlen(b);
@@ -698,6 +698,7 @@ static int32_t eq_block(const int16_t *src, int16_t *dst, unsigned int n, int64_
     if (sp != NULL && !c->spec_running) {
         sp->filled = 0;
         sp->fresh = 0;
+        sp->hn = 0;
     }
     c->spec_running = sp != NULL;
     double mg0 = c->min_gain;
@@ -705,11 +706,8 @@ static int32_t eq_block(const int16_t *src, int16_t *dst, unsigned int n, int64_
     process_frames(c, src, dst, n, 0, sp);
     double mgb = c->min_gain;
     if (mg0 < c->min_gain) c->min_gain = mg0;
-    int analysed = 0;
-    if (sp != NULL && sp->filled >= SPEC_N && sp->fresh >= SPEC_M) {
-        spec_analyse(sp, c->rate, t0);
-        analysed = 1;
-    }
+    /* (0x327: one analysis each SPEC_HOP frames, so one at each 1024-frame write of CarPlay's music) */
+    int analysed = sp != NULL && spec_run(sp, c->rate, t0, (int)n) > 0;
     int64_t t1 = now_ns();
     c->blk_ns = t1;
     int64_t dt = t1 - t0;
@@ -750,6 +748,7 @@ static int32_t eq_block(const int16_t *src, int16_t *dst, unsigned int n, int64_
             g_live->spec_seq = sp->seq;
             g_live->spec_ms = (int32_t)(sp->at_ns / 1000000LL);
             memcpy(g_live->spec, sp->lvl, sizeof(g_live->spec));
+            g_live->spec_lead = sp->lead;
         }
         live_end();
     }
@@ -824,9 +823,10 @@ static void *eq_thread(void *arg) {
     for (;;) {
         int32_t b[CPE_HDR + CPE_NSET];
         eqe_settings s;
-        /* 0.7.8: layout 4 (mid/side), or layout 3 from an app before it */
+        /* 0.8.1: layout 5 (the loudness lift), or layout 4 (0.7.8 .. 0.8.0) or 3 from an older app */
         size_t len = read_ctl(b, sizeof(b));
-        int ok = (len == sizeof(b) || len == (CPE_HDR + CPE_NSET3) * sizeof(int32_t)) && (uint32_t)b[0] == CPE_MAGIC &&
+        int ok = (len == sizeof(b) || len == (CPE_HDR + CPE_NSET4) * sizeof(int32_t) ||
+                  len == (CPE_HDR + CPE_NSET3) * sizeof(int32_t)) && (uint32_t)b[0] == CPE_MAGIC &&
                  b[1] == CPE_VERSION && settings_from((const char *)(b + CPE_HDR), (uint32_t)(len - CPE_HDR * sizeof(int32_t)), &s);
         int off = access(CPE_OFF, F_OK) == 0;
         int64_t now = now_ns();

@@ -12,30 +12,41 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Overhead view of a car's cabin (front at the top, the car's left on the left) with its six speakers
- * and the listener. The view shows the cabin only (0.7.8): the hood runs off the top (the card's top
- * edge) and the trunk fades out at the bottom. The listener moves across the front row with the
- * position (-100 = left seat, 0 = centre, +100 = right seat); the speakers whose sound is delayed
- * light up in the second accent colour, with lines to the listener. The stereo width is a dimension
- * line across the windshield, from tweeter to tweeter at 100 % (grey: off, as recorded), green when
- * changed. Dragging sideways on the car moves the position; a drag that starts on the windshield (above
- * the dashboard) sets the width instead.
+ * Overhead view of a car's cabin (front at the top, the car's left on the left) with its six speakers.
+ * The view shows the cabin only (0.7.8): the hood runs off the top (the card's top edge) and the trunk
+ * fades out at the bottom. The chosen front seat is lit, with the listener in it; a marker on the
+ * dashboard is where the voices come from (0.8.2: before, a dot across the front row was the listener,
+ * which read as where the sound goes); the speakers that wait for the others are dimmed, with how long
+ * beside them. The stereo width is a dimension line across the windshield, from tweeter to tweeter at
+ * 100 % (grey: off, as recorded), green when changed. A tap on a front seat chooses it, a sideways drag
+ * moves the voices (as far as the finger moves; nothing while no seat is chosen); a drag that starts on
+ * the windshield (above the dashboard) sets the width instead.
  */
 final class CarView extends View {
     interface Listener {
-        void onPosition(int pos, boolean done);
+        /** A front seat was tapped: -1 the left one, 1 the right one. */
+        void onSeat(int seat);
+
+        /** The voices were dragged: -100 the left .. 100 the right. */
+        void onVoice(int v, boolean done);
 
         void onStereoWidth(int pct, boolean done);
     }
 
     /** The part of the car's length shown (fractions of the car's length): from the hood to past the rear bench. */
     private static final float YA = 0.14f, YB = 0.82f;
-    /** The listener's head, over the front of the seat back. */
-    private static final float HY = 0.47f;
+    /** The listener's head, over the front of the seat back, and the front seats' distance from the centre line. */
+    private static final float HY = 0.47f, SX = 0.22f;
+    /** The dashboard's top edge, and how far the voices' marker goes from the centre line along it. */
+    private static final float DASH = 0.29f, VX = 0.40f;
+    /** A speaker that waits. */
+    private static final int WAITS = Color.rgb(70, 80, 94);
     /** The tweeters' distance from the centre line, as a fraction of the car's width: the width line's ends at 100 %. */
     private static final float TW = 0.41f;
     private static final int BACK = Color.rgb(56, 65, 78);
     private static final int GREEN = Color.rgb(108, 214, 140);
+    /** The voices' line along the dashboard and the marker's waves. */
+    private static final int RAIL = Color.rgb(92, 72, 40), WAVE = Color.rgb(200, 145, 65);
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,11 +54,11 @@ final class CarView extends View {
     private final RectF r = new RectF();
     private final Path path = new Path();
     private Listener listener;
-    private int pos, width = 100;
-    private float delayMs;
-    private boolean widthDrag;
-    private float downX;
-    private int downWidth;
+    private int seat, voice, width = 100;
+    private float waitMs;
+    private boolean widthDrag, moved;
+    private float downX, downY;
+    private int downWidth, downVoice;
     // geometry of the last draw
     private float cx, top, W, H;
     private int fadeH = -1;
@@ -61,10 +72,12 @@ final class CarView extends View {
         listener = l;
     }
 
-    /** pos -100..100; delayMs = delay applied to the nearer side */
-    void setPosition(int pos, float delayMs) {
-        this.pos = pos;
-        this.delayMs = delayMs;
+    /** seat -1 the left front seat, 0 none, 1 the right one; voice -100 .. 100; waitMs = how long that side's speakers wait */
+    void setSeat(int seat, int voice, float waitMs) {
+        if (seat == this.seat && voice == this.voice && waitMs == this.waitMs) return;
+        this.seat = seat;
+        this.voice = voice;
+        this.waitMs = waitMs;
         invalidate();
     }
 
@@ -121,10 +134,11 @@ final class CarView extends View {
         r.set(cx - 0.055f * W, top + 0.36f * H, cx + 0.055f * W, top + 0.56f * H);
         c.drawRoundRect(r, 4 * d, 4 * d, p);
         // seats from above: the cushion, then the seat back (about 30 % of the seat's length), a little lighter
-        for (float sx : new float[]{-0.22f, 0.22f}) {
-            p.setColor(Ui.SURFACE_TOP);
+        for (int k = -1; k <= 1; k += 2) {
+            float sx = k * SX;
+            p.setColor(seat == k ? Ui.PRIMARY_CONTAINER : Ui.SURFACE_TOP);
             box(c, sx - 0.15f, 0.37f, sx + 0.15f, 0.483f, 0.05f);
-            p.setColor(BACK);
+            p.setColor(seat == k ? Ui.PRIMARY_CONTAINER : BACK);
             box(c, sx - 0.15f, 0.489f, sx + 0.15f, 0.54f, 0.04f);
         }
         p.setColor(Ui.SURFACE_TOP);
@@ -153,52 +167,51 @@ final class CarView extends View {
         t.setColor(Ui.ON_SURFACE_VAR);
         t.setTextAlign(Paint.Align.LEFT);
         c.drawText("LEFT", 0, rowY, t);
-        float leftW = t.measureText("LEFT"), rightW = t.measureText("RIGHT");
         t.setTextAlign(Paint.Align.RIGHT);
         c.drawText("RIGHT", w, rowY, t);
         t.setTextAlign(Paint.Align.CENTER);
 
         // speakers: tweeters, front doors, rear doors (left then right)
-        float hx = cx + pos / 100f * 0.22f * W, hy = top + HY * H;
-        boolean leftDelayed = pos < 0 && delayMs > 0, rightDelayed = pos > 0 && delayMs > 0;
         float[][] spk = {{-TW, 0.285f, 0.035f}, {-0.49f, 0.44f, 0.06f}, {-0.49f, 0.69f, 0.05f},
                 {TW, 0.285f, 0.035f}, {0.49f, 0.44f, 0.06f}, {0.49f, 0.69f, 0.05f}};
-        if (pos != 0) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.5f * d);
-            for (int i = 0; i < spk.length; i++) {
-                boolean delayed = i < 3 ? leftDelayed : rightDelayed;
-                p.setColor(delayed ? Color.argb(150, 255, 183, 77) : Color.argb(90, 79, 195, 247));
-                c.drawLine(cx + spk[i][0] * W, top + spk[i][1] * H, hx, hy, p);
-            }
-        }
         p.setStyle(Paint.Style.FILL);
         for (int i = 0; i < spk.length; i++) {
-            boolean delayed = i < 3 ? leftDelayed : rightDelayed;
+            boolean waits = waitMs > 0 && seat == (i < 3 ? -1 : 1);
             float sx = cx + spk[i][0] * W, sy = top + spk[i][1] * H;
-            p.setColor(delayed ? Ui.SECONDARY : Ui.PRIMARY);
+            p.setColor(waits ? WAITS : Ui.PRIMARY);
             c.drawCircle(sx, sy, spk[i][2] * W, p);
             p.setColor(Ui.SURFACE_HI);
             c.drawCircle(sx, sy, spk[i][2] * W * 0.45f, p);
         }
-        // listener (head, with a soft halo)
-        p.setColor(Color.argb(60, 255, 183, 77));
-        c.drawCircle(hx, hy, 0.13f * W, p);
-        p.setColor(Ui.SECONDARY);
-        c.drawCircle(hx, hy, 0.07f * W, p);
-        // delay label next to the delayed side
-        if (delayMs > 0 && pos != 0) {
-            t.setTextSize(15 * d);
-            t.setColor(Ui.SECONDARY);
-            t.setFakeBoldText(true);
-            String s = String.format(java.util.Locale.US, "+%.1f ms", delayMs);
-            // outside the door speakers (their outer edge is 0.55 W from the centre), with a gap, clear of LEFT/RIGHT
-            float edge = 0.55f * W + 12 * d, tw = t.measureText(s);
-            t.setTextAlign(pos < 0 ? Paint.Align.RIGHT : Paint.Align.LEFT);
-            float sx = pos < 0 ? Math.max(leftW + 12 * d + tw, cx - edge) : Math.min(w - rightW - 12 * d - tw, cx + edge);
-            c.drawText(s, sx, rowY, t);
-            t.setTextAlign(Paint.Align.CENTER);
-            t.setFakeBoldText(false);
+        if (seat != 0) {
+            // the listener's head
+            p.setColor(Ui.ON_SURFACE);
+            c.drawCircle(cx + seat * SX * W, top + HY * H, 0.07f * W, p);
+            // how long that side's speakers wait, beside the rear door's
+            if (waitMs > 0) {
+                t.setTextSize(15 * d);
+                t.setColor(Ui.ON_SURFACE_VAR);
+                float edge = 0.55f * W + 10 * d;
+                t.setTextAlign(seat < 0 ? Paint.Align.RIGHT : Paint.Align.LEFT);
+                c.drawText(String.format(java.util.Locale.US, "waits %.1f ms", waitMs), cx + seat * edge, top + 0.69f * H + 5 * d, t);
+                t.setTextAlign(Paint.Align.CENTER);
+            }
+            // where the voices come from: a marker on the dashboard, with waves toward the seats
+            float vx = cx + voice / 100f * VX * W, vy = top + 0.31f * H;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2 * d);
+            p.setColor(RAIL);
+            c.drawLine(cx - VX * W, vy, cx + VX * W, vy, p);
+            p.setStrokeWidth(2.5f * d);
+            p.setColor(WAVE);
+            for (int k = 0; k < 2; k++) {
+                float rr = (k == 0 ? 0.10f : 0.155f) * W;
+                r.set(vx - rr, vy - rr, vx + rr, vy + rr);
+                c.drawArc(r, 35, 110, false, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.SECONDARY);
+            c.drawCircle(vx, vy, 0.05f * W, p);
         }
 
         // the cut-off rear fades into the card over the last 36 dp
@@ -234,10 +247,13 @@ final class CarView extends View {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             getParent().requestDisallowInterceptTouchEvent(true);
-            // a touch on the windshield (above the dashboard) sets the width; anywhere else, the position
-            widthDrag = W > 0 && e.getY() < top + 0.29f * H;
+            // a touch on the windshield (above the dashboard) sets the width; anywhere else, the voices
+            widthDrag = W > 0 && e.getY() < top + DASH * H;
             downX = e.getX();
+            downY = e.getY();
             downWidth = width;
+            downVoice = voice;
+            moved = false;
         }
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
             if (W <= 0) return true;
@@ -255,14 +271,30 @@ final class CarView extends View {
                 }
                 return true;
             }
-            int v = Math.round((e.getX() - cx) / (0.22f * W) * 100f / 5f) * 5;
-            v = Math.max(-100, Math.min(100, v));
-            if (v != pos || done) {
-                pos = v;
-                invalidate();
-                if (listener != null) listener.onPosition(v, done);
+            // the voices move as far as the finger does (from a first few dp, so a tap moves nothing)
+            float dx = e.getX() - downX;
+            if (!moved && Math.abs(dx) > 8 * d()) moved = true;
+            if (moved) {
+                int v = Math.max(-100, Math.min(100, Math.round(downVoice + dx / (VX * W) * 100f)));
+                if (seat != 0 && listener != null) listener.onVoice(v, done);
+            } else if (done && Math.abs(e.getY() - downY) < 8 * d()) {
+                int k = seatAt(downX, downY);
+                if (k != 0 && listener != null) listener.onSeat(k);
             }
         }
+        // (the touch was taken away in the middle of a drag: what it did is kept, and saved)
+        if (a == MotionEvent.ACTION_CANCEL && listener != null) {
+            if (widthDrag) listener.onStereoWidth(width, true);
+            else if (moved && seat != 0) listener.onVoice(voice, true);
+        }
         return true;
+    }
+
+    /** The front seat at a point of the view: -1 the left, 1 the right, 0 none. */
+    private int seatAt(float x, float y) {
+        if (y < top + 0.35f * H || y > top + 0.57f * H) return 0;
+        for (int k = -1; k <= 1; k += 2)
+            if (Math.abs(x - (cx + k * SX * W)) <= 0.18f * W) return k;
+        return 0;
     }
 }

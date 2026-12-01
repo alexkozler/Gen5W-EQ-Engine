@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.8.2
+
+All the changes from 0.8.0 (0.8.1 was a test build). Tested on a PC; the test build, with the new live view
+timing and an earlier Loudness (stronger presets, other volumes, a Lower preamp that followed the volume), ran on
+the Ioniq 5 with Android Auto. The rest below has not been on a car yet.
+
+### Loudness (new page, off by default)
+
+- Adds bass and treble at low car volume, and takes them away as the volume comes up. At the Low volume
+  and below all of it plays, from the Normal volume up none of it does, and in between it changes smoothly.
+- Presets Gentle, Moderate and Strong, or your own: bass and treble up to +15 and +12 dB, from where, and
+  the two volumes (drag the points on the graph, or use - and +).
+- The presets' bass and treble are calculated from the ISO 226 equal-loudness contours for music 5, 10 and
+  15 dB quieter than at the normal volume (`tools/loudness/iso226_presets.py`; the build checks them). They were
+  not measured on any car's sound system. Their volumes (3 and 12) are about what suited one car.
+- The car's volume is read from the factory audio service, which tells EQ Engine about each step; nothing
+  is set there.
+- Headroom: Clip guard (the limiter turns loud peaks down when the lift makes them too large) or Lower
+  preamp (everything plays lower by the largest lift, the same at every volume).
+- The EQ page's live view shows what Loudness adds, in violet, and the headline says how much.
+- On Android Auto, CarPlay and Bluetooth audio (reading the volume has only been seen with Android Auto so
+  far); not part of User 1-4 or Undo.
+
+### Positional Sound
+
+- Choose your seat (Driver, Passenger or Off), then move the voices: the slider and a marker on the
+  dashboard are where the voices come from, so dragging left moves them left. Before, the dot on the car was the listener,
+  and dragging it toward a seat moved the voices away from it.
+- 1.3 ms of delay is the middle (estimated from a cabin's size; the default was 1.7 ms, which is likely
+  too much). Arrows for 0.1 ms steps; a tap on a front seat chooses it.
+- Settings from an older version keep the delay they had (at most 2.6 ms). A position between the seats
+  becomes the nearer seat with that delay.
+
+### The EQ switch
+
+- EQ off turns off the sliders, bands and preamp only. Loudness, the seat's delay, stereo width and mono
+  bass go on playing. With all of those off too, the audio is bit-exact as before.
+- The change between the two goes through a short fade (about a tenth of a second), so that nothing rings
+  or clicks.
+- The preamp slider is dimmed with the EQ off, like the others.
+
+### Live view
+
+- Analysed twice as often, with a short window for the range above about 600 Hz, and each reading is shown
+  at the moment its middle is heard, at every screen frame. The meter and the shape rise at once.
+
 ## 0.8.0
 
 All the changes from 0.7.8, and EQ on CarPlay with NEMESIS 1.17's LivePatch (tested on a PC, with

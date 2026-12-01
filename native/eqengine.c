@@ -27,7 +27,8 @@
  *   Off = plain clipping at full scale (counted in the stats).
  * - Dither: triangular (TPDF) +-1 LSB, only for samples that were actually changed.
  * - EQ off is bit-exact: the input comes out unchanged, only delayed by the 63-sample look-ahead
- *   (1.4 ms at 44.1 kHz), so on/off comparisons are honest.
+ *   (1.4 ms at 44.1 kHz), so on/off comparisons are honest. From 0x328 the app can turn off the bands
+ *   alone (eq_on 2), so that loudness, the seat delay, the width and mono bass go on playing.
  * - Mid/side (0x326): while a stereo width other than 100 %, mono bass or an Expert band on the mid
  *   ((L + R) / 2) or the side ((L - R) / 2) only is set, the bands run on mid and side instead of
  *   left and right (each filter with each lane's own coefficients; the mono bass is a low cut on the
@@ -59,7 +60,11 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define EQE_LIB_VERSION 0x00000326 /* 0x326 (0.7.8): settings layout 4: stereo width, mono bass and a channel (L+R, mid or
+#define EQE_LIB_VERSION 0x00000328 /* 0x328 (0.8.2): eq_on 2 = the EQ's bands off, everything else on (preamp, seat delay, width,
+                                         mono bass, loudness); settings layout 5 unchanged;
+                                      0x327 (0.8.1, a test build): settings layout 5 = layout 4 plus the loudness lift the app works out
+                                         of the car's volume: a low and a high shelf after the bands (gain 0 = off), on both lanes;
+                                      0x326 (0.7.8): settings layout 4: stereo width, mono bass and a channel (L+R, mid or
                                          side) for each Expert band; the bands run on mid and side while any of them is used;
                                       0x325 (after 0.7.6): the bit-exact path clamps what the processing path left in the look-ahead
                                          (EQ off, or a microphone on CarPlay, with the clip guard off: no wrap to the opposite sign);
@@ -75,7 +80,7 @@
 /* Parameters: 32-bit id; values are int32 arrays (little-endian, as the device is). */
 #define EQE_PARAM_STATS    2  /* r:  int32[EQE_STATS_COUNT], see eqe_get_stats() */
 #define EQE_PARAM_VERSION  3  /* r:  EQE_LIB_VERSION */
-#define EQE_PARAM_SETTINGS 10 /* rw: int32[21 + 4 * EQE_NX] (layout 4), see eqe_settings (layouts 1 and 2 are still taken) */
+#define EQE_PARAM_SETTINGS 10 /* rw: int32[25 + 4 * EQE_NX] (layout 5), see eqe_settings (the older layouts are still taken) */
 #define EQE_PARAM_RESPONSE 11 /* r:  int32[EQE_NRESP] EQ response in 0.01 dB at eqe_resp_hz() */
 #define EQE_PARAM_GAINS    12 /* r:  int32[EQE_NB] solved filter gains in 0.01 dB (diagnostic) */
 #define EQE_PARAM_VHQ      13 /* r:  int32[8] very high quality converter status, see vhq_status() */
@@ -83,6 +88,8 @@
 #define EQE_PARAM_LEVEL    15 /* r:  int32[6] the last buffer's output level, see level_read() */
 #define EQE_PARAM_PEAK     16 /* w:  eqe_settings to look at (nothing is applied); r: int32[3] their largest
                                      steady-state gain, see peak_query() */
+#define EQE_PARAM_SPECTRA  17 /* r:  int32[4 + SPEC_HIST * (3 + EQE_NSPEC)] (0x327) the newest live view analyses,
+                                     each with where its window's centre is, see spectra_read(); reading keeps it on */
 /* EQE_CORE_ONLY (0.7.3): the CarPlay watch (cpwatch.c) includes this file for the filter itself:
    settings, design and process_frames, and the live view. Without the audio effect's entry points
    (no AELI, nothing exported) and without the converter tables, which belong in the audio server only. */
@@ -94,10 +101,13 @@ static void vhq_status(int32_t *v);
 #define EQE_NX 20               /* Expert mode: at most 20 bands of its own */
 #define EQE_NBAND EQE_NX        /* band filters in the audio path (Easy uses the first EQE_NB) */
 #define EQE_MONO EQE_NBAND      /* 0x326: the mono bass filter (a low cut on the side only), after the bands */
-#define EQE_NFILT (EQE_NBAND + 1) /* every filter in the audio path */
+#define EQE_LOUD_LO (EQE_NBAND + 1) /* 0x327: the loudness lift, a low shelf, and ... */
+#define EQE_LOUD_HI (EQE_NBAND + 2) /* ... a high shelf */
+#define EQE_NFILT (EQE_NBAND + 3) /* every filter in the audio path */
 #define EQE_NRESP 96
 #define EQE_NSPEC 48            /* live view bands, 20 Hz .. 20 kHz, log spaced */
 #define EQE_STATS_COUNT 28
+#define EQE_SET4_BYTES ((21 + 4 * EQE_NX) * 4) /* layout 4 (0.7.8 .. 0.8.0): no loudness */
 #define EQE_SET3_BYTES ((19 + 4 * EQE_NX) * 4) /* layout 3 (0.7.1 .. 0.7.7): no width, mono bass or band channels */
 #define EQE_SET2_BYTES (17 * 4)  /* layout 2 (0.6.6 .. 0.6.10): no Expert mode */
 #define EQE_SET1_BYTES (16 * 4)  /* layout 1 (0.4 .. 0.6.4): no "ends" */
@@ -120,6 +130,12 @@ static void vhq_status(int32_t *v);
 #define EQE_WIDTH_MAX 150       /* stereo width, percent: 0 mono, 100 as recorded */
 #define EQE_MONO_MIN 40         /* mono bass below this many Hz (0 = off) */
 #define EQE_MONO_MAX 250
+#define EQE_LOUD_LO_MAX 1500    /* 0x327: the loudness lift, 0.01 dB: bass up to +15 dB, treble +12 dB */
+#define EQE_LOUD_HI_MAX 1200
+#define EQE_LOUD_LO_FMIN 40     /* its shelves' midpoints, Hz */
+#define EQE_LOUD_LO_FMAX 300
+#define EQE_LOUD_HI_FMIN 2000
+#define EQE_LOUD_HI_FMAX 16000
 #define EQE_ENDS_LOW 1          /* the 31 Hz band is a low shelf */
 #define EQE_ENDS_HIGH 2         /* the 16 kHz band is a high shelf */
 #define LOW_SHELF_HZ 50.0       /* shelf midpoints: between the end band and its neighbour */
@@ -139,12 +155,14 @@ static void vhq_status(int32_t *v);
 #define BAND_Q 1.4142135623730951
 #define DMAX 512                /* delay line length (samples) */
 #define DFADE_LEN 1024
+#define EQE_ON_REST 2           /* 0x328, eq_on: the EQ's bands off, everything else on */
 #define EQE_DELAY_MAX_US 5000
 #define EQE_PI 3.14159265358979323846
 
 typedef struct {
     int32_t layout;            /* 2 (layout 1, without "ends", is still accepted) */
-    int32_t eq_on;             /* 0 = bypass (bit-exact), 1 = EQ on */
+    int32_t eq_on;             /* 0 = bypass (bit-exact), 1 = EQ on, 2 (0x328) = the EQ's bands off and the
+                                  rest on: preamp, seat delay, width, mono bass, loudness, clip guard */
     int32_t preamp_cdb;        /* 0.01 dB */
     int32_t guard_on;          /* clip guard */
     int32_t band_cdb[EQE_NB];  /* slider values, 0.01 dB */
@@ -157,6 +175,10 @@ typedef struct {
                                   width (peak: bandwidth in 0.001 octave; low cut: Q x 1000; shelves: unused) */
     int32_t width_pct;         /* layout 4: stereo width, 0 .. EQE_WIDTH_MAX percent (100 = as recorded) */
     int32_t mono_hz;           /* layout 4: mono bass below this frequency, Hz (0 = off) */
+    int32_t loud_lo_cdb;       /* layout 5: the loudness lift now: the low shelf's gain (0.01 dB, 0 = off) */
+    int32_t loud_lo_hz;        /*   and its midpoint (Hz) */
+    int32_t loud_hi_cdb;       /*   the high shelf's gain */
+    int32_t loud_hi_hz;        /*   and its midpoint */
 } eqe_settings;
 
 typedef struct { double b0, b1, b2, a1, a2; } coefs_t;
@@ -172,24 +194,45 @@ typedef struct {
     coefs_t cur1, tgt1, inc1;  /* lane 1 (the side) while c->ms */
 } band_t;
 
-/* live view: allocated at the first EQE_PARAM_SPECTRUM read */
-#define SPEC_N 4096             /* analysis length (real samples); FFT of SPEC_N / 2 complex points */
+/* live view: allocated at the first EQE_PARAM_SPECTRUM (or SPECTRA) read.
+ * 0x327: an analysis every SPEC_HOP frames (was every 2048, one buffer), each of two windows centred
+ * on the same sample: the long one (SPEC_N) for the bands narrower than two of the short one's bins
+ * (the bass and low mids: they need it to be told apart), the short one (SPEC_S) for the rest (from
+ * about 600 Hz), so a drum hit's upper part is not smeared over 85 ms. Each analysis records where
+ * its windows' centre is (lead: frames from the first sample of the buffer it was made in, negative
+ * when the centre is in an earlier one), so the app can show it when that sample is heard. */
+#define SPEC_N 4096             /* the long analysis (real samples); FFT of SPEC_N / 2 complex points */
 #define SPEC_M (SPEC_N / 2)
+#define SPEC_S 1024             /* 0x327: the short analysis */
+#define SPEC_HOP 1024           /* 0x327: frames between analyses */
+#define SPEC_RING 8192          /* 0x327: the newest output samples (a window ending a hop or more back fits) */
+#define SPEC_HIST 3             /* 0x327: the newest analyses kept for EQE_PARAM_SPECTRA */
 #define SPEC_KEEP_NS 2000000000LL /* analyse while the view was read within the last 2 s */
 typedef struct {
-    float ring[SPEC_N];        /* mono output, oldest at pos */
+    float ring[SPEC_RING];     /* mono output; pos is where the next sample goes */
     float win[SPEC_N];         /* Hann window */
-    double re[SPEC_M], im[SPEC_M];
-    double twr[SPEC_M], twi[SPEC_M]; /* e^(-2 pi i k / SPEC_N) */
+    float wins[SPEC_S];        /* 0x327: the short Hann window */
+    double re[SPEC_M], im[SPEC_M]; /* the long FFT's, then the short one's (its first SPEC_S / 2) */
+    double twr[SPEC_M], twi[SPEC_M]; /* e^(-2 pi i k / SPEC_N) (the short FFT takes every SPEC_N / SPEC_S th) */
     int16_t rev[SPEC_M];       /* bit reversal for SPEC_M points */
+    int16_t revs[SPEC_S / 2];  /* 0x327: and for SPEC_S / 2 */
     int pos, fresh, filled;
-    double winsum2;            /* sum of the window's squares */
+    double winsum2, winsum2s;  /* sums of the windows' squares */
     double rate;               /* the band table below is for this rate */
     int lo[EQE_NSPEC], hi[EQE_NSPEC]; /* bin range per band (lo > hi: none) */
     double scale[EQE_NSPEC];   /* bands narrower than a bin: their share of the nearest bin */
-    int32_t lvl[EQE_NSPEC];    /* 0.01 dBFS */
+    uint8_t shrt[EQE_NSPEC];   /* 0x327: the band is read from the short analysis */
+    int32_t lvl[EQE_NSPEC];    /* the newest analysis: 0.01 dBFS */
     uint32_t seq;
-    int64_t at_ns;
+    int64_t at_ns;             /* when the buffer it was made in was processed */
+    int32_t lead;              /* 0x327: its centre, frames from that buffer's first sample */
+    struct {
+        uint32_t seq;
+        int64_t at_ns;
+        int32_t lead;
+        int32_t lvl[EQE_NSPEC];
+    } hist[SPEC_HIST];         /* 0x327: the newest analyses, the newest at hist[hpos] */
+    int hpos, hn;
 } spec_t;
 
 /* sliding minimum over the clip guard's look-ahead (a monotonic queue) */
@@ -208,7 +251,7 @@ typedef struct eqe_ctx {
     int32_t design_ends;       /* the end-band types binv was made for */
     double binv[EQE_NB][EQE_NB];
     double gains[EQE_NB];      /* solved filter gains, dB (Easy mode) */
-    band_t band[EQE_NFILT];    /* the bands, then the mono bass filter */
+    band_t band[EQE_NFILT];    /* the bands, then the mono bass filter, then the loudness shelves (0x327) */
     int ramp_left;
     /* 0x326: mid/side */
     int ms;                    /* the bands run on mid and side (see band_t) */
@@ -217,6 +260,9 @@ typedef struct eqe_ctx {
     /* preamp, crossfade */
     double pre_cur, pre_tgt, pre_k;
     double w, w_tgt, w_step;
+    /* 0x328: the EQ's bands play (1) or are off with the rest on (0); swap: a change between the two
+       waits for the crossfade to reach the dry sound */
+    int bands_on, swap;
     /* clip guard */
     double dl[2][LA];
     /* listening-position delay */
@@ -526,6 +572,7 @@ static void filters_init(eqe_ctx *c) {
         b->cur = b->tgt = b->cur1 = b->tgt1 = kIdentity;
     }
     c->wd_cur = c->wd_tgt = 1.0;
+    c->bands_on = 1;
 }
 
 static void reset_states(eqe_ctx *c) {
@@ -580,8 +627,42 @@ static inline double guard_min_push(eqe_ctx *c, double req) {
     return c->gq_n > 0 ? c->gq[c->gq_head].v : 1.0;
 }
 
-/* Applies c->set. jump = 1: no ramps (new sample rate or first config). */
+/* The EQ's filter for band j as it plays with the EQ on: an Expert band is what it says (on channel
+ * *ch), an Easy one has its solved gain (c->gains) on both lanes. */
+static coefs_t eq_band(const eqe_ctx *c, int j, int *ch) {
+    *ch = EQE_CH_LR;
+    if (c->set.mode == 1) {
+        if (j >= c->set.nx) return kIdentity;
+        *ch = EQE_X_CH(c->set.x[j][0]);
+        return xband_coefs(c->set.x[j], c->rate);
+    }
+    return j < EQE_NB ? band_coefs(c->set.ends, j, c->gains[j], c->rate) : kIdentity;
+}
+
+/* Applies c->set. jump = 1: no ramps (new sample rate or first config).
+ * 0x328: the bands going off or on while the rest plays (eq_on 1 <-> 2) is not ramped like other
+ * changes (a band half way to nothing rings, and the preamp changes with them): the sound fades to
+ * dry, the new settings are taken at once there (swap; process_frames), and it fades back in. With
+ * eq_on 0 the bands stay as they were, so nothing changes under the fade to dry. */
 static void apply_settings(eqe_ctx *c, int jump) {
+    int bands = c->set.eq_on == 1 ? 1 : c->set.eq_on == EQE_ON_REST ? 0 : c->bands_on;
+    if (c->rate > 0.0) {
+        /* Expert: each band is what it says (no solver) */
+        if (c->set.mode == 1) {
+            for (int j = 0; j < EQE_NB; j++) c->gains[j] = 0.0;
+        } else {
+            if (c->set.ends != c->design_ends) prepare_matrix(c);
+            solve_gains(c, c->gains);
+        }
+        if (bands != c->bands_on && !jump && c->w > 0.0) {
+            c->swap = 1;
+            c->w_tgt = 0.0;
+            return;
+        }
+    }
+    if (bands != c->bands_on) jump = 1; /* (dry now: nothing of it is heard) */
+    c->bands_on = bands;
+    c->swap = 0;
     c->pre_tgt = pow(10.0, c->set.preamp_cdb / 2000.0);
     c->w_tgt = c->set.eq_on ? 1.0 : 0.0;
     /* 0x326: the stereo width (the settings before the first arrive, layout 0, mean as recorded) */
@@ -594,25 +675,20 @@ static void apply_settings(eqe_ctx *c, int jump) {
     /* while the lanes are left and right, lane 1's coefficients are lane 0's (not kept apart) */
     if (!c->ms)
         for (int j = 0; j < EQE_NFILT; j++) c->band[j].cur1 = c->band[j].cur;
-    if (c->set.mode == 1) {
-        /* Expert: each band is what it says (no solver), on its channel; the rest are off */
-        for (int j = 0; j < EQE_NB; j++) c->gains[j] = 0.0;
-        for (int j = 0; j < EQE_NBAND; j++) {
-            band_t *b = &c->band[j];
-            coefs_t k = j < c->set.nx ? xband_coefs(c->set.x[j], c->rate) : kIdentity;
-            int ch = j < c->set.nx ? EQE_X_CH(c->set.x[j][0]) : EQE_CH_LR;
-            b->tgt = ch == EQE_CH_SIDE ? kIdentity : k;
-            b->tgt1 = ch == EQE_CH_MID ? kIdentity : k;
-        }
-    } else {
-        if (c->set.ends != c->design_ends) prepare_matrix(c);
-        solve_gains(c, c->gains);
-        for (int j = 0; j < EQE_NBAND; j++)
-            c->band[j].tgt = c->band[j].tgt1 = j < EQE_NB ? band_coefs(c->set.ends, j, c->gains[j], c->rate) : kIdentity;
+    for (int j = 0; j < EQE_NBAND; j++) {
+        int ch = EQE_CH_LR;
+        coefs_t k = bands ? eq_band(c, j, &ch) : kIdentity;
+        c->band[j].tgt = ch == EQE_CH_SIDE ? kIdentity : k;
+        c->band[j].tgt1 = ch == EQE_CH_MID ? kIdentity : k;
     }
     /* mono bass: the side's lows taken away (12 dB an octave below mono_hz) */
     c->band[EQE_MONO].tgt = kIdentity;
     c->band[EQE_MONO].tgt1 = c->set.layout >= 4 && c->set.mono_hz > 0 ? lowcut(c->set.mono_hz, 0.70710678118654752, c->rate) : kIdentity;
+    /* 0x327: the loudness lift, the same on both lanes (so it never makes the lanes differ) */
+    c->band[EQE_LOUD_LO].tgt = c->band[EQE_LOUD_LO].tgt1 = c->set.layout >= 5 && c->set.loud_lo_cdb > 0
+        ? shelf(0, c->set.loud_lo_hz, c->set.loud_lo_cdb / 100.0, c->rate) : kIdentity;
+    c->band[EQE_LOUD_HI].tgt = c->band[EQE_LOUD_HI].tgt1 = c->set.layout >= 5 && c->set.loud_hi_cdb > 0
+        ? shelf(1, c->set.loud_hi_hz, c->set.loud_hi_cdb / 100.0, c->rate) : kIdentity;
     /* (a ramp between two stable biquads stays stable: the stable (a1, a2) region is convex) */
     for (int j = 0; j < EQE_NFILT; j++) {
         band_t *b = &c->band[j];
@@ -674,15 +750,18 @@ static int xband_valid(const int32_t b[4]) {
 }
 
 static int settings_valid(const eqe_settings *s) {
-    if (s->layout != 4) return 0;
+    if (s->layout != 5) return 0;
     if (s->width_pct < 0 || s->width_pct > EQE_WIDTH_MAX) return 0;
+    if (s->loud_lo_cdb < 0 || s->loud_lo_cdb > EQE_LOUD_LO_MAX || s->loud_hi_cdb < 0 || s->loud_hi_cdb > EQE_LOUD_HI_MAX) return 0;
+    if (s->loud_lo_cdb > 0 && (s->loud_lo_hz < EQE_LOUD_LO_FMIN || s->loud_lo_hz > EQE_LOUD_LO_FMAX)) return 0;
+    if (s->loud_hi_cdb > 0 && (s->loud_hi_hz < EQE_LOUD_HI_FMIN || s->loud_hi_hz > EQE_LOUD_HI_FMAX)) return 0;
     if (s->mono_hz != 0 && (s->mono_hz < EQE_MONO_MIN || s->mono_hz > EQE_MONO_MAX)) return 0;
     if (s->mode != 0 && s->mode != 1) return 0;
     if (s->nx < 0 || s->nx > EQE_NX) return 0;
     for (int j = 0; j < s->nx; j++)
         if (!xband_valid(s->x[j])) return 0;
     if (s->ends & ~(EQE_ENDS_LOW | EQE_ENDS_HIGH)) return 0;
-    if (s->eq_on != 0 && s->eq_on != 1) return 0;
+    if (s->eq_on != 0 && s->eq_on != 1 && s->eq_on != EQE_ON_REST) return 0;
     if (s->guard_on != 0 && s->guard_on != 1) return 0;
     if (s->preamp_cdb < EQE_PRE_MIN || s->preamp_cdb > EQE_PRE_MAX) return 0;
     for (int i = 0; i < EQE_NB; i++)
@@ -692,31 +771,36 @@ static int settings_valid(const eqe_settings *s) {
     return 1;
 }
 
-/* Settings from a SET_PARAM value of n bytes: layout 4, or an older app's layout 3 (no mid/side), 2
- * or 1 (Easy mode). Unused Expert slots are cleared. 1 when they are valid. */
+/* Settings from a SET_PARAM value of n bytes: layout 5, or an older app's layout 4 (no loudness), 3
+ * (no mid/side), 2 or 1 (Easy mode). Unused Expert slots are cleared. 1 when they are valid. */
 static int settings_from(const char *v, uint32_t n, eqe_settings *s) {
     memset(s, 0, sizeof(*s));
     if (n == sizeof(eqe_settings)) {
         memcpy(s, v, n);
+        if (s->layout != 5) return 0;
+    } else if (n == EQE_SET4_BYTES) {
+        /* 0.7.8 .. 0.8.0 (and the CarPlay layer's control file from them): no loudness */
+        memcpy(s, v, n);
         if (s->layout != 4) return 0;
+        s->layout = 5;
     } else if (n == EQE_SET3_BYTES) {
         /* 0.7.1 .. 0.7.7 (and the CarPlay layer's control file from them): no channel in the band types */
         memcpy(s, v, n);
         if (s->layout != 3) return 0;
         for (int j = 0; j < s->nx && j < EQE_NX; j++)
             if (s->x[j][0] & ~0xF) return 0;
-        s->layout = 4;
+        s->layout = 5;
         s->width_pct = 100;
     } else if (n == EQE_SET2_BYTES) {
         memcpy(s, v, n);
         if (s->layout != 2) return 0;
-        s->layout = 4;
+        s->layout = 5;
         s->width_pct = 100;
     } else if (n == EQE_SET1_BYTES) {
         /* an app from before 0.6.6: layout 1, both end bands peaks */
         memcpy(s, v, n);
         if (s->layout != 1) return 0;
-        s->layout = 4;
+        s->layout = 5;
         s->width_pct = 100;
         s->ends = 0;
     } else {
@@ -873,6 +957,10 @@ static int peak_query(const eqe_ctx *c, const eqe_settings *s, int32_t out[3]) {
             }
             k0[EQE_MONO] = kIdentity;
             k1[EQE_MONO] = s->mono_hz > 0 ? lowcut(s->mono_hz, 0.70710678118654752, t->rate) : kIdentity;
+            /* 0x327: the answer is the EQ's (Auto preamp's); the loudness lift changes with the car's
+               volume, and the app makes room for it itself when asked to */
+            k0[EQE_LOUD_LO] = k1[EQE_LOUD_LO] = kIdentity;
+            k0[EQE_LOUD_HI] = k1[EQE_LOUD_HI] = kIdentity;
             p = ms_peak_gain(k0, k1, s->width_pct / 100.0, t->rate, &at);
         }
         if (p > best + 1e-9) {
@@ -1136,6 +1224,11 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
     uint32_t clip = 0;
     band_t *act[EQE_NFILT];
     int nb = 0;
+    if (c->swap && (c->w == 0.0 || !c->processing)) {
+        /* 0x328: faded to dry (or put on the dry path by a reset): the bands go off, or come on */
+        c->w = 0.0;
+        apply_settings(c, 0);
+    }
     ms_update(c);
     for (int j = 0; j < EQE_NFILT; j++)
         if (c->band[j].active) act[nb++] = &c->band[j];
@@ -1335,12 +1428,12 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
         dst[2 * f + 1] = (int16_t)orr;
         if (sp) {
             sp->ring[sp->pos] = (float)((ol + orr) * (0.5 / 32768.0));
-            sp->pos = (sp->pos + 1) & (SPEC_N - 1);
+            sp->pos = (sp->pos + 1) & (SPEC_RING - 1);
         }
     }
     if (sp) {
         sp->fresh += (int)frames;
-        sp->filled = sp->filled + (int)frames > SPEC_N ? SPEC_N : sp->filled + (int)frames;
+        sp->filled = sp->filled + (int)frames > SPEC_RING ? SPEC_RING : sp->filled + (int)frames;
     }
     c->in_peak_l = ipl;
     c->in_peak_r = ipr;
@@ -1385,6 +1478,13 @@ static spec_t *spec_new(void) {
         s2 += (double)sp->win[n] * sp->win[n];
     }
     sp->winsum2 = s2;
+    s2 = 0.0;
+    for (int n = 0; n < SPEC_S; n++) {
+        double w = 0.5 - 0.5 * cos(2.0 * EQE_PI * n / SPEC_S);
+        sp->wins[n] = (float)w;
+        s2 += (double)sp->wins[n] * sp->wins[n];
+    }
+    sp->winsum2s = s2;
     for (int k = 0; k < SPEC_M; k++) {
         sp->twr[k] = cos(2.0 * EQE_PI * k / SPEC_N);
         sp->twi[k] = -sin(2.0 * EQE_PI * k / SPEC_N);
@@ -1397,16 +1497,29 @@ static spec_t *spec_new(void) {
             if (m & (1 << b)) r |= 1 << (bits - 1 - b);
         sp->rev[m] = (int16_t)r;
     }
+    bits = 0;
+    while ((1 << bits) < SPEC_S / 2) bits++;
+    for (int m = 0; m < SPEC_S / 2; m++) {
+        int r = 0;
+        for (int b = 0; b < bits; b++)
+            if (m & (1 << b)) r |= 1 << (bits - 1 - b);
+        sp->revs[m] = (int16_t)r;
+    }
     return sp;
 }
 
 /* Which FFT bins make up each band at this rate. Bands narrower than a bin take their share of
- * the nearest bin, so every band reads a power, not a density. */
+ * the nearest bin, so every band reads a power, not a density. 0x327: a band at least two of the
+ * short analysis's bins wide is read from it (a sine then still falls almost all inside its band). */
 static void spec_bands(spec_t *sp, double rate) {
     double half = sqrt(pow(1000.0, 1.0 / (EQE_NSPEC - 1)));
-    double binhz = rate / SPEC_N;
     for (int b = 0; b < EQE_NSPEC; b++) {
         double f = eqe_spec_hz(b), flo = f / half, fhi = f * half;
+        if (fhi > 0.5 * rate) fhi = 0.5 * rate;
+        int s = fhi - flo >= 2.0 * rate / SPEC_S;
+        double binhz = rate / (s ? SPEC_S : SPEC_N);
+        int mh = (s ? SPEC_S : SPEC_N) / 2;
+        sp->shrt[b] = (uint8_t)s;
         sp->scale[b] = 1.0;
         if (f >= 0.5 * rate) {
             sp->lo[b] = 1;
@@ -1414,14 +1527,13 @@ static void spec_bands(spec_t *sp, double rate) {
             sp->scale[b] = 0.0;
             continue;
         }
-        if (fhi > 0.5 * rate) fhi = 0.5 * rate;
         int lo = (int)ceil(flo / binhz), hi = (int)floor(fhi / binhz);
         if (lo < 1) lo = 1;
-        if (hi > SPEC_M - 1) hi = SPEC_M - 1;
+        if (hi > mh - 1) hi = mh - 1;
         if (lo > hi) {
             int k = (int)floor(f / binhz + 0.5);
             if (k < 1) k = 1;
-            if (k > SPEC_M - 1) k = SPEC_M - 1;
+            if (k > mh - 1) k = mh - 1;
             lo = hi = k;
             sp->scale[b] = (fhi - flo) / binhz;
         }
@@ -1431,20 +1543,19 @@ static void spec_bands(spec_t *sp, double rate) {
     sp->rate = rate;
 }
 
-/* One analysis of the newest SPEC_N output samples: a Hann window, the real FFT done as a
- * SPEC_M-point complex FFT, band powers in 0.01 dBFS (a full-scale sine reads -3.01 dB, as the
- * level meter does). */
-static void spec_analyse(spec_t *sp, double rate, int64_t now) {
-    if (sp->rate != rate) spec_bands(sp, rate);
-    for (int m = 0; m < SPEC_M; m++) {
-        int i0 = (sp->pos + 2 * m) & (SPEC_N - 1), i1 = (i0 + 1) & (SPEC_N - 1);
-        int r = sp->rev[m];
-        sp->re[r] = (double)sp->ring[i0] * sp->win[2 * m];
-        sp->im[r] = (double)sp->ring[i1] * sp->win[2 * m + 1];
+/* A windowed real FFT of n (SPEC_N or SPEC_S) ring samples from start, done as an n / 2-point
+ * complex FFT into re/im. */
+static void spec_fft(spec_t *sp, int n, int start, const float *win, const int16_t *rev) {
+    int m = n / 2;
+    for (int j = 0; j < m; j++) {
+        int i0 = (start + 2 * j) & (SPEC_RING - 1), i1 = (i0 + 1) & (SPEC_RING - 1);
+        int r = rev[j];
+        sp->re[r] = (double)sp->ring[i0] * win[2 * j];
+        sp->im[r] = (double)sp->ring[i1] * win[2 * j + 1];
     }
-    for (int len = 2; len <= SPEC_M; len <<= 1) {
+    for (int len = 2; len <= m; len <<= 1) {
         int half = len >> 1, tstep = SPEC_N / len;
-        for (int s = 0; s < SPEC_M; s += len) {
+        for (int s = 0; s < m; s += len) {
             for (int j = 0; j < half; j++) {
                 double wr = sp->twr[j * tstep], wi = sp->twi[j * tstep];
                 int a = s + j, b = a + half;
@@ -1457,11 +1568,17 @@ static void spec_analyse(spec_t *sp, double rate, int64_t now) {
             }
         }
     }
-    /* The real signal's bin k: X[k] = E[k] + W^k O[k], with E = (Z[k] + conj Z[M-k]) / 2 and
-       O = (Z[k] - conj Z[M-k]) / 2i. Only the bins the bands use are computed. Power: one-sided
-       Parseval with the window's energy, so a band holding a whole sine reads its mean square. */
-    double norm = 2.0 / ((double)SPEC_N * sp->winsum2);
+}
+
+/* The band levels (0.01 dBFS) of the bands read from this FFT (n = SPEC_N: the long ones, SPEC_S:
+   the short ones). The real signal's bin k: X[k] = E[k] + W^k O[k], with E = (Z[k] + conj Z[M-k]) / 2
+   and O = (Z[k] - conj Z[M-k]) / 2i. Only the bins the bands use are computed. Power: one-sided
+   Parseval with the window's energy, so a band holding a whole sine reads its mean square. */
+static void spec_levels(spec_t *sp, int n, double winsum2) {
+    int m = n / 2, step = SPEC_N / n, s = n == SPEC_S;
+    double norm = 2.0 / ((double)n * winsum2);
     for (int b = 0; b < EQE_NSPEC; b++) {
+        if (sp->shrt[b] != s) continue;
         if (sp->scale[b] == 0.0) {
             sp->lvl[b] = EQE_RESP_NONE;
             continue;
@@ -1469,19 +1586,53 @@ static void spec_analyse(spec_t *sp, double rate, int64_t now) {
         double sum = 0.0;
         for (int k = sp->lo[b]; k <= sp->hi[b]; k++) {
             double zr = sp->re[k], zi = sp->im[k];
-            double cr = sp->re[SPEC_M - k], ci = -sp->im[SPEC_M - k];
+            double cr = sp->re[m - k], ci = -sp->im[m - k];
             double er = 0.5 * (zr + cr), ei = 0.5 * (zi + ci);
             double orr = 0.5 * (zi - ci), oi = -0.5 * (zr - cr);
-            double wr = sp->twr[k], wi = sp->twi[k];
+            double wr = sp->twr[k * step], wi = sp->twi[k * step];
             double xr = er + wr * orr - wi * oi, xi = ei + wr * oi + wi * orr;
             sum += xr * xr + xi * xi;
         }
         double ms = sum * sp->scale[b] * norm;
         sp->lvl[b] = ms > 1e-12 ? (int32_t)lrint(1000.0 * log10(ms)) : -12000;
     }
+}
+
+/* One analysis of the window of SPEC_N output samples that ends back samples before the newest: the
+ * long FFT over it, the short one over the SPEC_S samples around its centre; band powers in
+ * 0.01 dBFS (a full-scale sine reads -3.01 dB, as the level meter does). lead: where the centre is,
+ * frames from the first sample of the buffer just processed (at now). */
+static void spec_analyse(spec_t *sp, double rate, int64_t now, int back, int32_t lead) {
+    if (sp->rate != rate) spec_bands(sp, rate);
+    int start = sp->pos - back - SPEC_N;
+    spec_fft(sp, SPEC_N, start, sp->win, sp->rev);
+    spec_levels(sp, SPEC_N, sp->winsum2);
+    spec_fft(sp, SPEC_S, start + SPEC_N / 2 - SPEC_S / 2, sp->wins, sp->revs);
+    spec_levels(sp, SPEC_S, sp->winsum2s);
     sp->seq++;
     sp->at_ns = now;
-    sp->fresh = 0;
+    sp->lead = lead;
+    sp->hpos = (sp->hpos + 1) % SPEC_HIST;
+    if (sp->hn < SPEC_HIST) sp->hn++;
+    sp->hist[sp->hpos].seq = sp->seq;
+    sp->hist[sp->hpos].at_ns = now;
+    sp->hist[sp->hpos].lead = lead;
+    memcpy(sp->hist[sp->hpos].lvl, sp->lvl, sizeof(sp->lvl));
+}
+
+/* After a buffer of `frames` (processed at now) went into the ring: every analysis now due (one each
+ * SPEC_HOP frames, oldest first). Returns how many were made. */
+static int spec_run(spec_t *sp, double rate, int64_t now, int frames) {
+    int n = 0;
+    while (sp->fresh >= SPEC_HOP) {
+        int back = sp->fresh - SPEC_HOP;
+        if (sp->filled - back >= SPEC_N) {
+            spec_analyse(sp, rate, now, back, frames - back - SPEC_N / 2);
+            n++;
+        }
+        sp->fresh -= SPEC_HOP;
+    }
+    return n;
 }
 
 /* EQE_PARAM_SPECTRUM: [0] analyses so far, [1] age of the newest in ms (-1: none yet), [2]
@@ -1498,6 +1649,33 @@ static void spec_read(eqe_ctx *c, int32_t *v) {
     v[2] = EQE_NSPEC;
     v[3] = (int32_t)c->rate;
     for (int b = 0; b < EQE_NSPEC; b++) v[4 + b] = have ? sp->lvl[b] : EQE_RESP_NONE;
+}
+
+/* EQE_PARAM_SPECTRA (0x327): [0] how many analyses follow (0 .. SPEC_HIST, the newest first), [1]
+ * EQE_NSPEC, [2] sample rate, [3] analyses so far; then for each: seq, age in ms (since the buffer it
+ * was made in was processed), lead (where its windows' centre is, frames from that buffer's first
+ * sample; negative: in an earlier buffer), and EQE_NSPEC band levels in 0.01 dBFS. Each read keeps
+ * the analysis running for SPEC_KEEP_NS. */
+#define SPECTRA_INTS (4 + SPEC_HIST * (3 + EQE_NSPEC))
+static void spectra_read(eqe_ctx *c, int32_t *v) {
+    int64_t now = now_ns();
+    c->spec_wanted_ns = now;
+    if (c->spec == NULL) c->spec = spec_new();
+    spec_t *sp = c->spec;
+    memset(v, 0, SPECTRA_INTS * sizeof(int32_t));
+    v[1] = EQE_NSPEC;
+    v[2] = (int32_t)c->rate;
+    if (sp == NULL) return;
+    v[0] = sp->hn;
+    v[3] = (int32_t)sp->seq;
+    for (int k = 0; k < sp->hn; k++) {
+        int i = (sp->hpos - k + SPEC_HIST) % SPEC_HIST;
+        int32_t *r = v + 4 + k * (3 + EQE_NSPEC);
+        r[0] = (int32_t)sp->hist[i].seq;
+        r[1] = (int32_t)((now - sp->hist[i].at_ns) / 1000000LL);
+        r[2] = sp->hist[i].lead;
+        memcpy(r + 3, sp->hist[i].lvl, sizeof(sp->hist[i].lvl));
+    }
 }
 
 /* EQE_PARAM_LEVEL: the last buffer's output: [0] buffers so far, [1] ms since it was processed
@@ -1555,6 +1733,7 @@ static int32_t eqe_process(effect_handle_t self, audio_buffer_t *in, audio_buffe
     if (sp != NULL && (gap || !c->spec_running)) {
         sp->filled = 0;
         sp->fresh = 0;
+        sp->hn = 0;
     }
     c->spec_running = sp != NULL;
 
@@ -1583,7 +1762,7 @@ static int32_t eqe_process(effect_handle_t self, audio_buffer_t *in, audio_buffe
         }
     } else if (frames > 0) {
         process_frames(c, in->s16, out->s16, frames, accumulate, sp);
-        if (sp != NULL && sp->filled >= SPEC_N && sp->fresh >= SPEC_M) spec_analyse(sp, c->rate, t0);
+        if (sp != NULL) spec_run(sp, c->rate, t0, (int)frames);
     }
 
     int64_t t1 = now_ns();
@@ -1675,6 +1854,10 @@ static int32_t reply_int(uint32_t *replySize, void *pReply, int32_t v) {
     return 0;
 }
 
+static const char *eq_on_text(int32_t on) {
+    return on == EQE_ON_REST ? "off (the rest on)" : on ? "on" : "off";
+}
+
 static void log_settings(eqe_ctx *c, const char *what) {
     const eqe_settings *s = &c->set;
     if (s->mode == 1) {
@@ -1689,17 +1872,18 @@ static void log_settings(eqe_ctx *c, const char *what) {
             o += snprintf(b + o, sizeof(b) - o, " %s%s@%d/%d/%d", kT[t >= 1 && t <= 4 ? t : 0], kC[ch <= 2 ? ch : 0],
                           s->x[j][1] / 100, s->x[j][2], s->x[j][3]);
         }
-        LOGI("%s: eq %s, preamp %d, guard %d, Expert %d bands:%s, delay L %d R %d us, width %d%%, mono bass %d Hz", what,
-             s->eq_on ? "on" : "off", s->preamp_cdb, s->guard_on, s->nx, b, s->delay_us[0], s->delay_us[1], s->width_pct,
-             s->mono_hz);
+        LOGI("%s: eq %s, preamp %d, guard %d, Expert %d bands:%s, delay L %d R %d us, width %d%%, mono bass %d Hz, loudness %d@%d/%d@%d", what,
+             eq_on_text(s->eq_on), s->preamp_cdb, s->guard_on, s->nx, b, s->delay_us[0], s->delay_us[1], s->width_pct,
+             s->mono_hz, s->loud_lo_cdb, s->loud_lo_hz, s->loud_hi_cdb, s->loud_hi_hz);
         return;
     }
     LOGI("%s: eq %s, preamp %d, guard %d, bands %d %d %d %d %d %d %d %d %d %d (0.01 dB), ends %s/%s, delay L %d R %d us, "
-         "width %d%%, mono bass %d Hz",
-         what, s->eq_on ? "on" : "off", s->preamp_cdb, s->guard_on, s->band_cdb[0], s->band_cdb[1], s->band_cdb[2],
+         "width %d%%, mono bass %d Hz, loudness %d@%d/%d@%d",
+         what, eq_on_text(s->eq_on), s->preamp_cdb, s->guard_on, s->band_cdb[0], s->band_cdb[1], s->band_cdb[2],
          s->band_cdb[3], s->band_cdb[4], s->band_cdb[5], s->band_cdb[6], s->band_cdb[7], s->band_cdb[8],
          s->band_cdb[9], (s->ends & EQE_ENDS_LOW) ? "shelf" : "peak", (s->ends & EQE_ENDS_HIGH) ? "shelf" : "peak",
-         s->delay_us[0], s->delay_us[1], s->width_pct, s->mono_hz);
+         s->delay_us[0], s->delay_us[1], s->width_pct, s->mono_hz, s->loud_lo_cdb, s->loud_lo_hz, s->loud_hi_cdb,
+         s->loud_hi_hz);
 }
 
 #ifndef EQE_CORE_ONLY
@@ -1837,11 +2021,18 @@ static int32_t eqe_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize,
             if (room < sizeof(v)) {
                 r->status = -EINVAL;
             } else {
+                /* 0x328: the EQ's curve, also while only the rest plays (the app draws it dimmed) */
+                coefs_t eb[EQE_NBAND];
+                for (int j = 0; j < EQE_NBAND; j++) {
+                    int ch = EQE_CH_LR;
+                    eb[j] = (!c->bands_on || c->swap) && c->rate > 0.0 ? eq_band(c, j, &ch) : c->band[j].tgt;
+                    if (ch == EQE_CH_SIDE) eb[j] = kIdentity;
+                }
                 for (int k = 0; k < EQE_NRESP; k++) {
                     double f = eqe_resp_hz(k);
                     if (c->rate <= 0.0 || f >= 0.5 * c->rate) { v[k] = EQE_RESP_NONE; continue; }
                     double d = 0.0;
-                    for (int j = 0; j < EQE_NBAND; j++) d += coefs_db(&c->band[j].tgt, f, c->rate);
+                    for (int j = 0; j < EQE_NBAND; j++) d += coefs_db(&eb[j], f, c->rate);
                     v[k] = (int32_t)floor(d * 100.0 + 0.5);
                 }
                 memcpy(value, v, sizeof(v));
@@ -1855,6 +2046,10 @@ static int32_t eqe_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize,
             int32_t v[4 + EQE_NSPEC];
             if (room < sizeof(v)) r->status = -EINVAL;
             else { spec_read(c, v); memcpy(value, v, sizeof(v)); vsize = sizeof(v); }
+        } else if (id == EQE_PARAM_SPECTRA) {
+            int32_t v[SPECTRA_INTS];
+            if (room < sizeof(v)) r->status = -EINVAL;
+            else { spectra_read(c, v); memcpy(value, v, sizeof(v)); vsize = sizeof(v); }
         } else if (id == EQE_PARAM_LEVEL) {
             int32_t v[6];
             if (room < sizeof(v)) r->status = -EINVAL;

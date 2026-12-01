@@ -75,6 +75,7 @@ cp "$HERE/pkg/NEMESIS.data" "$P/"
 # NEMESIS refuses a package whose NEMESIS.data breaks its rules (for example a description over 256
 # characters) before running anything; check with the same rules here.
 python3 "$HERE/tests/meta/check_meta.py" "$P/NEMESIS.data"
+python3 "$HERE/tools/loudness/iso226_presets.py" --check "$HERE/app/src/com/eqengine/app/Loudness.java"
 cp "$B/EQEngine.apk" "$P/app/"
 cp "$HERE/native/out/libeqengine.so" "$HERE/native/out/libaudio-resampler.so" "$HERE/native/out/eqe_drvwatch.so" \
     "$HERE/native/out/eqe_cpwatch.so" "$P/lib/"

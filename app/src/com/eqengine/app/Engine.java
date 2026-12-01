@@ -21,9 +21,11 @@ final class Engine {
     static final UUID TYPE = UUID.fromString("1de0ea4c-d55d-460b-a1e5-4a8c2e95c191");
     static final UUID IMPL = UUID.fromString("64b3439e-9662-4040-9fd1-83f116f74988");
     static final int P_STATS = 2, P_VERSION = 3, P_SETTINGS = 10, P_RESPONSE = 11, P_GAINS = 12, P_VHQ = 13,
-            P_SPECTRUM = 14, P_LEVEL = 15, P_PEAK = 16;
+            P_SPECTRUM = 14, P_LEVEL = 15, P_PEAK = 16, P_SPECTRA = 17;
     /**
-     * 0x326 = this filter (0.7.8: settings layout 4, stereo width, mono bass, Expert bands on the mid or the side);
+     * 0x328 = this filter (0.8.2: the EQ's bands off and the rest on, eq_on 2);
+     * 0x327 = 0.8.1's filter (settings layout 5, the loudness lift; a test build's);
+     * 0x326 = 0.7.8 .. 0.8.0's filter (settings layout 4, stereo width, mono bass, Expert bands on the mid or the side);
      * 0x325 = 0.7.7's filter (the EQ turned off with the clip guard off no longer cracks);
      * 0x324 = 0.7.6's filter (P_PEAK is the largest boost over its rate, 44.1 and 48 kHz);
      * 0x323 = 0.7.4-0.7.5's filter (the bands run a chunk at a time; the same sound as 0x322);
@@ -33,14 +35,17 @@ final class Engine {
      * 0x310 = 0.5 filter (adds P_VHQ); 0x300 = 0.4 filter. The older ones stay in the audio server
      * after an update until it restarts, so they are still driven (without the new parts).
      */
-    static final int LIB_VERSION = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
+    static final int LIB_VERSION = 0x328, LIB_VERSION_081 = 0x327, LIB_VERSION_078 = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
             LIB_VERSION_04 = 0x300;
     static final int NRESP = 96, NSTATS = 28, NSPEC = 48;
     static final int RESP_NONE = 0x80000000;
     private static final long TICK_MS = 3000, STATS_MS = 250, SUMMARY_MS = 30000, SUMMARY_QUIET_MS = 600000;
     /** How often the screen reads the filter: Status tiles only, the EQ page's meter, or the meter and the live view. */
     static final int POLL_STATS = 0, POLL_METER = 1, POLL_LIVE = 2;
-    private static final long[] POLL_MS = {250, 50, 40};
+    /* (0.8.1: the live view's every 30 ms, was 40: the filter keeps its newest three analyses, one a 1024 frames) */
+    private static final long[] POLL_MS = {250, 50, 30};
+    /** 0.8.1: the filter's newest analyses at most (EQE_PARAM_SPECTRA's SPEC_HIST). */
+    private static final int SPEC_HIST = 3;
 
     interface Listener {
         void onEngine();
@@ -83,7 +88,9 @@ final class Engine {
     private int pollMode = POLL_STATS;
     private boolean freshlyLoaded;
     private long lastStatsAt;
-    private int[] level, spectrum;
+    private int[] level;
+    /** The live view's newest readings, newest first, each {seq, age ms, lead frames, rate, band levels...}. */
+    private int[][] spectra;
     private int[] cpLive;
 
     private Engine(Context ctx) {
@@ -121,9 +128,10 @@ final class Engine {
         if (!changedInApp && !freshlyLoaded) settings = loadSettings(ctx);
         freshlyLoaded = false;
         EqLog.detailed = settings.detailedLog;
-        EqLog.i("engine started; settings: " + settings.describe());
+        EqLog.i("engine started; settings: " + settings.describe() + "; loudness " + Loudness.describe(settings));
         CarPlayEq.push(settings);
         h.post(tick);
+        loudWatch();
     }
 
     void stop(String why) {
@@ -132,6 +140,7 @@ final class Engine {
         h.removeCallbacks(tick);
         release(why);
         state = "stopped (" + why + ")";
+        loudWatch();
     }
 
     boolean isRunning() {
@@ -144,7 +153,7 @@ final class Engine {
         if (l != null) h.post(fast);
         else {
             level = null;
-            spectrum = null;
+            spectra = null;
         }
     }
 
@@ -152,7 +161,7 @@ final class Engine {
     void setPoll(int mode) {
         if (mode == pollMode) return;
         pollMode = mode;
-        if (mode != POLL_LIVE) spectrum = null;
+        if (mode != POLL_LIVE) spectra = null;
         if (mode == POLL_STATS) level = null;
         if (listener != null) {
             h.removeCallbacks(fast);
@@ -192,11 +201,12 @@ final class Engine {
             cpLive = cv;
             if (CarPlayEq.playing(cv)) {
                 level = pollMode >= POLL_METER ? CarPlayEq.level(cv) : null;
-                spectrum = pollMode == POLL_LIVE ? CarPlayEq.spectrum(cv) : null;
+                int[] one = pollMode == POLL_LIVE ? CarPlayEq.spectrum(cv) : null;
+                spectra = one == null ? null : new int[][] {one};
             } else {
                 boolean nw = newFilter();
                 level = nw && pollMode >= POLL_METER ? readInts(P_LEVEL, 6) : null;
-                spectrum = nw && pollMode == POLL_LIVE ? readInts(P_SPECTRUM, 4 + NSPEC) : null;
+                spectra = nw && pollMode == POLL_LIVE ? readSpectra() : null;
             }
             Listener l = listener;
             if (l != null) l.onEngine();
@@ -214,9 +224,38 @@ final class Engine {
         return level;
     }
 
-    /** The live view's band levels from the 0.6.6 filter (see eqengine.c spec_read), or null. */
-    int[] spectrum() {
-        return spectrum;
+    /**
+     * The live view's newest readings (newest first), each {seq, age ms, lead, rate, 48 band levels in
+     * 0.01 dBFS}: lead is where its analysis windows are centred, frames from the first sample of the
+     * buffer it was made in (eqengine.c spectra_read); or null.
+     */
+    int[][] spectra() {
+        return spectra;
+    }
+
+    /** 0.8.1's filter: its newest three analyses in one read; an older one: its newest (centred on its buffer's first sample). */
+    private int[][] readSpectra() {
+        if (loudLib(libVersion)) {
+            int[] v = readInts(P_SPECTRA, 4 + SPEC_HIST * (3 + NSPEC));
+            if (v != null && v[0] >= 0 && v[0] <= SPEC_HIST && v[1] == NSPEC) {
+                int[][] out = new int[v[0]][];
+                for (int k = 0; k < v[0]; k++) {
+                    int o = 4 + k * (3 + NSPEC);
+                    int[] r = new int[4 + NSPEC];
+                    r[0] = v[o];
+                    r[1] = v[o + 1];
+                    r[2] = v[o + 2];
+                    r[3] = v[2];
+                    System.arraycopy(v, o + 3, r, 4, NSPEC);
+                    out[k] = r;
+                }
+                return out;
+            }
+        }
+        int[] one = readInts(P_SPECTRUM, 4 + NSPEC);
+        if (one == null) return null;
+        one[2] = 0; // (its window ends at the newest sample of a 2048-frame buffer: centred on that buffer's first)
+        return new int[][] {one};
     }
 
     /** The running audio server has the 0.6.6 filter or a later one (end-band shelves, live view, buffer level). */
@@ -231,22 +270,43 @@ final class Engine {
 
     /** Filters that take settings layout 3 (Expert mode): 0x323 and 0x322 behave the same to the app. */
     static boolean expertLib(int v) {
-        return v == LIB_VERSION || v == LIB_VERSION_077 || v == LIB_VERSION_076 || v == LIB_VERSION_074 || v == LIB_VERSION_0611;
+        return msLib(v) || v == LIB_VERSION_077 || v == LIB_VERSION_076 || v == LIB_VERSION_074
+                || v == LIB_VERSION_0611;
     }
 
     /** 0.7.8: filters that take settings layout 4 (stereo width, mono bass, bands on the mid or the side). */
     static boolean msLib(int v) {
+        return loudLib(v) || v == LIB_VERSION_078;
+    }
+
+    /** 0.8.1: filters that take settings layout 5 (the loudness lift). */
+    static boolean loudLib(int v) {
+        return restLib(v) || v == LIB_VERSION_081;
+    }
+
+    /** 0.8.2: filters that can turn off the EQ's bands alone (Loudness and Positional Sound go on playing). */
+    static boolean restLib(int v) {
         return v == LIB_VERSION;
     }
 
-    /** The running audio server has this version's filter, which plays the stereo width, mono bass and mid/side bands. */
+    /** The running audio server has this version's filter: Loudness and Positional Sound play with the EQ off too. */
+    boolean restFilter() {
+        return fx != null && restLib(libVersion);
+    }
+
+    /** The running audio server has a filter that plays the loudness lift. */
+    boolean loudFilter() {
+        return fx != null && loudLib(libVersion);
+    }
+
+    /** The running audio server has a filter that plays the stereo width, mono bass and mid/side bands. */
     boolean msFilter() {
         return fx != null && msLib(libVersion);
     }
 
-    /** The settings layout the running filter takes: 4 (mid/side), 3 (Expert mode), 2 (end-band types) or 1. */
+    /** The settings layout the running filter takes: 5 (loudness), 4 (mid/side), 3 (Expert mode), 2 (end-band types) or 1. */
     private int layout() {
-        return msLib(libVersion) ? 4 : expertLib(libVersion) ? 3 : newFilter() ? 2 : 1;
+        return loudLib(libVersion) ? 5 : msLib(libVersion) ? 4 : expertLib(libVersion) ? 3 : newFilter() ? 2 : 1;
     }
 
     /** The Easy page's solved filter gains in 0.01 dB (what the ten bands really do), or null. */
@@ -268,7 +328,7 @@ final class Engine {
     int[] peakFor(EqSettings x) {
         if (fx == null || (!expertLib(libVersion) && libVersion != LIB_VERSION_0610) || setP == null) return null;
         try {
-            int rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_PEAK}), x.toParam(layout()));
+            int rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_PEAK}), x.toParam(layout(), false));
             if (rc != 0) return null;
         } catch (Throwable t) {
             EqLog.e("asking the filter for the largest boost failed", unwrap(t));
@@ -420,7 +480,7 @@ final class Engine {
         stats = null;
         response = null;
         level = null;
-        spectrum = null;
+        spectra = null;
         EqLog.i("EQ detached (" + why + ")");
     }
 
@@ -446,8 +506,13 @@ final class Engine {
 
     /** New settings from the screen; pushes at most every 50 ms (the last one always goes through). */
     void update(EqSettings s) {
+        boolean loudChanged = loudKey(s) != loudKey(settings);
         settings = s.copy();
         changedInApp = true;
+        if (loudChanged) {
+            loudWatch();
+            loudTarget(null);
+        }
         long now = System.currentTimeMillis();
         if (now - lastPushAt >= 50) {
             pushNow();
@@ -465,6 +530,11 @@ final class Engine {
     };
 
     private int pushNow() {
+        return push(false);
+    }
+
+    /** liftOnly: only the loudness lift changed (0.8.1), so the Easy graph's response is not read again (it has no lift). */
+    private int push(boolean liftOnly) {
         lastPushAt = System.currentTimeMillis();
         // the CarPlay watch's EQ gets the same settings, whether Android's filter is attached or not
         CarPlayEq.push(settings);
@@ -472,18 +542,117 @@ final class Engine {
         int rc;
         try {
             // an older filter (until the next car start) gets the Easy settings in its own layout
-            rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_SETTINGS}), settings.toParam(layout()));
+            rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_SETTINGS}), settings.toParam(layout(), restLib(libVersion)));
         } catch (Throwable t) {
             EqLog.e("sending settings failed", unwrap(t));
             return -2;
         }
         if (rc != 0) EqLog.w("the filter refused the settings (" + rc + "): " + settings.describe());
-        else EqLog.d("settings sent: " + settings.describe());
+        else if (!liftOnly) EqLog.d("settings sent: " + settings.describe()); // (a lift's five steps: one line, loudTarget's)
         // the Easy graph's response (0.7.6: not in Expert, which draws its own curves; the next push
         // in Easy reads it again)
-        if (!settings.expert || response == null) response = readInts(P_RESPONSE, NRESP);
+        if (!liftOnly && (!settings.expert || response == null)) response = readInts(P_RESPONSE, NRESP);
         return rc;
     }
+
+    // ------------------------------------------------------------------ loudness
+
+    private static final int EASE_STEPS = 5;
+    private static final long EASE_MS = 100;
+    private int loudVol = -1;
+    private String loudHow = "";
+    private long loudVolAt;
+    private boolean loudPage;
+    private int tgtLo, tgtHi, fromLo, fromHi, easeStep = EASE_STEPS;
+
+    /** Everything about the loudness settings in one number (a change starts a new target). */
+    private static long loudKey(EqSettings s) {
+        long k = s.liftOn ? 1 : 0;
+        k = k * 1601 + s.bassLift;
+        k = k * 301 + s.bassLiftHz;
+        k = k * 1301 + s.trebleLift;
+        k = k * 16001 + s.trebleLiftHz;
+        k = k * 46 + s.lowVol;
+        k = k * 46 + s.normalVol;
+        return k * 2 + (s.liftLowersPreamp ? 1 : 0);
+    }
+
+    private final VolumeWatch.Listener volListener = new VolumeWatch.Listener() {
+        public void onVolume(int vol, String how) {
+            loudVol = vol;
+            loudHow = how;
+            loudVolAt = android.os.SystemClock.uptimeMillis();
+            // the first volume read: headroom by a lower preamp starts with it, whatever the lift is
+            boolean first = !Loudness.volumeKnown;
+            Loudness.volumeKnown = true;
+            if (first && settings.liftOn && settings.liftLowersPreamp) push(true);
+            loudTarget(how);
+            Listener l = listener;
+            if (l != null) l.onEngine();
+        }
+    };
+
+    /** The car's volume reads run while loudness is on, or while its page is shown (for the readout). */
+    private void loudWatch() {
+        VolumeWatch vw = VolumeWatch.get(ctx);
+        if (running && (settings.liftOn || loudPage)) vw.start(volListener);
+        else vw.stop(running ? "loudness off" : "the engine stopped");
+    }
+
+    /**
+     * The Loudness page is shown (true) or left; eqLive: the EQ page is shown with its live view, whose
+     * loudness strip should follow the volume quickly too. Only the Loudness page starts the volume
+     * watch while loudness is off.
+     */
+    void setLoudPage(boolean shown, boolean eqLive) {
+        loudPage = shown;
+        loudWatch();
+        VolumeWatch.get(ctx).setPageOpen(shown || eqLive && settings.liftOn);
+    }
+
+    /** The car's volume as last read, or -1. */
+    int loudVolume() {
+        return loudVol;
+    }
+
+    /** Why the car's volume cannot be read ("" when it can, or before the first try). */
+    String loudProblem() {
+        return VolumeWatch.get(ctx).problem();
+    }
+
+    /** The lift for the volume and settings now; eased to over half a second (why: logged, or null for a settings change). */
+    private void loudTarget(String why) {
+        EqSettings s = settings;
+        int lo = 0, hi = 0;
+        if (s.liftOn && loudVol >= 0) {
+            lo = Loudness.lift(s.bassLift, loudVol, s.lowVol, s.normalVol);
+            hi = Loudness.lift(s.trebleLift, loudVol, s.lowVol, s.normalVol);
+        }
+        if (why != null)
+            EqLog.i("loudness: car volume " + loudVol + " -> bass " + Loudness.db(lo) + ", treble " + Loudness.db(hi) + " (" + why
+                    + (s.liftOn ? "" : "; loudness is off") + (fx != null && !loudFilter() ? "; the running filter cannot play it" : "") + ")");
+        if (lo == tgtLo && hi == tgtHi && easeStep >= EASE_STEPS && Loudness.nowLo == lo && Loudness.nowHi == hi) {
+            return; // (a settings change: update() sends it)
+        }
+        tgtLo = lo;
+        tgtHi = hi;
+        fromLo = Loudness.nowLo;
+        fromHi = Loudness.nowHi;
+        easeStep = 0;
+        h.removeCallbacks(ease);
+        h.post(ease);
+    }
+
+    private final Runnable ease = new Runnable() {
+        public void run() {
+            easeStep++;
+            double f = Math.min(1.0, easeStep / (double) EASE_STEPS);
+            Loudness.nowLo = (int) Math.round(fromLo + (tgtLo - fromLo) * f);
+            Loudness.nowHi = (int) Math.round(fromHi + (tgtHi - fromHi) * f);
+            push(true);
+            if (easeStep < EASE_STEPS) h.postDelayed(this, EASE_MS);
+        }
+    };
 
     // ------------------------------------------------------------------ reading
 

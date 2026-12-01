@@ -18,11 +18,11 @@ final class NavRail extends View {
         void onRail(int item);
     }
 
-    static final int EQ = 0, POSITION = 1, SETTINGS = 2, STATUS = 3;
+    static final int EQ = 0, POSITION = 1, LOUDNESS = 2, SETTINGS = 3, STATUS = 4;
     /** The rail's width (0.7.3: 100 dp, was 116; labels 15.5 dp, were 17), for more room on the pages. */
     static final int WIDTH_DP = 100;
     private static final float LABEL_DP = 15.5f, PILL_HALF_DP = 32;
-    private static final String[] LABELS = {"EQ", "Position", "Settings", "Status"};
+    private static final String[] LABELS = {"EQ", "Position", "Loudness", "Settings", "Status"};
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -142,6 +142,29 @@ final class NavRail extends View {
             c.drawCircle(cx - 3 * d, cy + 0.5f * d, 2.6f * d, p);
             stroke(color, 1.6f * d);
             c.drawCircle(cx - 3 * d, cy + 0.5f * d, 5.2f * d, p);
+            break;
+        }
+        case LOUDNESS: {
+            // (0.8.1) an ear seen from the side with two sound waves, after Material Symbols' "Ear Sound"
+            // (drawn here: a 24-unit grid, the ear's centre at 9, 9; one unit u)
+            float u = 0.95f * d, ox = cx - 13 * u, oy = cy - 12 * u;
+            stroke(color, 2f * u);
+            path.reset();
+            r.set(ox + 3 * u, oy + 3 * u, ox + 15 * u, oy + 15 * u);
+            path.arcTo(r, 180, 180, true);
+            path.cubicTo(ox + 15 * u, oy + 12.5f * u, ox + 12.5f * u, oy + 14.2f * u, ox + 11 * u, oy + 15.6f * u);
+            path.cubicTo(ox + 9.6f * u, oy + 16.9f * u, ox + 9.2f * u, oy + 18 * u, ox + 8.6f * u, oy + 19.4f * u);
+            path.cubicTo(ox + 8.1f * u, oy + 20.5f * u, ox + 7.2f * u, oy + 21 * u, ox + 6 * u, oy + 21 * u);
+            r.set(ox + 3 * u, oy + 15 * u, ox + 9 * u, oy + 21 * u);
+            path.arcTo(r, 90, 90, false);
+            c.drawPath(path, p);
+            fill(color);
+            c.drawCircle(ox + 9 * u, oy + 9 * u, 2.4f * u, p);
+            stroke(color, 2f * u);
+            r.set(ox + (9 - 10.5f) * u, oy + (9 - 10.5f) * u, ox + (9 + 10.5f) * u, oy + (9 + 10.5f) * u);
+            c.drawArc(r, -30, 60, false, p);
+            r.set(ox + (9 - 14) * u, oy + (9 - 14) * u, ox + (9 + 14) * u, oy + (9 + 14) * u);
+            c.drawArc(r, -36, 72, false, p);
             break;
         }
         case SETTINGS: {

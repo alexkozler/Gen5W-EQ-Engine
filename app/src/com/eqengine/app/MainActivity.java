@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,10 +30,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * EQ Engine 0.7.7. A navigation rail on the left (EQ, Position, Settings, Status) and the pages:
+ * EQ Engine. A navigation rail on the left (EQ, Position, Loudness, Settings, Status) and the pages:
  * EQ (Easy: ten sliders with the response curve and the output meter; Expert: a parametric curve
  * editor with up to 20 bands and a band card; the live view in both; Flat, four user slots both
- * modes share, Curves on USB and Undo), Position (listening position),
+ * modes share, Curves on USB and Undo), Position (Positional Sound), Loudness,
  * Settings (sound switches, the converter, EQ Engine itself), Status (what the boot step and the
  * filter report, plus the log) and Diagnostics, opened from Status (logging, saving to USB, the
  * audio trace, the driver watch). Important events pop up in the bottom-right corner. The car's
@@ -44,8 +45,8 @@ import java.util.Locale;
  * write never holds up a slider. Every change is saved as soon as it is made.
  */
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
-        CarView.Listener, HSlider.Listener, XPanel.Listener, WSlider.Listener {
-    static final String VERSION = "0.8.0";
+        CarView.Listener, HSlider.Listener, XPanel.Listener, WSlider.Listener, LoudGraph.Listener {
+    static final String VERSION = "0.8.2";
     private static final String ACT = "sh /data/eqengine/bin/act.sh";
     private static final String STATE = BootStatus.STATE_DIR;
     private static final String LAB = "/data/eqengine/lab";
@@ -53,7 +54,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private static final int REPORT_SECONDS = 30;
     private static final String SS = "com.android.soundsettings/";
     /** The Diagnostics page: opened from Status, not on the rail. */
-    private static final int DIAG = 4;
+    private static final int DIAG = 5;
     private static final String JUST_INSTALLED = "EQ Engine was just installed. Restart the car (parked) and Android's audio "
             + "loads it; until then the EQ is not applied.";
     /** From the filter to the speakers when the link's own figure is not readable (0.6.4 car: about 150 ms). */
@@ -111,14 +112,14 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private NavRail rail;
     private Overlay overlay;
-    private final View[] pages = new View[5];
+    private final View[] pages = new View[6];
     private EqPanel panel;
     private LiveLayer live;
     private TextView eqSubtitle;
     private MSwitch eqSwitch, eqGuard, swLive, swEq, swGuard, swCp, swRate48, swMaster, swLog;
     private CarView car;
     private HSlider posSlider;
-    private TextView posTitle, posDetail, seatValue;
+    private TextView posTitle, posDetail, voiceLabel, voiceValue, voiceLeft, voiceRight;
     private final TextView[] posChips = new TextView[3];
     private final TextView[] userChips = new TextView[EqSettings.USER_SLOTS];
     private TextView flatChip, undoBtn, addBandBtn, delBandBtn;
@@ -134,6 +135,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     // 0.7.8: the band's channel (a chip in the title row: L+R, Mid, Side), and the Position page's stereo rows
     private TextView chChip, stereoValue, monoValue, widthOffChip;
     private final TextView[] monoChips = new TextView[EqSettings.MONO_CHOICES.length];
+    // the Loudness page
+    private MSwitch swLoud;
+    private TextView liftOnLabel, liftReadout, lowValue, normalValue, bassLiftValue, bassLiftSub, bassLiftHz, trebleLiftValue,
+            trebleLiftSub, trebleLiftHz, loudHeadSub;
+    private final TextView[] liftPresetChips = new TextView[Loudness.PRESET_NAMES.length];
+    private final TextView[] loudHeadChips = new TextView[2];
+    private LoudGraph loudGraph;
     /** Undo: the EQ as it was before each change (newest first), and what a change in progress started from. */
     private final ArrayDeque<EqSettings> undo = new ArrayDeque<EqSettings>();
     private EqSettings undoBase;
@@ -210,6 +218,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             EqLog.d("live view off (left the screen)");
         }
         engine.setPoll(Engine.POLL_STATS);
+        engine.setLoudPage(false, false);
         s.saveAsync(this);
         super.onPause();
     }
@@ -244,6 +253,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         int mode = !resumed ? Engine.POLL_STATS : page != NavRail.EQ ? Engine.POLL_STATS
                 : liveOn ? Engine.POLL_LIVE : Engine.POLL_METER;
         engine.setPoll(mode);
+        engine.setLoudPage(resumed && page == NavRail.LOUDNESS, resumed && page == NavRail.EQ && liveOn);
         if (mode == Engine.POLL_STATS) levelQ.clear();
         if (mode != Engine.POLL_LIVE) specQ.clear();
     }
@@ -294,19 +304,103 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             lastResp = resp;
             panel.setResponse(resp);
         }
+        if (page == NavRail.LOUDNESS) updateLiftReadout();
         if (page != NavRail.EQ) return;
         long now = SystemClock.uptimeMillis();
-        int lat = snap.latencyMs > 0 ? snap.latencyMs : DEFAULT_LATENCY_MS;
         int[] st = engine.stats();
         // the Expert graph at the rate the music plays at: CarPlay's own while it plays (0.7.6)
         int[] cpr = engine.cpLive();
-        if (CarPlayEq.playing(cpr) && CarPlayEq.rate(cpr) >= 8000) xpanel.setRate(CarPlayEq.rate(cpr));
+        boolean cp = CarPlayEq.playing(cpr);
+        if (cp && CarPlayEq.rate(cpr) >= 8000) xpanel.setRate(CarPlayEq.rate(cpr));
         else if (st != null && st.length > 1) xpanel.setRate(st[1]);
+        if (cp != liveFromCp) {
+            // another source: its counters are its own
+            liveFromCp = cp;
+            levelQ.clear();
+            specQ.clear();
+        }
         int[] lv = engine.level();
-        if (lv != null) {
-            // the 0.6.6 filter: each buffer's level, shown when it reaches the speakers
-            if (lv[1] >= 0) levelQ.add(lv[0], now - lv[1], lv);
-            int[] show = levelQ.at(now - lat, 400);
+        meterQueued = lv != null;
+        // the 0.6.6 filter: each buffer's level, shown when its middle reaches the speakers
+        if (lv != null && lv[1] >= 0) levelQ.add(lv[0], heardAt(now - lv[1], lv[4] / 2, lv[5]), lv);
+        if (liveOn) {
+            int[][] sps = engine.spectra();
+            if (sps != null)
+                for (int k = sps.length - 1; k >= 0; k--) addSpec(sps[k], now, cp ? CarPlayEq.lib(cpr) : -1);
+            frameLoop();
+        } else {
+            showLive(now + DISPLAY_MS);
+        }
+        if (loudShown != Loudness.nowLo + 100000 * Loudness.nowHi) updateEqHeader();
+    }
+
+    /** Readings are shown when the screen shows them (the next frame is on the panel about this much later; estimated). */
+    private static final int DISPLAY_MS = 17;
+    private boolean liveFromCp, meterQueued, framePosted;
+    private int liveShown, liveLateN;
+    private long liveLogAt;
+    private int delayMin = Integer.MAX_VALUE, delayMax = -1;
+
+    /**
+     * When the sample lead frames after the first of a buffer processed at processedAt (uptime ms) is
+     * heard (0.8.1): Android's mixer and CarPlay both write while the link's buffer is full, so a
+     * buffer's first sample plays after the link's whole buffer (hw_params' buffer_size). Without
+     * that figure, as before: the link's delay sampled once a second (or 150 ms).
+     */
+    private long heardAt(long processedAt, int lead, int rate) {
+        int buf = snap.linkBuf, lr = snap.linkRate;
+        if (buf > 0 && lr >= 8000 && rate >= 8000) return processedAt + Math.round(buf * 1000.0 / lr + lead * 1000.0 / rate);
+        int lat = snap.latencyMs > 0 ? snap.latencyMs : DEFAULT_LATENCY_MS;
+        return processedAt + lat;
+    }
+
+    /** The filter playing (CarPlay's layer cpLib, or Android's for -1) plays the loudness lift as things are set now. */
+    private boolean liftPlays(int cpLib) {
+        if (!s.liftOn) return false;
+        if (cpLib >= 0) return s.eqOn ? Engine.loudLib(cpLib) : Engine.restLib(cpLib);
+        return s.eqOn ? engine.loudFilter() : engine.restFilter();
+    }
+
+    /** A live view reading into the queue, at when it is heard, with the loudness lift playing then. */
+    private void addSpec(int[] sp, long now, int cpLib) {
+        if (sp == null || sp[0] <= 0 || sp[1] < 0) return;
+        boolean plays = liftPlays(cpLib);
+        int[] v = java.util.Arrays.copyOf(sp, 4 + Engine.NSPEC + 2);
+        v[4 + Engine.NSPEC] = plays ? Loudness.nowLo : 0;
+        v[5 + Engine.NSPEC] = plays ? Loudness.nowHi : 0;
+        specQ.add(sp[0], heardAt(now - sp[1], sp[2], sp[3]), v);
+    }
+
+    /** While the live view is on: the meter and the live view at every screen frame, each reading when it is heard. */
+    private final Choreographer.FrameCallback frameCb = new Choreographer.FrameCallback() {
+        public void doFrame(long ns) {
+            framePosted = false;
+            if (!resumed || page != NavRail.EQ || !liveOn) return;
+            long now = SystemClock.uptimeMillis();
+            // CarPlay's layer makes an analysis at each write (23 ms): read its live file every frame
+            int[] cv = CarPlayEq.snapshot();
+            if (CarPlayEq.playing(cv) && liveFromCp) {
+                addSpec(CarPlayEq.spectrum(cv), now, CarPlayEq.lib(cv));
+                int[] lv = CarPlayEq.level(cv);
+                if (lv[1] >= 0) levelQ.add(lv[0], heardAt(now - lv[1], lv[4] / 2, lv[5]), lv);
+            }
+            showLive(ns / 1000000L + DISPLAY_MS);
+            framePosted = true;
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
+
+    private void frameLoop() {
+        if (framePosted || !resumed || page != NavRail.EQ || !liveOn) return;
+        framePosted = true;
+        Choreographer.getInstance().postFrameCallback(frameCb);
+    }
+
+    /** The meter and (if on) the live view as heard at time t (uptime ms). */
+    private void showLive(long t) {
+        int[] st = engine.stats();
+        if (meterQueued || liveFromCp) {
+            int[] show = levelQ.at(t, 400);
             if (show != null) live.setMeter(show[2], show[3], st != null ? st[17] : 10000, true);
             else live.setMeter(0, -10000, 10000, false);
         } else if (st != null) {
@@ -314,11 +408,60 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         } else {
             live.setMeter(0, -10000, 10000, false);
         }
-        if (liveOn) {
-            int[] sp = engine.spectrum();
-            if (sp != null && sp[0] > 0 && sp[1] >= 0) specQ.add(sp[0], now - sp[1], sp);
-            (s.expert ? liveX : live).setSpectrum(specQ.at(now - lat, 400));
+        if (!liveOn) return;
+        int[] v = specQ.at(t, 400);
+        float[] lift = null;
+        if (v != null && v.length >= 6 + Engine.NSPEC && (v[4 + Engine.NSPEC] > 0 || v[5 + Engine.NSPEC] > 0))
+            lift = liftBands(v[4 + Engine.NSPEC], v[5 + Engine.NSPEC], v[3]);
+        (s.expert ? liveX : live).setSpectrum(v, lift);
+        if (v != null && v[0] != liveShown) {
+            liveShown = v[0];
+            liveLateN++;
         }
+        int d = snap.latencyMs;
+        if (d >= 0) {
+            delayMin = Math.min(delayMin, d);
+            delayMax = Math.max(delayMax, d);
+        }
+        long now = SystemClock.uptimeMillis();
+        if (liveLogAt == 0) liveLogAt = now;
+        if (now - liveLogAt >= 60000) {
+            // 0.8.1: how the live view keeps up, for the logs (the timing model is checked against the link's delay)
+            EqLog.i(String.format(Locale.US, "live view (last %d s): %s; %d readings shown; link buffer %d frames at %d Hz "
+                    + "(%.1f ms; the link's delay sampled %s ms); shown %d ms after the frame starts",
+                    (now - liveLogAt) / 1000, (s.expert ? liveX : live).drawStats(), liveLateN, snap.linkBuf, snap.linkRate,
+                    snap.linkRate > 0 ? snap.linkBuf * 1000.0 / snap.linkRate : 0.0,
+                    delayMax < 0 ? "never" : delayMin + "-" + delayMax, DISPLAY_MS));
+            liveLogAt = now;
+            liveLateN = 0;
+            delayMin = Integer.MAX_VALUE;
+            delayMax = -1;
+        }
+    }
+
+    private float[] liftCache;
+    private int liftKey0, liftKey1, liftKey2, liftKey3, liftKey4;
+
+    /** The loudness lift at each live view band (dB), the filter's two shelves (XDesign's formulas). */
+    private float[] liftBands(int lo, int hi, int rate) {
+        if (rate < 8000) rate = 48000;
+        if (liftCache != null && lo == liftKey0 && hi == liftKey1 && rate == liftKey2 && s.bassLiftHz == liftKey3
+                && s.trebleLiftHz == liftKey4) return liftCache;
+        double[] kl = lo > 0 ? XDesign.coefs(new int[] {EqSettings.X_LOW_SHELF, s.bassLiftHz * 100, lo, 0}, rate) : null;
+        double[] kh = hi > 0 ? XDesign.coefs(new int[] {EqSettings.X_HIGH_SHELF, s.trebleLiftHz * 100, hi, 0}, rate) : null;
+        float[] out = new float[Engine.NSPEC];
+        for (int b = 0; b < out.length; b++) {
+            double f = 20.0 * Math.pow(1000.0, b / (double) (out.length - 1));
+            if (f >= 0.5 * rate) continue;
+            out[b] = (float) ((kl != null ? XDesign.db(kl, f, rate) : 0) + (kh != null ? XDesign.db(kh, f, rate) : 0));
+        }
+        liftCache = out;
+        liftKey0 = lo;
+        liftKey1 = hi;
+        liftKey2 = rate;
+        liftKey3 = s.bassLiftHz;
+        liftKey4 = s.trebleLiftHz;
+        return out;
     }
 
     /** Saves the current EQ (on the background thread), so every change survives. */
@@ -353,13 +496,29 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     }
 
     /** The headline: the playing mode's name (Expert: and its band count); the preamp is on its slider. */
+    /** The loudness lift the EQ headline shows (nowLo + 100000 x nowHi), to redraw it when it changes. */
+    private int loudShown = -1;
+
     private void updateEqHeader() {
         String extra = s.eqOn ? "" : "  ·  EQ off";
         String src = sourceTag();
         if (src.length() > 0) extra += "  ·  " + src;
         String name = s.name();
         if (s.expert) name += "  ·  " + s.xb.size() + (s.xb.size() == 1 ? " band" : " bands");
-        setText(eqSubtitle, name + extra);
+        // 0.8.1: the loudness lift playing now, in the live view strip's color
+        int lo = Loudness.nowLo, hi = Loudness.nowHi;
+        loudShown = lo + 100000 * hi;
+        int[] cpv = engine.cpLive();
+        if ((lo > 0 || hi > 0) && liftPlays(CarPlayEq.playing(cpv) ? CarPlayEq.lib(cpv) : -1)) {
+            String note = String.format(Locale.US, "Loudness +%.1f / +%.1f dB", lo / 100.0, hi / 100.0);
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(name + extra + "  ·  ");
+            int at = sb.length();
+            sb.append(note);
+            sb.setSpan(new android.text.style.ForegroundColorSpan(LiveLayer.LOUD_COLOR), at, sb.length(), 0);
+            if (!sb.toString().equals(eqSubtitle.getText().toString())) eqSubtitle.setText(sb);
+        } else {
+            setText(eqSubtitle, name + extra);
+        }
         if (flatChip != null) Ui.chipSelected(flatChip, s.name().equals("Flat"));
         for (int i = 0; i < userChips.length; i++) {
             Ui.chipSelected(userChips[i], s.name().equals("User " + (i + 1)));
@@ -380,7 +539,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private void setEq(boolean on) {
         s.eqOn = on;
-        applyAll(on ? "EQ on" : "EQ off (bypass)", true);
+        applyAll(on ? "EQ on" : s.restSet(5) && engine.restFilter() ? "EQ off (Loudness and Positional Sound stay)" : "EQ off (bypass)", true);
     }
 
     /** Live view on or off (EQ page). Off by default, and off again whenever the screen is left. */
@@ -958,10 +1117,16 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         applyAll(on ? "detailed logging on" : "detailed logging off", true);
     }
 
-    // ------------------------------------------------------------------ listening position
+    // ------------------------------------------------------------------ Positional Sound
 
-    public void onPosition(int pos, boolean done) {
-        setPosition(pos, done);
+    /** A seat tapped on the car. */
+    public void onSeat(int seat) {
+        setSeat(seat);
+    }
+
+    /** The voices dragged on the car (v: -100 left .. 100 right); saved and logged when the finger lifts. */
+    public void onVoice(int v, boolean done) {
+        setVoice(v, done);
     }
 
     /** 0.7.8: the width line on the car dragged; saved and logged when the finger lifts. */
@@ -970,25 +1135,40 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     }
 
     public void onSlide(int value, boolean done) {
-        setPosition(value, done);
+        setVoice(value, done);
     }
 
-    private void setPosition(int pos, boolean done) {
-        s.position = pos;
+    private void setSeat(int seat) {
+        if (s.seat == seat) return;
+        // (a wait of nothing would change nothing: the voices start in the middle)
+        if (s.seat == 0 && s.waitUs == 0) s.waitUs = EqSettings.WAIT_MID;
+        s.seat = seat;
+        positionChanged(true);
+    }
+
+    private void setVoice(int v, boolean done) {
+        if (s.seat == 0) return;
+        int was = s.waitUs;
+        s.setVoice(v);
+        if (s.waitUs == was && !done) return;
+        positionChanged(done);
+    }
+
+    /** The voices one step left (-1) or right (1): the nearer side waits 0.1 ms less or more. */
+    private void stepVoice(int dir) {
+        if (s.seat == 0) return;
+        s.waitUs = EqSettings.clamp(s.waitUs - s.seat * dir * EqSettings.WAIT_STEP, 0, EqSettings.WAIT_MAX);
+        positionChanged(true);
+    }
+
+    private void positionChanged(boolean done) {
         engine.update(s);
         updatePositionViews();
         if (done) {
             saveNow();
-            EqLog.i("listening position " + s.positionName() + " (L " + s.delayUs(true) + " us, R " + s.delayUs(false) + " us)");
+            EqLog.i("positional sound: " + s.seatName() + ", voices " + s.voiceName() + " (L " + s.delayUs(true) + " us, R "
+                    + s.delayUs(false) + " us)");
         }
-    }
-
-    private void stepSeatDelay(int dir) {
-        s.seatDelayUs = EqSettings.clamp(s.seatDelayUs + dir * EqSettings.SEAT_DELAY_STEP, EqSettings.SEAT_DELAY_MIN,
-                EqSettings.SEAT_DELAY_MAX);
-        engine.update(s);
-        saveNow();
-        updatePositionViews();
     }
 
     /** 0.7.8: the stereo width -/+ (10 % steps, 0 to 150 %). */
@@ -1043,27 +1223,324 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void updatePositionViews() {
         int dl = s.delayUs(true), dr = s.delayUs(false);
         int d = Math.max(dl, dr);
-        car.setPosition(s.position, d / 1000f);
+        car.setSeat(s.seat, s.voice(), d / 1000f);
         car.setWidth(s.width);
-        posSlider.setValue(s.position);
-        setText(posTitle, s.positionName());
+        posSlider.setValue(s.voice(), s.seat != 0);
+        setText(posTitle, s.seatName());
         // (0.7.8: one line either way, for the stereo rows below)
-        setText(posDetail, !s.eqOn ? "EQ is off on the EQ page: nothing applies now." : d == 0 ? "No delay: both sides play at the same time."
-                : (dl > 0 ? "Left" : "Right") + " speakers delayed " + String.format(Locale.US, "%.2f ms", d / 1000.0)
-                        + String.format(Locale.US, " (%.0f cm)", d / 1e6 * EqSettings.SPEED_OF_SOUND * 100));
+        boolean later = !s.eqOn && engine != null && engine.attached() && !engine.restFilter() && s.restSet(4);
+        setText(posDetail, later ? "With the EQ off, this plays from the next car start"
+                : d == 0 ? "All speakers play at the same time"
+                : (dl > 0 ? "Left" : "Right") + String.format(Locale.US, " speakers wait %.1f ms (%.0f cm)", d / 1000.0,
+                        d / 1e6 * EqSettings.SPEED_OF_SOUND * 100));
         if (stereoValue != null) {
-            boolean later = engine != null && engine.attached() && !engine.msFilter() && (s.width != 100 || s.monoHz != 0);
+            boolean msLater = engine != null && engine.attached() && !engine.msFilter() && (s.width != 100 || s.monoHz != 0);
             setText(stereoValue, (s.width == 100 ? "off (as recorded)" : s.width + "%  (" + (s.width == 0 ? "mono"
-                    : s.width > 100 ? "wider" : "narrower") + ")") + (later ? " · next car start" : ""));
+                    : s.width > 100 ? "wider" : "narrower") + ")") + (msLater ? " · next car start" : ""));
             Ui.chipSelected(widthOffChip, s.width == 100);
             setText(monoValue, s.monoHz > 0 ? "below " + s.monoHz + " Hz" : "off");
             for (int i = 0; i < monoChips.length; i++) Ui.chipSelected(monoChips[i], s.monoHz == EqSettings.MONO_CHOICES[i]);
         }
-        setText(seatValue, String.format(Locale.US, "%.1f ms  (%.0f cm)", s.seatDelayUs / 1000.0,
-                s.seatDelayUs / 1e6 * EqSettings.SPEED_OF_SOUND * 100));
-        Ui.chipSelected(posChips[0], s.position == -100);
-        Ui.chipSelected(posChips[1], s.position == 0);
-        Ui.chipSelected(posChips[2], s.position == 100);
+        setText(voiceValue, s.voiceName());
+        voiceLabel.setTextColor(s.seat != 0 ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
+        enableStep(voiceLeft, s.seat != 0 && s.voice() > -100);
+        enableStep(voiceRight, s.seat != 0 && s.voice() < 100);
+        for (int i = 0; i < posChips.length; i++) Ui.chipSelected(posChips[i], s.seat == i - 1);
+    }
+
+    private static void enableStep(TextView b, boolean on) {
+        if (b.isEnabled() == on) return;
+        b.setEnabled(on);
+        b.setTextColor(on ? Ui.ON_PRIMARY_CONTAINER : Ui.ON_SURFACE_VAR);
+    }
+
+    // ------------------------------------------------------------------ Loudness
+
+    private boolean loudNoted;
+
+    /** A Loudness setting changed (done: saved and logged; a drag saves at finger-up). */
+    private void loudChanged(String what, boolean done) {
+        if (s.liftPreset != Loudness.CUSTOM) s.liftPreset = Loudness.presetOf(s);
+        engine.update(s);
+        updateLoudViews();
+        if (done) {
+            saveNow();
+            EqLog.i("loudness " + what + ": " + Loudness.describe(s));
+            if (!loudNoted && s.liftOn && engine.attached() && !engine.loudFilter()) {
+                loudNoted = true;
+                overlay.show("Loudness plays from the next car start (the filter running now is the previous version's).", Overlay.INFO);
+            }
+        }
+    }
+
+    private void setLoud(boolean on) {
+        if (s.liftOn == on) return;
+        s.liftOn = on;
+        loudChanged(on ? "on" : "off", true);
+    }
+
+    private void setLoudPreset(int p) {
+        if (p == Loudness.CUSTOM) {
+            // Custom keeps the values; it only says they are one's own
+            s.liftPreset = Loudness.CUSTOM;
+            saveNow();
+            updateLoudViews();
+            return;
+        }
+        Loudness.applyPreset(s, p);
+        loudChanged("preset " + Loudness.PRESET_NAMES[p], true);
+    }
+
+    private void stepLoud(boolean bass, int dir) {
+        if (bass) s.bassLift = EqSettings.clamp(s.bassLift + dir * Loudness.STEP_CDB, 0, Loudness.BASS_MAX);
+        else s.trebleLift = EqSettings.clamp(s.trebleLift + dir * Loudness.STEP_CDB, 0, Loudness.TREBLE_MAX);
+        s.liftPreset = Loudness.CUSTOM;
+        loudChanged(bass ? "bass" : "treble", true);
+    }
+
+    private void nextLoudHz(boolean bass) {
+        if (bass) s.bassLiftHz = Loudness.next(Loudness.LOW_MIDPOINTS, s.bassLiftHz);
+        else s.trebleLiftHz = Loudness.next(Loudness.HIGH_MIDPOINTS, s.trebleLiftHz);
+        s.liftPreset = Loudness.CUSTOM;
+        loudChanged(bass ? "bass frequency" : "treble frequency", true);
+    }
+
+    private void stepLoudRange(boolean lowPoint, int dir) {
+        if (lowPoint) s.lowVol = EqSettings.clamp(s.lowVol + dir, 0, s.normalVol - Loudness.MIN_SPAN);
+        else s.normalVol = EqSettings.clamp(s.normalVol + dir, s.lowVol + Loudness.MIN_SPAN, Loudness.VOL_MAX);
+        s.liftPreset = Loudness.CUSTOM;
+        loudChanged(lowPoint ? "low volume" : "normal volume", true);
+    }
+
+    public void onLoudRange(int low, int normal, boolean done) {
+        s.lowVol = low;
+        s.normalVol = normal;
+        s.liftPreset = Loudness.CUSTOM;
+        loudChanged("range (dragged)", done);
+    }
+
+    private void setLoudHead(boolean preamp) {
+        if (s.liftLowersPreamp == preamp) return;
+        s.liftLowersPreamp = preamp;
+        loudChanged("headroom", true);
+    }
+
+    /** The readout and the graph's volume line (also called by the engine's fast poll while the page is shown). */
+    private void updateLiftReadout() {
+        if (liftReadout == null) return;
+        int vol = engine.loudVolume();
+        String pr = engine.loudProblem();
+        String t;
+        if (vol < 0) t = pr.length() > 0 ? "Car volume not read: " + pr + " (no lift)" : "Reading the car volume…";
+        else {
+            boolean cp = CarPlayEq.playing(engine.cpLive());
+            t = "Now: volume " + vol + (cp ? " (CarPlay)" : "") + " · bass " + Loudness.db(s.liftOn ? Loudness.nowLo : 0)
+                    + " · treble " + Loudness.db(s.liftOn ? Loudness.nowHi : 0);
+            if (!s.liftOn) t += " · off";
+            else if (engine.attached() && !liftPlays(cp ? CarPlayEq.lib(engine.cpLive()) : -1)) t += " · from the next car start";
+        }
+        setText(liftReadout, t);
+        liftReadout.setTextColor(s.liftOn ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
+        loudGraph.setValues(s.liftOn, s.bassLift, s.trebleLift, s.lowVol, s.normalVol, vol);
+        int[] st = engine.stats();
+        String g = st != null && st.length > 17 && st[17] < 9990
+                ? String.format(Locale.US, "now %.1f dB", 20 * Math.log10(Math.max(1, st[17]) / 10000.0)) : "idle now";
+        setText(loudHeadSub, s.liftLowersPreamp
+                ? String.format(Locale.US, "While on, everything plays %.1f dB lower at every volume", Math.max(s.bassLift, s.trebleLift) / 100.0)
+                : s.guard ? "The clip guard turns loud peaks down (" + g + ")"
+                        : "The clip guard is off (EQ page): loud peaks can clip");
+    }
+
+    private void updateLoudViews() {
+        if (swLoud == null) return;
+        swLoud.setOn(s.liftOn, true);
+        setText(liftOnLabel, s.liftOn ? "On" : "Off");
+        setText(lowValue, "≤ " + s.lowVol);
+        setText(normalValue, "≥ " + s.normalVol);
+        setText(bassLiftValue, Loudness.db(s.bassLift));
+        setText(bassLiftSub, "shelf below " + Loudness.hz(s.bassLiftHz));
+        setText(bassLiftHz, Loudness.hz(s.bassLiftHz));
+        setText(trebleLiftValue, Loudness.db(s.trebleLift));
+        setText(trebleLiftSub, "shelf above " + Loudness.hz(s.trebleLiftHz));
+        setText(trebleLiftHz, Loudness.hz(s.trebleLiftHz));
+        for (int i = 0; i < liftPresetChips.length; i++) Ui.chipSelected(liftPresetChips[i], s.liftPreset == i);
+        Ui.chipSelected(loudHeadChips[0], !s.liftLowersPreamp);
+        Ui.chipSelected(loudHeadChips[1], s.liftLowersPreamp);
+        updateLiftReadout();
+    }
+
+    private void addSteppers(LinearLayout row, View.OnClickListener minus, View.OnClickListener plus) {
+        row.addView(Ui.button(this, "−", Ui.TONAL, minus), lp(dp(64), dp(46), 0));
+        row.addView(new View(this), lp(dp(8), 1, 0));
+        row.addView(Ui.button(this, "+", Ui.TONAL, plus), lp(dp(64), dp(46), 0));
+    }
+
+    /** One lift row: "Bass +6.0 dB" over its shelf, the frequency chip (a tap moves to the next), then - and +. */
+    private LinearLayout loudRow(String title, final boolean bass) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tl = new LinearLayout(this);
+        tl.setGravity(Gravity.BOTTOM);
+        tl.addView(Ui.text(this, title, 18, Ui.ON_SURFACE, false));
+        TextView v = Ui.text(this, "", 19, Ui.ON_SURFACE, true);
+        v.setPadding(dp(10), 0, 0, 0);
+        tl.addView(v);
+        tx.addView(tl);
+        TextView sub = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        sub.setSingleLine(true);
+        tx.addView(sub);
+        row.addView(tx, lp(0, WRAP, 1f));
+        TextView hz = Ui.chip(this, "", new View.OnClickListener() {
+            public void onClick(View vw) {
+                nextLoudHz(bass);
+            }
+        });
+        Ui.chipSelected(hz, true);
+        LinearLayout.LayoutParams hl = lp(WRAP, dp(42), 0);
+        hl.setMargins(0, 0, dp(10), 0);
+        row.addView(hz, hl);
+        addSteppers(row, new View.OnClickListener() {
+            public void onClick(View vw) {
+                stepLoud(bass, -1);
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View vw) {
+                stepLoud(bass, 1);
+            }
+        });
+        if (bass) {
+            bassLiftValue = v;
+            bassLiftSub = sub;
+            bassLiftHz = hz;
+        } else {
+            trebleLiftValue = v;
+            trebleLiftSub = sub;
+            trebleLiftHz = hz;
+        }
+        return row;
+    }
+
+    private View buildLoudPage() {
+        LinearLayout pg = pageLayout();
+        LinearLayout h = headerLine("Loudness", "Keeps the music's balance when you turn it down");
+        swLoud = new MSwitch(this);
+        swLoud.setListener(new MSwitch.Listener() {
+            public void onSwitch(MSwitch sw, boolean on) {
+                setLoud(on);
+            }
+        });
+        h.addView(new View(this), lp(dp(20), 1, 0));
+        liftOnLabel = Ui.text(this, "Off", 18, Ui.ON_SURFACE, true);
+        liftOnLabel.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                swLoud.performClick();
+            }
+        });
+        h.addView(liftOnLabel);
+        h.addView(swLoud, lp(dp(68), dp(44), 0));
+        pg.addView(h, lp(MATCH, dp(HEADER_DP), 0));
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams clp = lp(MATCH, 0, 1f);
+        clp.setMargins(0, dp(10), 0, 0);
+        pg.addView(cols, clp);
+
+        // the graph card: the readout, the graph, and the range's steppers under a divider
+        LinearLayout gc = Ui.card(this, null);
+        liftReadout = Ui.text(this, "", 16, Ui.ON_SURFACE, false);
+        liftReadout.setSingleLine(true);
+        liftReadout.setEllipsize(TextUtils.TruncateAt.END);
+        gc.addView(liftReadout);
+        loudGraph = new LoudGraph(this);
+        loudGraph.setListener(this);
+        LinearLayout.LayoutParams gl = lp(MATCH, 0, 1f);
+        gl.setMargins(0, dp(8), 0, dp(8));
+        gc.addView(loudGraph, gl);
+        gc.addView(Ui.divider(this));
+        LinearLayout rr = new LinearLayout(this);
+        rr.setGravity(Gravity.CENTER_VERTICAL);
+        rr.setPadding(0, dp(10), 0, 0);
+        rr.addView(Ui.text(this, "Low", 17, Ui.ON_SURFACE, false));
+        lowValue = Ui.text(this, "", 19, Ui.ON_SURFACE, true);
+        lowValue.setPadding(dp(10), 0, 0, 0);
+        rr.addView(lowValue, lp(0, WRAP, 1f));
+        addSteppers(rr, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepLoudRange(true, -1);
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepLoudRange(true, 1);
+            }
+        });
+        rr.addView(new View(this), lp(dp(26), 1, 0));
+        rr.addView(Ui.text(this, "Normal", 17, Ui.ON_SURFACE, false));
+        normalValue = Ui.text(this, "", 19, Ui.ON_SURFACE, true);
+        normalValue.setPadding(dp(10), 0, 0, 0);
+        rr.addView(normalValue, lp(0, WRAP, 1f));
+        addSteppers(rr, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepLoudRange(false, -1);
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepLoudRange(false, 1);
+            }
+        });
+        gc.addView(rr);
+        cols.addView(gc, lp(0, MATCH, 1.27f));
+        cols.addView(new View(this), lp(dp(16), 1, 0));
+
+        // the settings card: Lift Strength, its presets, bass, treble, headroom
+        LinearLayout sc = Ui.card(this, null);
+        sc.addView(Ui.text(this, "Lift Strength", 19, Ui.ON_SURFACE, true));
+        LinearLayout chips = new LinearLayout(this);
+        chips.setPadding(0, dp(12), 0, dp(12));
+        for (int i = 0; i < liftPresetChips.length; i++) {
+            final int p = i;
+            liftPresetChips[i] = Ui.chip(this, Loudness.PRESET_NAMES[i], new View.OnClickListener() {
+                public void onClick(View v) {
+                    setLoudPreset(p);
+                }
+            });
+            LinearLayout.LayoutParams cl = lp(WRAP, dp(42), 0);
+            cl.setMargins(0, 0, dp(8), 0);
+            chips.addView(liftPresetChips[i], cl);
+        }
+        sc.addView(chips);
+        sc.addView(Ui.divider(this));
+        sc.addView(loudRow("Bass", true));
+        sc.addView(Ui.divider(this));
+        sc.addView(loudRow("Treble", false));
+        sc.addView(Ui.divider(this));
+        LinearLayout hr = new LinearLayout(this);
+        hr.setGravity(Gravity.CENTER_VERTICAL);
+        hr.setPadding(0, dp(10), 0, 0);
+        hr.addView(Ui.text(this, "Headroom", 18, Ui.ON_SURFACE, false), lp(0, WRAP, 1f));
+        String[] hn = {"Clip guard", "Lower preamp"};
+        for (int i = 0; i < 2; i++) {
+            final boolean pre = i == 1;
+            loudHeadChips[i] = Ui.chip(this, hn[i], new View.OnClickListener() {
+                public void onClick(View v) {
+                    setLoudHead(pre);
+                }
+            });
+            LinearLayout.LayoutParams cl = lp(WRAP, dp(42), 0);
+            cl.setMargins(i == 0 ? 0 : dp(8), 0, 0, 0);
+            hr.addView(loudHeadChips[i], cl);
+        }
+        sc.addView(hr);
+        loudHeadSub = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
+        loudHeadSub.setPadding(0, dp(8), 0, 0);
+        loudHeadSub.setSingleLine(true);
+        loudHeadSub.setEllipsize(TextUtils.TruncateAt.END);
+        sc.addView(loudHeadSub);
+        cols.addView(sc, lp(0, MATCH, 1f));
+        return pg;
     }
 
     // ------------------------------------------------------------------ status read on the background thread
@@ -1083,6 +1560,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean[] userHas = new boolean[EqSettings.USER_SLOTS];
         long lastRestart = -1;
         int latencyMs = -1;
+        /** 0.8.1: the main link's buffer (frames) and rate, for when the live view's readings are heard (0: not known). */
+        int linkBuf, linkRate;
         /** This start is the install's: its audio server cannot have EQ Engine's filter yet. */
         boolean justInstalled;
         /** The running audio server read the factory effects list before the boot step's overlay (state/late_list). */
@@ -1091,7 +1570,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean read;
     }
 
-    private static int lastLatencyMs = -1;
+    private static int lastLatencyMs = -1, lastLinkBuf, lastLinkRate;
 
     /** On the background thread only. */
     static Snap gather(Context ctx) {
@@ -1117,6 +1596,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         } catch (NumberFormatException ignored) {
         }
         n.latencyMs = linkLatencyMs();
+        n.linkBuf = lastLinkBuf;
+        n.linkRate = lastLinkRate;
         // the boot step marks the install's start "installed" (state/lastboot) and says so in its reason
         String lb = Root.readFirstLine(new File(STATE + "/lastboot"));
         String bid = n.bs.get("boot_id");
@@ -1154,11 +1635,18 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             if (l.startsWith("state:")) running = l.contains("RUNNING");
             else if (l.startsWith("delay")) delay = parseAfterColon(l);
         }
+        int buf = -1;
         if (running && delay >= 0) {
-            for (String l : Root.readLines(new File("/proc/asound/card0/pcm2p/sub0/hw_params"), 20))
+            for (String l : Root.readLines(new File("/proc/asound/card0/pcm2p/sub0/hw_params"), 20)) {
                 if (l.startsWith("rate:")) rate = parseAfterColon(l);
+                else if (l.startsWith("buffer_size:")) buf = parseAfterColon(l);
+            }
         }
         if (running && delay >= 0 && rate >= 8000) lastLatencyMs = (int) (delay * 1000L / rate);
+        if (running && buf > 0 && rate >= 8000) {
+            lastLinkBuf = buf;
+            lastLinkRate = rate;
+        }
         return lastLatencyMs;
     }
 
@@ -2375,6 +2863,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         } else if (page == NavRail.STATUS) refreshStatus();
         else if (page == DIAG) refreshDiag();
         else if (page == NavRail.POSITION) updatePositionViews();
+        else if (page == NavRail.LOUDNESS) updateLoudViews();
     }
 
     private void refreshStatus() {
@@ -2391,8 +2880,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         // CarPlay's music through the CarPlay watch's EQ (0.7.3)
         int[] cpv = engine.cpLive();
         boolean cpPlay = CarPlayEq.playing(cpv);
-        tile(1, cpPlay ? (s.eqOn && CarPlayEq.why(cpv) == CarPlayEq.WHY_NONE ? "On CarPlay's music" : "CarPlay, EQ off for now")
-                        : engine.attached() ? (s.eqOn ? "On all music" : "Connected, EQ off") : waitInstall ? "Restart the car" : "Not connected",
+        // 0.8.2: with the EQ switch off, Loudness and Positional Sound can still play
+        boolean rest = !s.eqOn && s.restSet(5) && (cpPlay ? Engine.restLib(CarPlayEq.lib(cpv)) : engine.restFilter());
+        tile(1, cpPlay ? (CarPlayEq.why(cpv) != CarPlayEq.WHY_NONE || !s.eqOn && !rest ? "CarPlay, EQ off for now"
+                                : rest ? "CarPlay, EQ switch off" : "On CarPlay's music")
+                        : engine.attached() ? (s.eqOn ? "On all music" : rest ? "On all music, EQ off" : "Connected, EQ off")
+                        : waitInstall ? "Restart the car" : "Not connected",
                 (since > 0 ? "Since " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(since))
                         : waitInstall ? "Just installed: Android's audio loads EQ Engine at the next start" : cap(engine.state()))
                         + "\n" + (s.expert ? "Expert, " : "") + s.name() + ", preamp " + EqSettings.db(s.preamp) + " dB"
@@ -2541,6 +3034,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
         pages[NavRail.EQ] = buildEqPage();
         pages[NavRail.POSITION] = buildPositionPage();
+        pages[NavRail.LOUDNESS] = buildLoudPage();
         pages[NavRail.SETTINGS] = buildSettingsPage();
         pages[NavRail.STATUS] = buildStatusPage();
         pages[DIAG] = buildDiagPage();
@@ -3015,7 +3509,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 setEq(on);
             }
         });
-        sound.addView(Ui.switchRow(this, "Equalizer", "Off passes the audio through untouched (bit-exact)", swEq));
+        sound.addView(Ui.switchRow(this, "Equalizer", "Off: Loudness and Positional Sound keep playing", swEq));
         swGuard = new MSwitch(this);
         swGuard.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
@@ -3263,7 +3757,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private View buildPositionPage() {
         LinearLayout pg = pageLayout();
-        pg.addView(headerLine("Positional Sound","Times the speakers for one seat by delaying the side that is closer to it"),
+        pg.addView(headerLine("Positional Sound", "Choose your seat, then move the voices in front of you"),
                 lp(MATCH, dp(HEADER_DP), 0));
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
@@ -3291,13 +3785,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         posDetail.setLineSpacing(0, 1.15f);
         info.addView(posDetail);
         LinearLayout chips = new LinearLayout(this);
-        String[] names = {"Driver", "Center", "Passenger"};
-        final int[] vals = {-100, 0, 100};
+        String[] names = {"Driver", "Off", "Passenger"};
         for (int i = 0; i < 3; i++) {
-            final int v = vals[i];
+            final int v = i - 1;
             posChips[i] = Ui.chip(this, names[i], new View.OnClickListener() {
                 public void onClick(View vw) {
-                    setPosition(v, true);
+                    setSeat(v);
                 }
             });
             LinearLayout.LayoutParams cl = lp(WRAP, dp(42), 0);
@@ -3305,28 +3798,32 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             chips.addView(posChips[i], cl);
         }
         info.addView(chips);
-        // (0.7.8: the seat and its offset are one group, no divider between them)
+        // (the seat and its voices are one group, no divider between them)
         LinearLayout seat = new LinearLayout(this);
         seat.setGravity(Gravity.CENTER_VERTICAL);
         seat.setPadding(0, dp(10), 0, dp(4));
         LinearLayout st = new LinearLayout(this);
         st.setOrientation(LinearLayout.VERTICAL);
-        st.addView(Ui.text(this, "Seat offset", 18, Ui.ON_SURFACE, false));
-        seatValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
-        seatValue.setPadding(0, dp(4), 0, 0);
-        st.addView(seatValue);
+        voiceLabel = Ui.text(this, "Voices", 18, Ui.ON_SURFACE, false);
+        st.addView(voiceLabel);
+        voiceValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
+        voiceValue.setPadding(0, dp(4), 0, 0);
+        voiceValue.setSingleLine(true);
+        st.addView(voiceValue);
         seat.addView(st, lp(0, WRAP, 1f));
-        seat.addView(Ui.button(this, "−", Ui.TONAL, new View.OnClickListener() {
+        voiceLeft = Ui.button(this, "◀", Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
-                stepSeatDelay(-1);
+                stepVoice(-1);
             }
-        }), lp(dp(64), dp(46), 0));
+        });
+        seat.addView(voiceLeft, lp(dp(64), dp(46), 0));
         seat.addView(new View(this), lp(dp(8), 1, 0));
-        seat.addView(Ui.button(this, "+", Ui.TONAL, new View.OnClickListener() {
+        voiceRight = Ui.button(this, "▶", Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
-                stepSeatDelay(1);
+                stepVoice(1);
             }
-        }), lp(dp(64), dp(46), 0));
+        });
+        seat.addView(voiceRight, lp(dp(64), dp(46), 0));
         info.addView(seat);
         // 0.7.8: the stereo width and mono bass, in the room the seat offset's note had
         info.addView(new View(this), lp(1, dp(6), 0));

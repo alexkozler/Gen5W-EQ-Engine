@@ -39,7 +39,7 @@
 # Prints EQE_OK at the end when the action completed, or EQE_WAIT (then the reason) when a restart
 # was refused because another one is running or the last one was too recent.
 
-VER=0.8.0
+VER=0.8.2
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -3616,6 +3616,9 @@ save)
         _zp=$(zygote_pid) && cat $PROC/$_zp/mounts > zygote_mounts.txt 2>/dev/null
         dump_to media.audio_flinger audioflinger.txt 15
         dump_to meminfo meminfo_apps.txt 15
+        # for Loudness: the factory audio service's own dump (its volume groups and the
+        # volume now), beside the app log's "volume watch" lines
+        dump_to com.hkmc.micom.audiosetup micom_audio.txt 15
         /system/bin/logcat -d -v time > logcat.txt 2>&1
         /system/bin/logcat -d -v time -b events > logcat_events.txt 2>&1
         dmesg > dmesg.txt 2>&1

@@ -61,8 +61,14 @@ final class EqSettings {
     int[] bands = new int[NB];
     String preset = "Flat";       // name shown on the EQ page: Flat, User 1-4, or Custom after a change
     boolean detailedLog = false;  // troubleshooting log level; off again after every install or update
-    int position = 0;             // listening position: -100 driver's seat .. 0 centre .. +100 passenger's seat
-    int seatDelayUs = 1700;       // delay at a full seat offset (about 58 cm of path difference)
+    /**
+     * Positional Sound (0.8.2): the seat listened from, -1 the driver's (left), 0 off, 1 the passenger's
+     * (right), and how long that side's speakers, the nearer ones, wait. The page shows the wait as where
+     * the voices come from (voice()): none of it and they come from the nearer side, WAIT_MID and they
+     * come from the middle, twice that and they come from the far side.
+     */
+    int seat = 0;
+    int waitUs = WAIT_MID;
     boolean lowShelf, highShelf;  // 0.6.6: the 31 Hz / 16 kHz band as a shelf (one setting, not part of presets)
     boolean expert;               // 0.6.11: Expert mode (xb) plays instead of the ten sliders
     boolean expertSeen;           // the first switch to Expert (Copy Easy EQ or Start flat) is done
@@ -74,9 +80,19 @@ final class EqSettings {
     String crashAck = "";         // after 0.7.6: the car start whose "kept restarting" the app has told the user about (its boot id)
     int width = 100;              // 0.7.8: stereo width, percent (100 = as recorded)
     int monoHz = 0;               // 0.7.8: mono bass below this frequency (0 = off)
+    // Loudness (its own page; not part of presets or Undo). The lift playing now is Loudness.nowLo/nowHi.
+    boolean liftOn = false;
+    int liftPreset = Loudness.MODERATE;
+    int bassLift = 350, bassLiftHz = Loudness.PRESET_BASS_HZ;       // the most bass lift (0.01 dB) and its shelf's midpoint
+    int trebleLift = 150, trebleLiftHz = Loudness.PRESET_TREBLE_HZ; // the most treble lift and its shelf's midpoint
+    int lowVol = 3, normalVol = 12;             // all of the lift up to this car volume, nothing from that one
+    boolean liftLowersPreamp = false;                 // headroom: false = the clip guard catches peaks, true = the preamp is lower by the largest lift, at every volume
     /** Loaded from settings another app version saved (or from none): detailed logging was reset. */
     boolean fromOtherVersion;
-    static final int SEAT_DELAY_MIN = 500, SEAT_DELAY_MAX = 3000, SEAT_DELAY_STEP = 100;
+    /** The wait (us) that puts the voices in the middle: estimated from a cabin's size (1.1 to 1.6 ms from a front seat). */
+    static final int WAIT_MID = 1300, WAIT_MAX = 2 * WAIT_MID, WAIT_STEP = 100;
+    /** The full seat's delay before 0.8.2, unless it was changed. */
+    private static final int OLD_DELAY = 1700;
     static final double SPEED_OF_SOUND = 343.0; // m/s at 20 C
 
     EqSettings copy() {
@@ -87,8 +103,8 @@ final class EqSettings {
         s.bands = bands.clone();
         s.preset = preset;
         s.detailedLog = detailedLog;
-        s.position = position;
-        s.seatDelayUs = seatDelayUs;
+        s.seat = seat;
+        s.waitUs = waitUs;
         s.lowShelf = lowShelf;
         s.highShelf = highShelf;
         s.expert = expert;
@@ -101,6 +117,15 @@ final class EqSettings {
         s.crashAck = crashAck;
         s.width = width;
         s.monoHz = monoHz;
+        s.liftOn = liftOn;
+        s.liftPreset = liftPreset;
+        s.bassLift = bassLift;
+        s.bassLiftHz = bassLiftHz;
+        s.trebleLift = trebleLift;
+        s.trebleLiftHz = trebleLiftHz;
+        s.lowVol = lowVol;
+        s.normalVol = normalVol;
+        s.liftLowersPreamp = liftLowersPreamp;
         return s;
     }
 
@@ -259,18 +284,26 @@ final class EqSettings {
     }
 
     /**
-     * The engine's settings parameter, little-endian: layout 4 (int32[101]: layout 3 with each band's
+     * The engine's settings parameter, little-endian: layout 5 (int32[105]: layout 4, then the loudness
+     * lift playing now: the low shelf's gain in 0.01 dB and midpoint in Hz, the high shelf's) for
+     * 0.8.1's filter; layout 4 (int32[101]: layout 3 with each band's
      * channel in its type's upper bits, then the stereo width and the mono bass) for 0.7.8's filter;
      * layout 3 (int32[99]: layout 2, then the mode,
      * the band count and 20 Expert bands) for 0.6.11's filter; layout 2 (int32[17], with the
      * end-band types) for 0.6.6 .. 0.6.10's; layout 1 (int32[16]) for an older one still in the
      * audio server. The older layouts carry the Easy EQ only.
      */
-    byte[] toParam(int layout) {
-        int[] v = new int[layout >= 4 ? 21 + 4 * NX : layout == 3 ? 19 + 4 * NX : layout == 2 ? 17 : 16];
-        v[0] = layout >= 4 ? 4 : layout == 3 ? 3 : layout == 2 ? 2 : 1;
-        v[1] = eqOn ? 1 : 0;
-        v[2] = clamp(preamp, PRE_MIN, PRE_MAX);
+    byte[] toParam(int layout, boolean restOk) {
+        int[] v = new int[layout >= 5 ? 25 + 4 * NX : layout == 4 ? 21 + 4 * NX : layout == 3 ? 19 + 4 * NX : layout == 2 ? 17 : 16];
+        v[0] = layout >= 5 ? 5 : layout == 4 ? 4 : layout == 3 ? 3 : layout == 2 ? 2 : 1;
+        // 0.8.2: the EQ switch is the bands' and the preamp's; with it off, Loudness and Positional Sound
+        // still play when one of them is set (2: a filter from 0.8.2 on; an older one has only all or nothing)
+        boolean rest = !eqOn && restOk && restSet(layout);
+        v[1] = eqOn ? 1 : rest ? 2 : 0;
+        int lo = layout >= 5 && liftOn ? clamp(Loudness.nowLo, 0, Loudness.BASS_MAX) : 0;
+        int hi = layout >= 5 && liftOn ? clamp(Loudness.nowHi, 0, Loudness.TREBLE_MAX) : 0;
+        // (0.8.2) with "lower preamp" headroom the preamp is lower by the largest lift, at every volume
+        v[2] = clamp((rest ? 0 : preamp) - (layout >= 5 ? Loudness.preampCut(this) : 0), PRE_MIN, PRE_MAX);
         v[3] = guard ? 1 : 0;
         for (int i = 0; i < NB; i++) v[4 + i] = clamp(bands[i], BAND_MIN, BAND_MAX);
         v[14] = delayUs(true);
@@ -291,32 +324,61 @@ final class EqSettings {
             v[19 + 4 * NX] = clamp(width, WIDTH_MIN, WIDTH_MAX);
             v[20 + 4 * NX] = monoHz <= 0 ? 0 : clamp(monoHz, 40, 250);
         }
+        if (layout >= 5) {
+            v[21 + 4 * NX] = lo;
+            v[22 + 4 * NX] = lo > 0 ? clamp(bassLiftHz, 40, 300) : 0;
+            v[23 + 4 * NX] = hi;
+            v[24 + 4 * NX] = hi > 0 ? clamp(trebleLiftHz, 2000, 16000) : 0;
+        }
         return Engine.intsToBytes(v);
     }
 
-    /** Delay for the left (true) or right channel: the side nearer the chosen seat is delayed. */
-    int delayUs(boolean left) {
-        int pos = clamp(position, -100, 100);
-        int d = Math.abs(pos) * clamp(seatDelayUs, SEAT_DELAY_MIN, SEAT_DELAY_MAX) / 100;
-        if (left) return pos < 0 ? d : 0;
-        return pos > 0 ? d : 0;
+    /** Something outside the EQ is set that a filter taking this layout plays (it plays with the EQ off too). */
+    boolean restSet(int layout) {
+        return delayUs(true) > 0 || delayUs(false) > 0 || layout >= 4 && (width != 100 || monoHz > 0) || layout >= 5 && liftOn;
     }
 
-    String positionName() {
-        if (position == 0) return "Center";
-        // (0.7.8: title case, as the Position page's card title)
-        if (position <= -100) return "Driver's Seat";
-        if (position >= 100) return "Passenger's Seat";
-        return Math.abs(position) + "% Toward the " + (position < 0 ? "Driver" : "Passenger");
+    /** Delay for the left (true) or right channel: the side nearer the chosen seat waits. */
+    int delayUs(boolean left) {
+        return seat == (left ? -1 : 1) ? clamp(waitUs, 0, WAIT_MAX) : 0;
+    }
+
+    String seatName() {
+        return seat < 0 ? "Driver's Seat" : seat > 0 ? "Passenger's Seat" : "Off";
+    }
+
+    /** Where the voices come from, as the wait puts them: -100 the left, 0 the middle, 100 the right (0 while off). */
+    int voice() {
+        if (seat == 0) return 0;
+        int v = Math.round(clamp(waitUs, 0, WAIT_MAX) * 100f / WAIT_MID) - 100;
+        return seat < 0 ? v : -v;
+    }
+
+    /** Moves the voices to v (-100 left .. 100 right), in whole WAIT_STEPs. */
+    void setVoice(int v) {
+        if (seat == 0) return;
+        int w = (100 + (seat < 0 ? v : -v)) * WAIT_MID / 100;
+        waitUs = clamp(Math.round(w / (float) WAIT_STEP) * WAIT_STEP, 0, WAIT_MAX);
+    }
+
+    String voiceName() {
+        int v = voice();
+        if (seat == 0) return "as recorded";
+        if (v == 0) return "in the middle";
+        String side = v < 0 ? "left" : "right";
+        return Math.abs(v) >= 100 ? "on the " + side : side + " of the middle";
     }
 
     String describe() {
         StringBuilder sb = new StringBuilder();
-        sb.append("eq ").append(eqOn ? "on" : "off").append(", preamp ").append(db(preamp)).append(", clip guard ")
-                .append(guard ? "on" : "off").append(", position ").append(position).append(" (L ").append(delayUs(true))
+        sb.append("eq ").append(eqOn ? "on" : restSet(5) ? "off (the rest on)" : "off").append(", preamp ").append(db(preamp)).append(", clip guard ")
+                .append(guard ? "on" : "off").append(", seat ").append(seat < 0 ? "driver" : seat > 0 ? "passenger" : "off").append(" (L ").append(delayUs(true))
                 .append(" us, R ").append(delayUs(false)).append(" us)");
         if (width != 100 || monoHz != 0)
             sb.append(", width ").append(width).append("%, mono bass ").append(monoHz > 0 ? "below " + monoHz + " Hz" : "off");
+        if (liftOn)
+            sb.append(", loudness now ").append(Loudness.db(Loudness.nowLo)).append(" / ").append(Loudness.db(Loudness.nowHi))
+                    .append(liftLowersPreamp ? " (preamp lower by " + db(Loudness.preampCut(this)) + " dB)" : "");
         if (expert) {
             sb.append(", Expert, ").append(xb.size()).append(" bands:");
             for (int[] b : xb) {
@@ -367,6 +429,9 @@ final class EqSettings {
         File d = dir(ctx);
         boolean presetSeen = false;
         String savedBy = null;
+        // the position before 0.8.2: -100 .. 100 of a full seat's delay (us)
+        int oldPos = 0, oldDelay = OLD_DELAY;
+        boolean seatSeen = false;
         BufferedReader r = null;
         try {
             r = new BufferedReader(new FileReader(new File(d, "current.txt")));
@@ -388,8 +453,13 @@ final class EqSettings {
                         s.lowShelf = (e & 1) != 0;
                         s.highShelf = (e & 2) != 0;
                     }
-                    else if (k.equals("position")) s.position = clamp(Integer.parseInt(v), -100, 100);
-                    else if (k.equals("seat_delay")) s.seatDelayUs = clamp(Integer.parseInt(v), SEAT_DELAY_MIN, SEAT_DELAY_MAX);
+                    else if (k.equals("position")) oldPos = clamp(Integer.parseInt(v), -100, 100);
+                    else if (k.equals("seat_delay")) oldDelay = clamp(Integer.parseInt(v), 0, 5000);
+                    else if (k.equals("seat")) {
+                        s.seat = clamp(Integer.parseInt(v), -1, 1);
+                        seatSeen = true;
+                    }
+                    else if (k.equals("seat_wait")) s.waitUs = clamp(Integer.parseInt(v), 0, WAIT_MAX);
                     else if (k.equals("preamp")) s.preamp = clamp(Integer.parseInt(v), PRE_MIN, PRE_MAX);
                     else if (k.equals("guard")) s.guard = !"0".equals(v);
                     else if (k.equals("mode")) s.expert = "expert".equals(v);
@@ -401,6 +471,15 @@ final class EqSettings {
                     else if (k.equals("cpw_ack")) s.cpwAck = v.length() < 120 ? v : "";
                     else if (k.equals("crash_ack")) s.crashAck = v.length() < 120 ? v : "";
                     else if (k.equals("width")) s.width = clamp(Integer.parseInt(v), WIDTH_MIN, WIDTH_MAX);
+                    else if (k.equals("lift_on")) s.liftOn = "1".equals(v);
+                    else if (k.equals("lift_preset")) s.liftPreset = clamp(Integer.parseInt(v), 0, Loudness.CUSTOM);
+                    else if (k.equals("lift_bass")) s.bassLift = clamp(Integer.parseInt(v), 0, Loudness.BASS_MAX);
+                    else if (k.equals("lift_bass_hz")) s.bassLiftHz = clamp(Integer.parseInt(v), 40, 300);
+                    else if (k.equals("lift_treble")) s.trebleLift = clamp(Integer.parseInt(v), 0, Loudness.TREBLE_MAX);
+                    else if (k.equals("lift_treble_hz")) s.trebleLiftHz = clamp(Integer.parseInt(v), 2000, 16000);
+                    else if (k.equals("lift_low")) s.lowVol = clamp(Integer.parseInt(v), 0, Loudness.VOL_MAX);
+                    else if (k.equals("lift_normal")) s.normalVol = clamp(Integer.parseInt(v), 0, Loudness.VOL_MAX);
+                    else if (k.equals("lift_lowers_preamp")) s.liftLowersPreamp = "1".equals(v);
                     else if (k.equals("mono_bass")) {
                         int m = Integer.parseInt(v);
                         s.monoHz = m <= 0 ? 0 : clamp(m, 40, 250);
@@ -430,6 +509,20 @@ final class EqSettings {
             s.preset = flat ? "Flat" : "Custom";
         }
         if (s.expert) s.expertSeen = true;
+        // settings from before 0.8.2: the seat and the delay that played then (in the new steps, at most
+        // WAIT_MAX); with no position set, a delay that was changed by hand is kept for later
+        if (!seatSeen) {
+            s.seat = Integer.signum(oldPos);
+            int w = s.seat != 0 ? Math.abs(oldPos) * oldDelay / 100 : oldDelay == OLD_DELAY ? WAIT_MID : oldDelay;
+            s.waitUs = clamp(Math.round(w / (float) WAIT_STEP) * WAIT_STEP, 0, WAIT_MAX);
+        }
+        // the low volume below the normal one, at least two steps apart
+        if (s.normalVol - s.lowVol < Loudness.MIN_SPAN) {
+            s.lowVol = Math.max(0, Math.min(s.lowVol, Loudness.VOL_MAX - Loudness.MIN_SPAN));
+            s.normalVol = s.lowVol + Loudness.MIN_SPAN;
+        }
+        // a preset's name only with its values (they changed in 0.8.2)
+        if (s.liftPreset != Loudness.CUSTOM) s.liftPreset = Loudness.presetOf(s);
         s.sortBands();
         // detailed logging starts off after every install and update (settings are kept across them)
         if (!MainActivity.VERSION.equals(savedBy)) {
@@ -502,8 +595,11 @@ final class EqSettings {
         sb.append("guard=").append(guard ? 1 : 0).append('\n');
         sb.append("preset=").append(preset).append('\n');
         sb.append("log=").append(detailedLog ? 1 : 0).append('\n');
-        sb.append("position=").append(position).append('\n');
-        sb.append("seat_delay=").append(seatDelayUs).append('\n');
+        sb.append("seat=").append(seat).append('\n');
+        sb.append("seat_wait=").append(waitUs).append('\n');
+        // (for a version before 0.8.2, should one be installed over this; it takes no wait under 0.5 ms)
+        sb.append("position=").append(seat * 100).append('\n');
+        sb.append("seat_delay=").append(seat == 0 && waitUs == WAIT_MID ? OLD_DELAY : waitUs).append('\n');
         sb.append("ends=").append(ends()).append('\n');
         sb.append("mode=").append(expert ? "expert" : "easy").append('\n');
         sb.append("expert_seen=").append(expertSeen ? 1 : 0).append('\n');
@@ -515,6 +611,15 @@ final class EqSettings {
         sb.append("crash_ack=").append(crashAck).append('\n');
         sb.append("width=").append(width).append('\n');
         sb.append("mono_bass=").append(monoHz).append('\n');
+        sb.append("lift_on=").append(liftOn ? 1 : 0).append('\n');
+        sb.append("lift_preset=").append(liftPreset).append('\n');
+        sb.append("lift_bass=").append(bassLift).append('\n');
+        sb.append("lift_bass_hz=").append(bassLiftHz).append('\n');
+        sb.append("lift_treble=").append(trebleLift).append('\n');
+        sb.append("lift_treble_hz=").append(trebleLiftHz).append('\n');
+        sb.append("lift_low=").append(lowVol).append('\n');
+        sb.append("lift_normal=").append(normalVol).append('\n');
+        sb.append("lift_lowers_preamp=").append(liftLowersPreamp ? 1 : 0).append('\n');
         sb.append("app=").append(MainActivity.VERSION).append('\n');
         sb.append("bands=");
         for (int i = 0; i < NB; i++) sb.append(i == 0 ? "" : ",").append(bands[i]);

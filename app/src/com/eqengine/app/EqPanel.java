@@ -342,7 +342,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
 
     private void drawSlider(Canvas c, int col, int v) {
         float cx = cxOf(col);
-        boolean dim = col > 0 && !eqOn;
+        boolean dim = !eqOn; // (the preamp too: with the EQ off it does not play)
         r.set(cx - trackW / 2, trackTop, cx + trackW / 2, trackBottom);
         c.drawRoundRect(r, trackW / 2, trackW / 2, pTrack);
         float y0 = yFor(col, 0), y = yFor(col, v);
