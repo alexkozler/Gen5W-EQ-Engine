@@ -8,7 +8,8 @@
 > it: **Settings > Language** ([more](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language)). This page and the manual are in English;
 > short install instructions: [한국어](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/%EC%84%A4%EC%B9%98-%28%ED%95%9C%EA%B5%AD%EC%96%B4%29) · [Français](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Installation-%28fran%C3%A7ais%29) · [Español](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Instalaci%C3%B3n-%28espa%C3%B1ol%29).
 >
-> **한국어** · 앱을 한국어로 사용할 수 있습니다. 헤드유닛의 언어를 따르며, **설정 > 언어**에서 바꿀 수 있습니다. 이 페이지와
+> **한국어** · 앱을 한국어로 사용할 수 있습니다. EQ Engine은 NEMESIS를 설치할 수 있는 Android 기반 Gen5W 헤드유닛에서만
+> 동작하며, 리눅스(ccOS) 기반 헤드유닛에서는 사용할 수 없습니다. 헤드유닛의 언어를 따르며, **설정 > 언어**에서 바꿀 수 있습니다. 이 페이지와
 > 설명서(위키)는 영어로 되어 있습니다. 앱의 번역은 AI가 했고 원어민이 확인하지 않았으니, 어색한 곳이 있으면 [알려 주세요](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
 >
 > **[한국어 설치 안내](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/%EC%84%A4%EC%B9%98-%28%ED%95%9C%EA%B5%AD%EC%96%B4%29)**
