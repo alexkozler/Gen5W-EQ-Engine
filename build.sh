@@ -48,8 +48,8 @@ sh "$HERE/native/build.sh"
 echo "== app"
 $AAPT2 compile --dir "$HERE/app/res" -o "$B/res/res.zip"
 $AAPT2 link -I "$FRAMEWORK_RES" --manifest "$HERE/app/AndroidManifest.xml" \
-    --min-sdk-version 19 --target-sdk-version 19 --no-auto-version -o "$B/res.apk" "$B/res/res.zip"
-javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$B/classes" $(find "$HERE/app/src" -name '*.java' | sort)
+    --min-sdk-version 19 --target-sdk-version 19 --no-auto-version --java "$B/gen" -o "$B/res.apk" "$B/res/res.zip"
+javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$B/classes" $(find "$HERE/app/src" "$B/gen" -name '*.java' | sort)
 $D8 --min-api 19 --release --lib "$ANDROID_JAR" --lib "$JDK_HOME" --output "$B/dex" $(find "$B/classes" -name '*.class' | sort)
 cp "$B/res.apk" "$B/unsigned.apk"
 stamp "$B/dex"
@@ -75,6 +75,8 @@ cp "$HERE/pkg/NEMESIS.data" "$P/"
 # NEMESIS refuses a package whose NEMESIS.data breaks its rules (for example a description over 256
 # characters) before running anything; check with the same rules here.
 python3 "$HERE/tests/meta/check_meta.py" "$P/NEMESIS.data"
+# every language has every text (app/res/values*), and no text is left in the code
+python3 "$HERE/tests/lang/check_lang.py" "$HERE"
 python3 "$HERE/tools/loudness/iso226_presets.py" --check "$HERE/app/src/com/eqengine/app/Loudness.java"
 cp "$B/EQEngine.apk" "$P/app/"
 cp "$HERE/native/out/libeqengine.so" "$HERE/native/out/libaudio-resampler.so" "$HERE/native/out/eqe_drvwatch.so" \

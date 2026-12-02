@@ -3,6 +3,21 @@
 **[Wiki (the manual)](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** · [Install](#install) · [Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting) ·
 [Releases](https://github.com/alexkozler/Gen5W-EQ-Engine/releases) · [Verified vehicles](#verified-vehicles)
 
+> [!NOTE]
+> **English** · The app is in English, Korean, French and Spanish. It uses the head unit's language; to change
+> it: **Settings > Language** ([more](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language)). This page and the manual are in English.
+>
+> **한국어** · 앱을 한국어로 사용할 수 있습니다. 헤드유닛의 언어를 따르며, **설정 > 언어**에서 바꿀 수 있습니다. 이 페이지와
+> 설명서(위키)는 영어로 되어 있습니다. 앱의 번역은 AI가 했고 원어민이 확인하지 않았으니, 어색한 곳이 있으면 [알려 주세요](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
+>
+> **Français** · L'app est disponible en français. Elle utilise la langue de l'unité centrale; pour en choisir une autre :
+> **Réglages > Langue**. Cette page et le manuel (wiki) sont en anglais. La traduction de l'app a été faite par une IA et n'a pas été
+> vérifiée par un francophone : si un texte est maladroit, [dites-le-nous](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
+>
+> **Español** · La app está disponible en español. Usa el idioma de la unidad principal; para elegir otro:
+> **Ajustes > Idioma**. Esta página y el manual (wiki) están en inglés. La traducción de la app la hizo una IA y no la ha
+> revisado un hablante nativo: si algún texto suena mal, [avísenos](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
+
 > [!WARNING]
 > **Mostly written by AI. Use at your own risk.** The code, the measurements and this README were
 > mostly written by an AI assistant. A person directed the work and tested it on one car, and
@@ -42,17 +57,17 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.2**: 0.8.0 plus [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness), a new
-[Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) page (choose your seat, then move the voices), an EQ
-switch that leaves both of them on, and a live view timed closer to the music. **0.8.2 itself has only been
-tested on a PC so far**: an earlier test build with Loudness ran on the Ioniq 5 with Android Auto, 0.8.0 on
-the Tucson below. What changed: [CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.8.4**: 0.8.2 plus the app in [four languages](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language), a
+[Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) page that simply moves the sound left or right, changes of sound
+that glide or crossfade where they could be heard as a step, and messages that stay until saving logs or
+another long action is done. 0.8.4 was tested on the Ioniq 5 below with Android Auto. What changed:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
 | Car | Region | Audio system | Head unit software | Tested with |
 |---|---|---|---|---|
-| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260507 | 0.7.8: Android Auto, CarPlay |
+| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.4: Android Auto (0.7.8 on 260507: Android Auto, CarPlay) |
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
@@ -74,11 +89,12 @@ please send a [car report](#reporting-a-problem).
 | [Preamp, Auto and Clip guard](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
 | [User 1-4, Curves on USB, Undo](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
 | [Live view and output meter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#easy) | The music behind the curve, timed to match what you hear |
-| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Choose your seat and move the voices in front of you (the nearer speakers wait); stereo width, mono bass |
+| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Move the sound left or right until voices are in front of you (the speakers it moves away from wait); stereo width, mono bass |
 | [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) | Off by default. Adds bass and treble at low car volume and takes them away as you turn it up, so that quiet music keeps its balance |
 | [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
 | [Audio converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
 | [Status and Diagnostics](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics) | What EQ Engine is doing, a car report for sharing, logs |
+| [Languages](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language) | English, Korean, French and Spanish: the head unit's, or the one you choose |
 
 The EQ switch is for the sliders, bands and preamp; Loudness has its own switch, and each Positional Sound
 setting its own Off. With everything off, the audio comes out bit for bit unchanged, 1.3-1.4 ms later (the clip guard's
@@ -90,8 +106,10 @@ look-ahead).
 
 <img src="images/loudness.png" alt="The Loudness page" width="640">
 
-(The last two are 0.8.2's pages drawn on real 0.8.1 screenshots; the ones above are 0.7.4's, with the rail
-redrawn.)
+<img src="images/settings.png" alt="The Settings page, with the language at the top right" width="640">
+
+(These three are the app's pages drawn on real screenshots, in the car's own letters. The two EQ pages are
+real screenshots from 0.7.4 with the rail redrawn.)
 
 ### What goes through it
 
@@ -211,7 +229,7 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
 > [!IMPORTANT]
 > **Restart the head unit after installing or updating.** Until then Android's audio has not
 > loaded EQ Engine (or still has the old version), and EQ on CarPlay is not in the CarPlay app.
-> Right after an install the app says so too ("Restart the car").
+> Right after an install the app says so too ("Restart the head unit").
 
 If NEMESIS Manager shows "Warning: Activity not started, its current task has been brought to the
 front", EQ Engine was already running: that is the output of Android's `am start` command, and EQ
@@ -229,8 +247,8 @@ reinstalling": answer Yes, wait until it has finished ("Operation completed succ
 NEMESIS 1.16; with 1.17, EQ Engine listed under Installed in Package Manager), then **restart the
 head unit** (turn the car off and on again).
 
-- Your EQ settings and User presets are kept. When the version you update from is this one or
-  later, they are kept even if the power goes off during the update. Detailed logging is switched
+- Your settings, User presets and language are kept. When you update from 0.7.7 or later, they are
+  kept even if the power goes off during the update. Detailed logging is switched
   off by every update. An EQ loaded from one of 0.6.6's built-in presets stays as it is (shown as
   Custom).
 - During the install the EQ drops out for a few seconds (NEMESIS reinstalls the app), then comes
@@ -305,6 +323,7 @@ Status > Diagnostics > Save to USB has two buttons.
   - Lines that could carry Bluetooth names or addresses, song details, a location, serial numbers
     or a VIN are left out, and the car maker's files are not copied (only their checksums).
   - Read it before you post it anywhere public, for example in a GitHub issue.
+  - It is in English whatever language the app is in, and so are the logs.
 - **All logs** saves everything for debugging, including the full system log. It contains your
   phone's name, Bluetooth addresses, song titles and possibly navigation details: share it only
   privately, and only when asked. If EQ on CarPlay turned itself off, All logs holds why.

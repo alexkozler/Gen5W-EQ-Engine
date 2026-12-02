@@ -22,7 +22,8 @@ final class NavRail extends View {
     /** The rail's width (0.7.3: 100 dp, was 116; labels 15.5 dp, were 17), for more room on the pages. */
     static final int WIDTH_DP = 100;
     private static final float LABEL_DP = 15.5f, PILL_HALF_DP = 32;
-    private static final String[] LABELS = {"EQ", "Position", "Loudness", "Settings", "Status"};
+    private static final int[] LABELS = {R.string.rail_eq, R.string.rail_position, R.string.rail_loudness, R.string.rail_settings,
+            R.string.rail_status};
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -32,10 +33,13 @@ final class NavRail extends View {
     private int selected = EQ;
     private int pressed = -1;
     private final boolean[] badge = new boolean[LABELS.length];
+    private final String[] labels = new String[LABELS.length];
+    private final float[] labelSize = new float[LABELS.length];
 
     NavRail(Context c) {
         super(c);
         t.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i < LABELS.length; i++) labels[i] = L.s(LABELS[i]);
         setBackgroundColor(Ui.RAIL);
     }
 
@@ -69,13 +73,24 @@ final class NavRail extends View {
         return 6 * d() + i * step();
     }
 
+    /** The labels' size for this rail's height (the space a label takes; a long one is drawn smaller). */
+    private float label() {
+        return Math.min(LABEL_DP * d(), step() * 0.21f);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        t.setFakeBoldText(true); // (the selected one is drawn so)
+        for (int i = 0; i < labels.length; i++) labelSize[i] = Ui.fitSize(t, labels[i], label(), w - 6 * d());
+        t.setFakeBoldText(false);
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         float d = d();
         float cx = getWidth() / 2f;
         float st = step();
-        float label = Math.min(LABEL_DP * d, st * 0.21f);
-        t.setTextSize(label);
+        float label = label();
         float pillH = Math.min(44 * d, st * 0.52f);
         for (int i = 0; i < LABELS.length; i++) {
             float top = itemTop(i) + (st - (pillH + label * 1.9f)) / 2;
@@ -100,7 +115,8 @@ final class NavRail extends View {
             }
             t.setColor(sel ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
             t.setFakeBoldText(sel);
-            c.drawText(LABELS[i], cx, top + pillH + label * 1.35f, t);
+            t.setTextSize(labelSize[i]);
+            c.drawText(labels[i], cx, top + pillH + label * 1.35f, t);
         }
     }
 

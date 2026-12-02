@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- ==== The EQ filter's connection to Android's audio -->
+    <string name="said_engine_notstarted">pas démarré</string>
+    <string name="said_engine_stopped">arrêté (%1$s)</string>
+    <string name="said_engine_destroyed">service fermé par Android</string>
+    <string name="said_engine_off">EQ Engine est désactivé (%1$s)</string>
+    <string name="said_engine_waiting">en attente du script de démarrage (%1$s)</string>
+    <string name="said_engine_nostatus">aucun état pour l\'instant</string>
+    <string name="said_engine_reattach">reconnexion après un redémarrage audio</string>
+    <string name="said_engine_noapi">cet Android n\'a pas d\'API AudioEffect utilisable</string>
+    <string name="said_engine_notlisted">Android ne voit pas le filtre d\'EQ Engine : redémarrez l\'audio Android une fois (Réglages, véhicule stationné)</string>
+    <string name="said_engine_failed">échec de la connexion : %1$s</string>
+    <string name="said_engine_old">un ancien filtre d\'EQ Engine est encore chargé : redémarrez le véhicule (ou l\'audio Android dans Réglages, véhicule stationné)</string>
+    <string name="said_engine_version">version de filtre inattendue : %1$s</string>
+    <string name="said_engine_on">EQ connecté à toute la musique</string>
+    <string name="said_engine_on_rc">EQ connecté, mais l\'activation a renvoyé %1$s, les réglages %2$s</string>
+
+    <!-- ==== EQ Engine's start-up script's state -->
+    <string name="said_state_starting">démarrage en cours</string>
+    <string name="said_state_applied">appliqué</string>
+    <string name="said_state_refused">refusé</string>
+    <string name="said_state_off">désactivé</string>
+    <string name="said_state_crashed">plantage</string>
+    <string name="said_state_error">erreur</string>
+    <string name="said_state_none">aucun</string>
+
+    <!-- ==== Why EQ Engine is not in place -->
+    <string name="said_boot_off">désactivé (%1$s). Réactivez-le dans l\'app EQ Engine.</string>
+    <string name="said_boot_twostarts">deux démarrages de suite ont pris fin avant la confirmation du bon fonctionnement d\'EQ Engine. Réactivez-le dans l\'app.</string>
+    <string name="said_boot_vendor">cette unité a %1$s, qu\'Android lit à la place; non appliqué</string>
+    <string name="said_boot_foreign">le fichier d\'un autre paquet recouvre la liste d\'effets d\'Android : EQ Engine ne s\'applique pas tant qu\'il est là et n\'y touche pas</string>
+    <string name="said_boot_nofilter">la bibliothèque du filtre est absente (%1$s)</string>
+    <string name="said_boot_nolist">la liste d\'effets d\'EQ Engine est absente (%1$s)</string>
+    <string name="said_boot_otherlist">la liste d\'effets d\'Android n\'est pas celle prévue pour ce paquet (md5 %1$s); non appliqué</string>
+    <string name="said_boot_damaged">la copie de la liste d\'effets d\'EQ Engine est endommagée (md5 %1$s); non appliqué</string>
+    <string name="said_boot_nomount">la superposition en mémoire n\'a pas pu être montée</string>
+    <string name="said_boot_badmount">la superposition n\'était pas conforme après le montage; elle a été retirée</string>
+    <string name="said_boot_removed">désactivé (%1$s); superposition retirée</string>
+    <string name="said_boot_left">désactivé (%1$s), mais la superposition n\'a pas pu être retirée; elle disparaît au prochain démarrage</string>
+    <string name="said_boot_restarting">le serveur audio d\'Android redémarrait sans cesse; EQ Engine s\'est retiré et reste désactivé jusqu\'à ce que vous le réactiviez</string>
+    <string name="said_why_app">désactivé dans l\'app</string>
+    <string name="said_why_rescue">clé USB de secours</string>
+    <string name="said_why_twostarts">deux démarrages de suite ont pris fin avant la confirmation du bon fonctionnement d\'EQ Engine</string>
+    <string name="said_why_restarting">le serveur audio d\'Android redémarrait sans cesse</string>
+
+    <!-- ==== Why the converter was stepped down or 48 kHz output turned off -->
+    <string name="said_cut_restart">le serveur audio a redémarré de façon imprévue</string>
+    <string name="said_cut_tables">les tables du convertisseur d\'EQ Engine ont échoué à la vérification</string>
+    <string name="said_cut_rate48">le serveur audio a redémarré juste après un passage à 48 kHz</string>
+
+    <!-- ==== What the 48 kHz keeper found -->
+    <string name="said_out_waiting">En attente de musique</string>
+    <string name="said_out_switched">Passé à %1$s Hz; vérification à la lecture</string>
+    <string name="said_out_again">Les pistes n\'ont pas pu être retenues pour le passage; nouvel essai</string>
+    <string name="said_out_putting">La liaison %1$s tourne à %2$s échantillons/s à %3$s Hz : retour à 44,1 kHz</string>
+    <string name="said_out_nofilter">48 kHz non utilisé : le filtre d\'EQ Engine n\'est pas chargé dans ce serveur audio. Redémarrez l\'audio Android une fois (véhicule stationné)</string>
+    <string name="said_out_nohold">48 kHz non utilisé : les pistes n\'ont pas pu être retenues pour le passage (voir les journaux)</string>
+    <string name="said_out_nohold44">44,1 kHz non rétabli : les pistes n\'ont pas pu être retenues (voir les journaux); 48 kHz jusqu\'au prochain redémarrage audio</string>
+    <string name="said_out_mismatch">Android à %1$s Hz, liaison à %2$s Hz : mauvaise vitesse. Redémarrez l\'audio Android (véhicule stationné)</string>
+    <string name="said_out_mismatch_link">La liaison %1$s tourne à %2$s échantillons/s à %3$s Hz : mauvaise vitesse. Redémarrez l\'audio Android (véhicule stationné)</string>
+    <string name="said_out_unsafe">Après un changement de fréquence, des pistes jouent dans un tampon libéré. Redémarrez l\'audio Android (véhicule stationné)</string>
+    <string name="said_out_held">%1$s; 44,1 kHz</string>
+    <string name="said_out_back">%1$s; retour à 44,1 kHz</string>
+    <string name="said_out_stays">%1$s; reste à %2$s Hz jusqu\'au prochain redémarrage audio ou démarrage du véhicule</string>
+    <string name="said_out_stays48">%1$s; reste à 48 kHz jusqu\'au prochain redémarrage audio ou démarrage du véhicule</string>
+    <string name="said_out_switches">déjà %1$s passages dans ce serveur audio</string>
+    <string name="said_out_changes">déjà %1$s changements dans ce serveur audio</string>
+    <string name="said_out_stopped">le serveur audio s\'est arrêté juste après un passage à 48 kHz</string>
+    <string name="said_out_disagreed">désaccord entre Android et la liaison (%1$s et %2$s Hz)</string>
+    <string name="said_out_took">la liaison a consommé %1$s échantillons/s à %2$s Hz</string>
+    <string name="said_out_notback">44,1 kHz n\'est pas revenu au premier essai</string>
+    <string name="said_out_nt_driver">le passage à 48 kHz a échoué %1$s le pilote est resté à 44,1 kHz</string>
+    <string name="said_out_nt_link">le passage à 48 kHz a échoué %1$s Android est passé à 48 kHz, mais la liaison est restée à 44,1 kHz</string>
+    <string name="said_out_nt_mixer">le passage à 48 kHz a échoué %1$s la liaison est passée à 48 kHz, mais le mélangeur d\'Android est resté à 44,1 kHz</string>
+    <string name="said_out_nt_frames">le passage à 48 kHz a échoué %1$s la liaison a consommé %2$s échantillons/s au lieu de 48000</string>
+    <string name="said_out_nt_other">le passage à 48 kHz a échoué %1$s résultat inattendu (%2$s)</string>
+
+    <!-- ==== Why EQ on CarPlay is off -->
+    <string name="said_cpw_twice">l\'app CarPlay a redémarré deux fois en moins de 2 minutes avec EQ sur CarPlay</string>
+    <string name="said_cpw_noload">la bibliothèque CarPlay d\'origine n\'a pas pu être chargée</string>
+    <string name="said_cpw_files">ses fichiers ont échoué à la vérification (réinstaller EQ Engine corrige cela)</string>
+    <string name="said_cpw_nolay">la superposition sur la bibliothèque de l\'app CarPlay a échoué</string>
+    <string name="said_cpw_noprep">la préparation a échoué : %1$s</string>
+    <string name="said_cpw_foreign">le fichier d\'un autre paquet recouvre %1$s; EQ sur CarPlay reste donc désactivé et n\'y touche pas</string>
+    <string name="said_cpw_foreign2">le fichier d\'un autre paquet recouvre %1$s; EQ sur CarPlay reste désactivé pour ne pas y toucher</string>
+    <string name="said_cpw_none">%1$s n\'existe pas sur cette unité</string>
+    <string name="said_cpw_nocopy">la bibliothèque CarPlay d\'origine n\'a pas pu être copiée</string>
+    <string name="said_cpw_changed">la bibliothèque CarPlay d\'origine a changé (mise à jour du logiciel?) et la nouvelle a échoué à la vérification avant usage (%1$s)</string>
+    <string name="said_cpw_nocheck">le module CarPlay a échoué à sa vérification avant usage (%1$s)</string>
+    <string name="said_cpw_nofile">le module CarPlay n\'est pas installé ou a échoué à sa vérification</string>
+    <string name="said_cpw_nolab">eqe_lab n\'est pas installé</string>
+
+    <!-- ==== The same, as the script keeps it for the Diagnostics line -->
+    <string name="said_cpw_n_stays">%1$s; reste désactivé jusqu\'à sa réactivation</string>
+    <string name="said_cpw_n_mount">%1$s; désactivé, mais son montage n\'a pas pu être retiré maintenant (il disparaît au prochain démarrage du véhicule); redémarrez le véhicule (stationné)</string>
+    <string name="said_cpw_n_off">%1$s; retiré (absent au prochain lancement de l\'app CarPlay et au prochain démarrage du véhicule)</string>
+    <string name="said_cpw_n_again">%1$s; retiré, et l\'app CarPlay a redémarré sans lui (pid %2$s)</string>
+    <string name="said_cpw_n_notagain">%1$s; retiré, mais l\'app CarPlay n\'a pas redémarré sans lui; redémarrez le véhicule (stationné)</string>
+    <string name="said_cpw_n_conn">%1$s; retiré; l\'app CarPlay n\'a pas été redémarrée (%2$s); redémarrez le véhicule (stationné) pour retrouver CarPlay</string>
+    <string name="said_cpw_w_noload">le module n\'a pas pu charger la bibliothèque d\'origine (pid %1$s)</string>
+    <string name="said_cpw_w_twice">l\'app CarPlay d\'origine a redémarré deux fois en moins de 2 minutes avec le module</string>
+    <string name="said_cpw_w_files">le module CarPlay a échoué à sa vérification</string>
+    <string name="said_cpw_w_nolay">le module CarPlay n\'a pas pu être superposé à %1$s</string>
+    <string name="said_cpw_w_conn">connexions établies : %1$s</string>
+    <string name="said_cpw_w_noconn">connexions illisibles</string>
+
+    <!-- ==== Why CarPlay's music plays without the EQ now -->
+    <string name="said_cpe_switch">désactivé ici</string>
+    <string name="said_cpe_noset">aucun réglage envoyé pour l\'instant</string>
+    <string name="said_eqe_off">EQ Engine est désactivé</string>
+    <string name="said_cpe_format">ce n\'est pas la musique (Siri, un appel)</string>
+    <string name="said_cpe_mic">sans EQ pendant Siri ou un appel</string>
+    <string name="said_cpe_started">EQ dès la prochaine piste ou la reprise</string>
+
+    <!-- ==== Why the car's volume cannot be read -->
+    <string name="said_vol_list">liste des services d\'Android illisible</string>
+    <string name="said_vol_notfound">service audio d\'origine introuvable</string>
+    <string name="said_vol_getter">le service audio d\'origine ne donne pas le volume ici</string>
+    <string name="said_vol_classpath">interface du service audio d\'origine absente d\'Android</string>
+    <string name="said_vol_failed">échec de la lecture</string>
+
+    <!-- ==== NEMESIS's root access -->
+    <string name="said_root_down">EQ Engine n\'a pas pu obtenir l\'accès root de NEMESIS, ou ses propres fichiers manquent sur l\'unité centrale. Réinstallez EQ Engine (ou mettez NEMESIS à jour), puis redémarrez l\'unité centrale.</string>
+    <string name="said_root_long">erreur interne : commande trop longue pour NEMESIS (%1$s octets)</string>
+
+    <!-- ==== What went wrong in an action -->
+    <string name="said_usb_none">aucune clé USB à %1$s</string>
+    <string name="said_usb_nowrite">impossible d\'écrire dans %1$s</string>
+    <string name="said_usb_nowrite_stick">impossible d\'écrire sur la clé</string>
+    <string name="said_save_full">tout n\'a pas pu être enregistré sur la clé (elle est peut-être pleine) : %1$s</string>
+    <string name="said_report_full">le rapport n\'a pas pu être écrit sur la clé (elle est peut-être pleine)</string>
+    <string name="said_restart_busy">L\'audio Android redémarre déjà. Réessayez dans une minute.</string>
+    <string name="said_restart_soon">L\'audio Android a redémarré il y a %1$s s. Attendez %2$s s que l\'audio du véhicule finisse de se reconnecter.</string>
+    <string name="said_restart_noserver">le serveur audio d\'Android est introuvable</string>
+    <string name="said_restart_gone">le serveur audio (%1$s) a été arrêté mais n\'est pas revenu après %2$s s</string>
+    <string name="said_conv_tables">les tables du convertisseur d\'EQ Engine ont échoué à la vérification; pas de passage à la très haute qualité</string>
+    <string name="said_on_state">état du script de démarrage : %1$s</string>
+    <string name="said_off_left">la superposition n\'a pas pu être retirée; elle disparaît au prochain démarrage</string>
+    <string name="said_trace_create">impossible de créer %1$s</string>
+    <string name="said_shot_notool">cette unité centrale n\'a pas l\'outil screencap</string>
+    <string name="said_shot_removed">la clé USB a été retirée</string>
+    <string name="said_shot_failed">la capture a échoué</string>
+    <string name="said_curves_full">impossible d\'écrire %1$s (la clé est peut-être pleine)</string>
+    <string name="said_curves_nofolder">la clé n\'a pas de dossier %1$s (Copier sur la clé en crée un)</string>
+    <string name="said_curves_nosettings">impossible d\'écrire dans le dossier des réglages</string>
+
+    <!-- ==== How Curves on USB went -->
+    <string name="said_curves_empty">Aucun emplacement Perso n\'est encore enregistré : rien à copier (maintenez le doigt sur Perso 1 à 4 pour en enregistrer un).</string>
+    <string name="said_curves_saved">Emplacements Perso copiés sur la clé : %1$s sur 4 (%2$s).</string>
+    <string name="said_curves_loaded">Courbes chargées de la clé dans les emplacements Perso : %1$s.</string>
+    <string name="said_curves_bad">%1$s Non modifié, pas un fichier de courbe : %2$s.</string>
+    <string name="said_curves_nofiles">Le dossier %1$s de la clé ne contient pas user1..user4.txt.</string>
+
+    <!-- ==== Names the app keeps in English inside -->
+    <string name="said_preset_flat">Neutre</string>
+    <string name="said_user">Perso %1$s</string>
+    <string name="said_users">%1$s, Perso %2$s</string>
+    <string name="said_custom">Personnalisé</string>
+    <string name="said_type_peak">Cloche</string>
+    <string name="said_type_lowshelf">Plateau bas</string>
+    <string name="said_type_highshelf">Plateau haut</string>
+    <string name="said_type_lowcut">Coupe-bas</string>
+    <string name="said_ch_lr">L+R</string>
+    <string name="said_ch_mid">Centre</string>
+    <string name="said_ch_side">Côtés</string>
+    <string name="said_lift_gentle">Léger</string>
+    <string name="said_lift_moderate">Modéré</string>
+    <string name="said_lift_strong">Fort</string>
+    <string name="said_move_none">Non déplacé</string>
+    <string name="said_move_driver">Centré pour le conducteur</string>
+    <string name="said_move_passenger">Centré pour le passager</string>
+    <string name="said_move_right">Déplacé à droite</string>
+    <string name="said_move_left">Déplacé à gauche</string>
+    <string name="said_moved_off">aucun (tel qu\'enregistré)</string>
+    <string name="said_moved_left">%1$s ms vers la gauche</string>
+    <string name="said_moved_right">%1$s ms vers la droite</string>
+    <string name="said_silent">silence</string>
+</resources>

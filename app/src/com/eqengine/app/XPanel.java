@@ -97,6 +97,9 @@ final class XPanel extends View implements LiveLayer.Geometry {
     private final float extraPx;
     private float d, pad, pgap, colW, preW, textSize, valueY, trackTop, trackBottom, labelY, sub2Y, thumbH, trackW, preCx;
     private float gx0, gx1, gy0, gy1;
+    // the texts in the shown language, and the size each is drawn at (the legend's is its paint's)
+    private final String sPreamp, sAuto, sMid, sSide;
+    private float preSize, autoSize;
     // touch
     private int mode;              // 0 none, 1 preamp, 2 auto chip, 3 dot
     private float downY, offX, offY;
@@ -108,6 +111,10 @@ final class XPanel extends View implements LiveLayer.Geometry {
         super(c);
         this.extraPx = extraPx;
         d = Ui.density(c);
+        sPreamp = L.s(R.string.eqp_preamp);
+        sAuto = L.s(R.string.eqp_auto);
+        sMid = L.s(R.string.xpanel_mid);
+        sSide = L.s(R.string.xpanel_side);
         pTrack.setColor(Ui.SURFACE_TOP);
         pFill.setColor(Ui.PRIMARY);
         pThumb.setColor(Ui.ON_SURFACE);
@@ -314,11 +321,14 @@ final class XPanel extends View implements LiveLayer.Geometry {
         trackBottom = labelY - textSize * 0.35f;
         thumbH = Math.max(22 * d, (trackBottom - trackTop) * 0.07f);
         trackW = Math.max(6 * d, colW * 0.09f);
-        preW = EqPanel.preampW(pText, pChipText, colW, d);
+        preSize = EqPanel.preampSize(pText, sPreamp, colW);
+        autoSize = EqPanel.autoSize(pChipText, sAuto, colW, d);
+        preW = EqPanel.preampW(pText, sPreamp, preSize, pChipText, sAuto, autoSize, colW, d);
         preCx = pad + preW / 2f;
         // the dB scale EqPanel.PRE_GAP after the preamp column, then the graph
         gx0 = pad + preW + EqPanel.PRE_GAP * d + EqPanel.scaleW(pSub) + 8 * d;
         gx1 = w - pad - 4 * d;
+        pLegend.setTextSize(Math.min(Ui.fitSize(pLegend, sMid, 13 * d, (gx1 - gx0) * 0.3f), Ui.fitSize(pLegend, sSide, 13 * d, (gx1 - gx0) * 0.3f)));
         gy0 = 18 * d;
         gy1 = h - 34 * d;
     }
@@ -397,10 +407,10 @@ final class XPanel extends View implements LiveLayer.Geometry {
         if (ms) {
             float ly = gy0 + pLegend.getTextSize() + 4 * d;
             pLegend.setColor(SIDE_COLOR);
-            c.drawText("Side", gx1 - 6 * d, ly, pLegend);
-            float sw = pLegend.measureText("Side") + 12 * d;
+            c.drawText(sSide, gx1 - 6 * d, ly, pLegend);
+            float sw = pLegend.measureText(sSide) + 12 * d;
             pLegend.setColor(Ui.CURVE);
-            c.drawText("Mid", gx1 - 6 * d - sw, ly, pLegend);
+            c.drawText(sMid, gx1 - 6 * d - sw, ly, pLegend);
         }
         // the selected peak's bandwidth
         if (sel >= 0 && sel < bands.size() && bands.get(sel)[0] == EqSettings.X_PEAK) {
@@ -475,9 +485,11 @@ final class XPanel extends View implements LiveLayer.Geometry {
         c.drawLine(cx - tw * 0.22f, yv, cx + tw * 0.22f, yv, pGrid);
         pValue.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
         pValue.setAlpha(eqOn ? 255 : 120);
-        c.drawText(EqSettings.db(preamp), cx, valueY, pValue);
-        c.drawText("Preamp", cx, labelY + textSize, pText);
-        EqPanel.drawAuto(c, cx, mode == 2, autoWarn(), colW, sub2Y, pSub.getTextSize(), pChip, pChipText, r, d);
+        c.drawText(L.num(EqSettings.db(preamp)), cx, valueY, pValue);
+        pText.setTextSize(preSize);
+        c.drawText(sPreamp, cx, labelY + textSize, pText);
+        pText.setTextSize(textSize);
+        EqPanel.drawAuto(c, sAuto, autoSize, cx, mode == 2, autoWarn(), colW, sub2Y, pSub.getTextSize(), pChip, pChipText, r, d);
     }
 
     // ------------------------------------------------------------------ touch

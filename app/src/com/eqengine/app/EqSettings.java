@@ -62,13 +62,14 @@ final class EqSettings {
     String preset = "Flat";       // name shown on the EQ page: Flat, User 1-4, or Custom after a change
     boolean detailedLog = false;  // troubleshooting log level; off again after every install or update
     /**
-     * Positional Sound (0.8.2): the seat listened from, -1 the driver's (left), 0 off, 1 the passenger's
-     * (right), and how long that side's speakers, the nearer ones, wait. The page shows the wait as where
-     * the voices come from (voice()): none of it and they come from the nearer side, WAIT_MID and they
-     * come from the middle, twice that and they come from the far side.
+     * Positional Sound (0.8.4): how far the sound is moved, in microseconds: more than 0 to the right (the
+     * left speakers wait that long), less to the left (the right ones wait), 0 as recorded. One number, and
+     * the sound goes the way it is dragged. (0.8.2 had a seat and how far its speakers waited, so one place
+     * on the slider meant opposite things for the two seats; before that a dot was the listener.)
      */
-    int seat = 0;
-    int waitUs = WAIT_MID;
+    int moveUs = 0;
+    /** The move that centers the sound for the driver (left) and the passenger (right), as last left there. */
+    int driverUs = MOVE_MID, passengerUs = -MOVE_MID;
     boolean lowShelf, highShelf;  // 0.6.6: the 31 Hz / 16 kHz band as a shelf (one setting, not part of presets)
     boolean expert;               // 0.6.11: Expert mode (xb) plays instead of the ten sliders
     boolean expertSeen;           // the first switch to Expert (Copy Easy EQ or Start flat) is done
@@ -77,6 +78,8 @@ final class EqSettings {
     int xSel;                     // the selected Expert band
     boolean cpEq = true;          // EQ on CarPlay (Settings; 0.7.4: on by default, one switch for the watch and its EQ)
     String cpwAck = "";           // 0.7.4: the last state/cpw_failed the app has told the user about (its id)
+    String lang = "";             // 0.8.4: the language chosen in EQ Engine (L.CODES), "" = the head unit's
+    boolean langAsked;            // 0.8.4: the head unit's language is not one of ours, and the user has been asked
     String crashAck = "";         // after 0.7.6: the car start whose "kept restarting" the app has told the user about (its boot id)
     int width = 100;              // 0.7.8: stereo width, percent (100 = as recorded)
     int monoHz = 0;               // 0.7.8: mono bass below this frequency (0 = off)
@@ -89,8 +92,11 @@ final class EqSettings {
     boolean liftLowersPreamp = false;                 // headroom: false = the clip guard catches peaks, true = the preamp is lower by the largest lift, at every volume
     /** Loaded from settings another app version saved (or from none): detailed logging was reset. */
     boolean fromOtherVersion;
-    /** The wait (us) that puts the voices in the middle: estimated from a cabin's size (1.1 to 1.6 ms from a front seat). */
-    static final int WAIT_MID = 1300, WAIT_MAX = 2 * WAIT_MID, WAIT_STEP = 100;
+    /**
+     * The move (us) that centers the sound for a front seat: estimated from a cabin's size (1.1 to 1.6 ms).
+     * Within MOVE_NEAR of it the page calls the sound centered, and a move left there is remembered for that seat.
+     */
+    static final int MOVE_MID = 1300, MOVE_MAX = 2 * MOVE_MID, MOVE_STEP = 100, MOVE_NEAR = 500;
     /** The full seat's delay before 0.8.2, unless it was changed. */
     private static final int OLD_DELAY = 1700;
     static final double SPEED_OF_SOUND = 343.0; // m/s at 20 C
@@ -103,8 +109,9 @@ final class EqSettings {
         s.bands = bands.clone();
         s.preset = preset;
         s.detailedLog = detailedLog;
-        s.seat = seat;
-        s.waitUs = waitUs;
+        s.moveUs = moveUs;
+        s.driverUs = driverUs;
+        s.passengerUs = passengerUs;
         s.lowShelf = lowShelf;
         s.highShelf = highShelf;
         s.expert = expert;
@@ -115,6 +122,8 @@ final class EqSettings {
         s.cpEq = cpEq;
         s.cpwAck = cpwAck;
         s.crashAck = crashAck;
+        s.lang = lang;
+        s.langAsked = langAsked;
         s.width = width;
         s.monoHz = monoHz;
         s.liftOn = liftOn;
@@ -338,41 +347,46 @@ final class EqSettings {
         return delayUs(true) > 0 || delayUs(false) > 0 || layout >= 4 && (width != 100 || monoHz > 0) || layout >= 5 && liftOn;
     }
 
-    /** Delay for the left (true) or right channel: the side nearer the chosen seat waits. */
+    /** Delay for the left (true) or right channel: the sound moves to one side because the other side waits. */
     int delayUs(boolean left) {
-        return seat == (left ? -1 : 1) ? clamp(waitUs, 0, WAIT_MAX) : 0;
+        return clamp(left ? moveUs : -moveUs, 0, MOVE_MAX);
     }
 
-    String seatName() {
-        return seat < 0 ? "Driver's Seat" : seat > 0 ? "Passenger's Seat" : "Off";
+    /** How far the sound is moved, for the slider: -100 left .. 0 as recorded .. 100 right. */
+    int movePct() {
+        return Math.round(clamp(moveUs, -MOVE_MAX, MOVE_MAX) * 100f / MOVE_MAX);
     }
 
-    /** Where the voices come from, as the wait puts them: -100 the left, 0 the middle, 100 the right (0 while off). */
-    int voice() {
-        if (seat == 0) return 0;
-        int v = Math.round(clamp(waitUs, 0, WAIT_MAX) * 100f / WAIT_MID) - 100;
-        return seat < 0 ? v : -v;
+    static int moveOf(int pct) {
+        return clamp(Math.round(pct * (MOVE_MAX / 100f) / MOVE_STEP) * MOVE_STEP, -MOVE_MAX, MOVE_MAX);
     }
 
-    /** Moves the voices to v (-100 left .. 100 right), in whole WAIT_STEPs. */
-    void setVoice(int v) {
-        if (seat == 0) return;
-        int w = (100 + (seat < 0 ? v : -v)) * WAIT_MID / 100;
-        waitUs = clamp(Math.round(w / (float) WAIT_STEP) * WAIT_STEP, 0, WAIT_MAX);
+    /** The front seat the sound is about centered for: -1 the driver's (left), 1 the passenger's (right), 0 neither. */
+    int centeredFor() {
+        return Math.abs(Math.abs(moveUs) - MOVE_MID) > MOVE_NEAR ? 0 : moveUs > 0 ? -1 : 1;
     }
 
-    String voiceName() {
-        int v = voice();
-        if (seat == 0) return "as recorded";
-        if (v == 0) return "in the middle";
-        String side = v < 0 ? "left" : "right";
-        return Math.abs(v) >= 100 ? "on the " + side : side + " of the middle";
+    /** The move that was left standing until now: where it centers the sound for a seat, that seat's chip brings it back. */
+    void remember() {
+        int k = centeredFor();
+        if (k < 0) driverUs = moveUs;
+        else if (k > 0) passengerUs = moveUs;
+    }
+
+    String moveTitle() {
+        int k = centeredFor();
+        return moveUs == 0 ? "Not Moved" : k < 0 ? "Centered for the Driver" : k > 0 ? "Centered for the Passenger"
+                : moveUs > 0 ? "Moved Right" : "Moved Left";
+    }
+
+    String moveText() {
+        return moveUs == 0 ? "off (as recorded)" : String.format(Locale.US, moveUs > 0 ? "%.1f ms to the right" : "%.1f ms to the left", Math.abs(moveUs) / 1000.0);
     }
 
     String describe() {
         StringBuilder sb = new StringBuilder();
         sb.append("eq ").append(eqOn ? "on" : restSet(5) ? "off (the rest on)" : "off").append(", preamp ").append(db(preamp)).append(", clip guard ")
-                .append(guard ? "on" : "off").append(", seat ").append(seat < 0 ? "driver" : seat > 0 ? "passenger" : "off").append(" (L ").append(delayUs(true))
+                .append(guard ? "on" : "off").append(", sound ").append(moveText()).append(" (L ").append(delayUs(true))
                 .append(" us, R ").append(delayUs(false)).append(" us)");
         if (width != 100 || monoHz != 0)
             sb.append(", width ").append(width).append("%, mono bass ").append(monoHz > 0 ? "below " + monoHz + " Hz" : "off");
@@ -429,9 +443,9 @@ final class EqSettings {
         File d = dir(ctx);
         boolean presetSeen = false;
         String savedBy = null;
-        // the position before 0.8.2: -100 .. 100 of a full seat's delay (us)
-        int oldPos = 0, oldDelay = OLD_DELAY;
-        boolean seatSeen = false;
+        // the position before 0.8.2: -100 .. 100 of a full seat's delay (us); 0.8.2: a seat and its wait (us)
+        int oldPos = 0, oldDelay = OLD_DELAY, seat = 0, wait = MOVE_MID;
+        boolean moveSeen = false, seatSeen = false;
         BufferedReader r = null;
         try {
             r = new BufferedReader(new FileReader(new File(d, "current.txt")));
@@ -456,10 +470,16 @@ final class EqSettings {
                     else if (k.equals("position")) oldPos = clamp(Integer.parseInt(v), -100, 100);
                     else if (k.equals("seat_delay")) oldDelay = clamp(Integer.parseInt(v), 0, 5000);
                     else if (k.equals("seat")) {
-                        s.seat = clamp(Integer.parseInt(v), -1, 1);
+                        seat = clamp(Integer.parseInt(v), -1, 1);
                         seatSeen = true;
                     }
-                    else if (k.equals("seat_wait")) s.waitUs = clamp(Integer.parseInt(v), 0, WAIT_MAX);
+                    else if (k.equals("seat_wait")) wait = clamp(Integer.parseInt(v), 0, MOVE_MAX);
+                    else if (k.equals("sound_move")) {
+                        s.moveUs = clamp(Integer.parseInt(v), -MOVE_MAX, MOVE_MAX);
+                        moveSeen = true;
+                    }
+                    else if (k.equals("sound_driver")) s.driverUs = clamp(Integer.parseInt(v), MOVE_MID - MOVE_NEAR, MOVE_MID + MOVE_NEAR);
+                    else if (k.equals("sound_passenger")) s.passengerUs = clamp(Integer.parseInt(v), -MOVE_MID - MOVE_NEAR, -MOVE_MID + MOVE_NEAR);
                     else if (k.equals("preamp")) s.preamp = clamp(Integer.parseInt(v), PRE_MIN, PRE_MAX);
                     else if (k.equals("guard")) s.guard = !"0".equals(v);
                     else if (k.equals("mode")) s.expert = "expert".equals(v);
@@ -470,6 +490,8 @@ final class EqSettings {
                     else if (k.equals("cp_eq")) s.cpEq = !"0".equals(v);
                     else if (k.equals("cpw_ack")) s.cpwAck = v.length() < 120 ? v : "";
                     else if (k.equals("crash_ack")) s.crashAck = v.length() < 120 ? v : "";
+                    else if (k.equals("lang")) s.lang = L.known(v) ? v : "";
+                    else if (k.equals("lang_asked")) s.langAsked = v.equals("1");
                     else if (k.equals("width")) s.width = clamp(Integer.parseInt(v), WIDTH_MIN, WIDTH_MAX);
                     else if (k.equals("lift_on")) s.liftOn = "1".equals(v);
                     else if (k.equals("lift_preset")) s.liftPreset = clamp(Integer.parseInt(v), 0, Loudness.CUSTOM);
@@ -509,12 +531,19 @@ final class EqSettings {
             s.preset = flat ? "Flat" : "Custom";
         }
         if (s.expert) s.expertSeen = true;
-        // settings from before 0.8.2: the seat and the delay that played then (in the new steps, at most
-        // WAIT_MAX); with no position set, a delay that was changed by hand is kept for later
-        if (!seatSeen) {
-            s.seat = Integer.signum(oldPos);
-            int w = s.seat != 0 ? Math.abs(oldPos) * oldDelay / 100 : oldDelay == OLD_DELAY ? WAIT_MID : oldDelay;
-            s.waitUs = clamp(Math.round(w / (float) WAIT_STEP) * WAIT_STEP, 0, WAIT_MAX);
+        // settings from before 0.8.4: the delay that played then (in the new steps, at most MOVE_MAX); one
+        // set for a seat (0.8.2 kept it with the seat off, too) is what that seat's chip brings back
+        if (!moveSeen) {
+            if (!seatSeen) {
+                seat = Integer.signum(oldPos);
+                wait = seat != 0 ? Math.abs(oldPos) * oldDelay / 100 : oldDelay == OLD_DELAY ? MOVE_MID : oldDelay;
+            }
+            wait = clamp(Math.round(wait / (float) MOVE_STEP) * MOVE_STEP, 0, MOVE_MAX);
+            s.moveUs = -seat * wait;
+            if (Math.abs(wait - MOVE_MID) <= MOVE_NEAR) {
+                if (seat <= 0) s.driverUs = wait;
+                if (seat >= 0) s.passengerUs = -wait;
+            }
         }
         // the low volume below the normal one, at least two steps apart
         if (s.normalVol - s.lowVol < Loudness.MIN_SPAN) {
@@ -595,11 +624,15 @@ final class EqSettings {
         sb.append("guard=").append(guard ? 1 : 0).append('\n');
         sb.append("preset=").append(preset).append('\n');
         sb.append("log=").append(detailedLog ? 1 : 0).append('\n');
+        sb.append("sound_move=").append(moveUs).append('\n');
+        sb.append("sound_driver=").append(driverUs).append('\n');
+        sb.append("sound_passenger=").append(passengerUs).append('\n');
+        // (for 0.8.2 or one before it, should one be installed over this; those before take no wait under 0.5 ms)
+        int seat = -Integer.signum(moveUs), wait = seat == 0 ? driverUs : Math.abs(moveUs);
         sb.append("seat=").append(seat).append('\n');
-        sb.append("seat_wait=").append(waitUs).append('\n');
-        // (for a version before 0.8.2, should one be installed over this; it takes no wait under 0.5 ms)
+        sb.append("seat_wait=").append(wait).append('\n');
         sb.append("position=").append(seat * 100).append('\n');
-        sb.append("seat_delay=").append(seat == 0 && waitUs == WAIT_MID ? OLD_DELAY : waitUs).append('\n');
+        sb.append("seat_delay=").append(seat == 0 && wait == MOVE_MID ? OLD_DELAY : wait).append('\n');
         sb.append("ends=").append(ends()).append('\n');
         sb.append("mode=").append(expert ? "expert" : "easy").append('\n');
         sb.append("expert_seen=").append(expertSeen ? 1 : 0).append('\n');
@@ -609,6 +642,8 @@ final class EqSettings {
         sb.append("cp_eq=").append(cpEq ? 1 : 0).append('\n');
         sb.append("cpw_ack=").append(cpwAck).append('\n');
         sb.append("crash_ack=").append(crashAck).append('\n');
+        sb.append("lang=").append(lang).append('\n');
+        sb.append("lang_asked=").append(langAsked ? 1 : 0).append('\n');
         sb.append("width=").append(width).append('\n');
         sb.append("mono_bass=").append(monoHz).append('\n');
         sb.append("lift_on=").append(liftOn ? 1 : 0).append('\n');

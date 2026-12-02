@@ -3,6 +3,7 @@ package com.eqengine.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -46,7 +47,7 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
         CarView.Listener, HSlider.Listener, XPanel.Listener, WSlider.Listener, LoudGraph.Listener {
-    static final String VERSION = "0.8.2";
+    static final String VERSION = "0.8.4";
     private static final String ACT = "sh /data/eqengine/bin/act.sh";
     private static final String STATE = BootStatus.STATE_DIR;
     private static final String LAB = "/data/eqengine/lab";
@@ -55,8 +56,6 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private static final String SS = "com.android.soundsettings/";
     /** The Diagnostics page: opened from Status, not on the rail. */
     private static final int DIAG = 5;
-    private static final String JUST_INSTALLED = "EQ Engine was just installed. Restart the car (parked) and Android's audio "
-            + "loads it; until then the EQ is not applied.";
     /** From the filter to the speakers when the link's own figure is not readable (0.6.4 car: about 150 ms). */
     private static final int DEFAULT_LATENCY_MS = 150;
 
@@ -80,21 +79,23 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private static MainActivity front;
     private boolean resumed;
     private String lastOutWarn = "";
-    private String convTarget;
+    private static String convTarget;
+    private TextView langBtn;
     private TextView convLine, cpSub, cpInfoApp, cpInfoMusic, cpInfoEq, rate48Sub;
     /** EQ on CarPlay (0.7.4): a cpwatch action running; tried to bring it in step this screen; failure shown */
-    private boolean cpBusy, cpSyncTried;
+    private static boolean cpBusy;
+    private boolean cpSyncTried;
     private String cpFailShown = "";
     private String crashShown = "";
     private final TextView[] convChips = new TextView[3];
     private static final int RESTART_COOLDOWN_S = 10;
-    private boolean turningOff;
+    private static boolean turningOff;
     private long turnedOnAt;
     /** When the restart after turning back on was offered (0 = not yet); it is never made unasked. */
     private long onOfferedAt;
     private String lastEngineState = "";
     private boolean wasAttached;
-    private long traceEndsAt;
+    private static long traceEndsAt;
     private int page = NavRail.EQ;
     /** The latest status read on the background thread. */
     private Snap snap = new Snap();
@@ -119,8 +120,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private MSwitch eqSwitch, eqGuard, swLive, swEq, swGuard, swCp, swRate48, swMaster, swLog;
     private CarView car;
     private HSlider posSlider;
-    private TextView posTitle, posDetail, voiceLabel, voiceValue, voiceLeft, voiceRight;
-    private final TextView[] posChips = new TextView[3];
+    private TextView posTitle, posDetail, moveValue, moveOffChip, moveLeft, moveRight;
+    private final TextView[] posChips = new TextView[2];
     private final TextView[] userChips = new TextView[EqSettings.USER_SLOTS];
     private TextView flatChip, undoBtn, addBandBtn, delBandBtn;
     // Expert mode (0.6.11): the curve editor and its live view, the band card
@@ -151,7 +152,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private TextView logView, logLevel, traceStatus, traceInfo;
     private TextView traceBtn, shotBtn;
     private static final int SHOT_SECONDS = 5;
-    private long shotAt;
+    private static long shotAt;
 
     private final Runnable uiTick = new Runnable() {
         public void run() {
@@ -167,11 +168,75 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         installCrashHandler();
         engine = Engine.get(this);
         s = engine.settings().copy();
-        EqLog.i("EQ Engine " + VERSION + " screen opened (" + Build.DISPLAY + ")");
+        L.init(this, s.lang);
+        EqLog.i("EQ Engine " + VERSION + " screen opened (" + Build.DISPLAY + "; language " + L.code() + ", the head unit's is "
+                + Locale.getDefault() + (s.lang.length() > 0 ? ", chosen" : "") + ")");
         buildUi();
         applyToViews();
-        showPage(NavRail.EQ);
+        showPage(openAt);
+        openAt = NavRail.EQ;
         startService(new Intent(this, EqService.class));
+        if (s.lang.length() == 0 && !s.langAsked && L.system() == null) askLanguage(true);
+    }
+
+    /** The page the next screen opens at: this one's, when it is only made again for another language. */
+    private static int openAt = NavRail.EQ;
+
+    /** The head unit's language changed while this screen is open. */
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (L.init(this, s.lang)) remake();
+    }
+
+    private void remake() {
+        openAt = page;
+        EqLog.i("language " + L.code() + ": the screen is made again");
+        recreate();
+    }
+
+    /** The languages, each in its own name. first: asked because the head unit's language is not one of them. */
+    private void askLanguage(final boolean first) {
+        int n = L.CODES.length;
+        final String[] codes = new String[first ? n : n + 1];
+        String[] labels = new String[codes.length];
+        int at = first ? 0 : 1, now = 0;
+        if (!first) {
+            codes[0] = "";
+            labels[0] = L.s(R.string.set_language_auto, L.name(L.system() == null ? "en" : L.system()));
+        }
+        for (int i = 0; i < n; i++) {
+            codes[at + i] = L.CODES[i];
+            labels[at + i] = L.NAMES[i];
+            if (L.CODES[i].equals(first ? L.code() : s.lang)) now = at + i;
+        }
+        overlay.choose(L.s(R.string.dlg_language_title), labels, now, new Overlay.Choice() {
+            public void chosen(int i) {
+                if (first) s.langAsked = true;
+                if (i >= 0) setLanguage(codes[i]);
+                else if (first) keepLanguage();
+            }
+        });
+    }
+
+    /** The engine's copy too: a new screen starts from that one. */
+    private void keepLanguage() {
+        engine.update(s);
+        saveNow();
+    }
+
+    private void setLanguage(String k) {
+        boolean same = k.equals(s.lang);
+        s.lang = k;
+        keepLanguage();
+        EqLog.i("language: " + (k.length() == 0 ? "automatic" : k));
+        boolean changed = L.init(this, k);
+        if (changed) remake();
+        else if (!same) syncLanguageView();
+    }
+
+    private void syncLanguageView() {
+        if (langBtn != null) setText(langBtn, L.name(L.code()));
     }
 
     @Override
@@ -182,10 +247,73 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         engine.setListener(this);
         updatePoll();
         handler.post(uiTick);
+        // the operations that are running, also ones another screen started; the ones that ended meanwhile
+        for (Op o : shownOps) if (!ops.contains(o)) overlay.drop(o);
+        shownOps.retainAll(ops);
+        for (Op o : ops) showOp(o);
         String t = unseenText;
         if (t != null) {
             unseenText = null;
             overlay.show(t, unseenKind);
+        }
+    }
+
+    /**
+     * 0.8.4: an operation the user waits for (saving to USB, an audio restart ...): its card stays on
+     * screen until it ends, and turns into the result. One that only takes a moment has none.
+     */
+    private static final class Op {
+        final int text;
+        final Object[] args;
+        boolean swiped;
+
+        Op(int text, Object... args) {
+            this.text = text;
+            this.args = args;
+        }
+    }
+
+    /** The running ones, whichever screen started them (all on the screen's thread). */
+    private static final ArrayList<Op> ops = new ArrayList<Op>();
+    private final ArrayList<Op> shownOps = new ArrayList<Op>();
+
+    /** text: one of R.string (and its arguments), so that a screen made again in another language says it in that one. */
+    private Op begin(int text, Object... args) {
+        Op o = new Op(text, args);
+        ops.add(o);
+        MainActivity f = front;
+        if (f != null && f.resumed && !f.isFinishing()) f.showOp(o);
+        return o;
+    }
+
+    private void showOp(final Op o) {
+        if (o.swiped || shownOps.contains(o)) return;
+        shownOps.add(o);
+        overlay.progress(o, L.s(o.text, o.args), new Runnable() {
+            public void run() {
+                o.swiped = true;
+            }
+        });
+    }
+
+    /** It ended with nothing (more) to say. */
+    private static void end(Op o) {
+        if (o == null || !ops.remove(o)) return;
+        MainActivity f = front;
+        if (f != null && f.resumed && !f.isFinishing()) {
+            f.shownOps.remove(o);
+            f.overlay.drop(o);
+        }
+    }
+
+    /** Its result: in its card's place on this screen, or as tell does it. */
+    private void tell(Op o, String text, int kind) {
+        MainActivity f = front;
+        if (o != null && ops.remove(o) && f != null && f.resumed && !f.isFinishing()) {
+            f.shownOps.remove(o);
+            f.overlay.finish(o, text, kind);
+        } else {
+            tell(text, kind);
         }
     }
 
@@ -282,8 +410,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     public void onEndType(int col) {
         // (the 0.6.6 filter has the end-band types too: only an older one needs the next start)
         if (engine.olderFilter() && !engine.newFilter()) {
-            overlay.show("Peak or shelf needs EQ Engine " + VERSION + "'s filter. Android's audio loads it at the next car start, "
-                    + "or restart Android audio once (Settings, parked).", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_shelf_needs_filter, VERSION), Overlay.WARN);
             return;
         }
         beginEdit();
@@ -292,10 +419,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean shelf = col == 1 ? s.lowShelf : s.highShelf;
         applyAll((col == 1 ? "31 Hz" : "16 kHz") + " band: " + (shelf ? "shelf" : "peak"), true);
         endEdit();
-        overlay.show(col == 1
-                ? (shelf ? "31 Hz shelf: the slider also lifts or cuts everything below 31 Hz." : "31 Hz peak: the slider sets the octave around 31 Hz.")
-                : (shelf ? "16 kHz shelf: the slider also lifts or cuts everything above 16 kHz." : "16 kHz peak: the slider sets the octave around 16 kHz."),
-                Overlay.INFO);
+        overlay.show(L.s(col == 1 ? (shelf ? R.string.msg_31_shelf : R.string.msg_31_peak)
+                : (shelf ? R.string.msg_16k_shelf : R.string.msg_16k_peak)), Overlay.INFO);
     }
 
     public void onEngine() {
@@ -396,12 +521,19 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         Choreographer.getInstance().postFrameCallback(frameCb);
     }
 
+    /** The clip guard's lowest gain just now (x 10000), of the filter that plays: CarPlay's while CarPlay does. */
+    private int guardNow() {
+        int[] cv = engine.cpLive(), st = engine.stats();
+        if (CarPlayEq.playing(cv)) return CarPlayEq.minGain(cv);
+        return st != null && st.length > 17 ? st[17] : 10000;
+    }
+
     /** The meter and (if on) the live view as heard at time t (uptime ms). */
     private void showLive(long t) {
         int[] st = engine.stats();
         if (meterQueued || liveFromCp) {
             int[] show = levelQ.at(t, 400);
-            if (show != null) live.setMeter(show[2], show[3], st != null ? st[17] : 10000, true);
+            if (show != null) live.setMeter(show[2], show[3], guardNow(), true);
             else live.setMeter(0, -10000, 10000, false);
         } else if (st != null) {
             live.setMeter(st[16], st[25], st[17], st[13] >= 0 && st[13] < 1500);
@@ -500,17 +632,18 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private int loudShown = -1;
 
     private void updateEqHeader() {
-        String extra = s.eqOn ? "" : "  ·  EQ off";
+        String extra = s.eqOn ? "" : "  ·  " + L.s(R.string.eq_sub_off);
         String src = sourceTag();
         if (src.length() > 0) extra += "  ·  " + src;
-        String name = s.name();
-        if (s.expert) name += "  ·  " + s.xb.size() + (s.xb.size() == 1 ? " band" : " bands");
+        String name = L.say(s.name());
+        if (s.expert) name += "  ·  " + L.s(s.xb.size() == 1 ? R.string.eq_sub_bands_one : R.string.eq_sub_bands_many, s.xb.size());
         // 0.8.1: the loudness lift playing now, in the live view strip's color
         int lo = Loudness.nowLo, hi = Loudness.nowHi;
         loudShown = lo + 100000 * hi;
         int[] cpv = engine.cpLive();
         if ((lo > 0 || hi > 0) && liftPlays(CarPlayEq.playing(cpv) ? CarPlayEq.lib(cpv) : -1)) {
-            String note = String.format(Locale.US, "Loudness +%.1f / +%.1f dB", lo / 100.0, hi / 100.0);
+            String note = L.s(R.string.eq_sub_loudness, String.format(Locale.US, "%.1f", lo / 100.0),
+                    String.format(Locale.US, "%.1f", hi / 100.0));
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(name + extra + "  ·  ");
             int at = sb.length();
             sb.append(note);
@@ -526,14 +659,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
     }
 
-    /** Where the music comes from when it is CarPlay (0.7.4): "CarPlay" through EQ Engine, else "CarPlay, no EQ". */
+    /** Where the music comes from when it is CarPlay (0.7.4): "CarPlay" through EQ Engine, else "CarPlay, no EQ now". */
     private String sourceTag() {
         int[] v = engine.cpLive();
-        if (CarPlayEq.playing(v)) return CarPlayEq.why(v) == CarPlayEq.WHY_NONE ? "CarPlay" : "CarPlay, no EQ now";
-        if (snap.out.other()) {
-            String n = ownerName(snap.out.owner);
-            return n + ", no EQ";
-        }
+        if (CarPlayEq.playing(v))
+            return L.s(CarPlayEq.why(v) == CarPlayEq.WHY_NONE ? R.string.common_carplay : R.string.eq_src_carplay_no_eq);
+        if (snap.out.other()) return L.s(R.string.eq_src_no_eq, ownerName(snap.out.owner));
         return "";
     }
 
@@ -547,13 +678,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         // (after 0.7.6) CarPlay's EQ shows its own live view: Android's filter is not needed for it
         if (on && !engine.attached() && !CarPlayEq.present()) {
             swLive.setOn(false, true);
-            overlay.show("The live view needs the EQ connected to the music (Status shows why it is not).", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_live_needs_eq), Overlay.WARN);
             return;
         }
         if (on && engine.olderFilter() && !engine.newFilter()) {
             swLive.setOn(false, true);
-            overlay.show("The live view needs EQ Engine " + VERSION + "'s filter. Android's audio loads it at the next car start, "
-                    + "or restart Android audio once (Settings, parked).", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_live_needs_filter, VERSION), Overlay.WARN);
             return;
         }
         liveOn = on;
@@ -611,11 +741,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         s.preamp = preampFor(peak);
         applyAll("auto preamp", true);
         endEdit();
-        String where = b[1] < 0 ? "" : b[1] < 20 ? ", below 20 Hz" : b[1] > 20000 ? ", above 20 kHz" : "";
         EqLog.d("auto preamp: largest boost " + EqSettings.db(peak) + " dB" + (b[1] >= 0 ? " at " + b[1] + " Hz" : " (graph)"));
-        overlay.show(peak <= 0 ? "No boost in this EQ: preamp set to 0 dB."
-                : "Preamp " + EqSettings.db(s.preamp) + " dB makes room for the largest boost (" + EqSettings.db(peak)
-                        + " dB" + where + "). Turn the volume up a little to make up the level.", Overlay.INFO);
+        overlay.show(peak <= 0 ? L.s(R.string.msg_auto_none)
+                : L.s(b[1] >= 0 && b[1] < 20 ? R.string.msg_auto_below : b[1] > 20000 ? R.string.msg_auto_above : R.string.msg_auto,
+                        EqSettings.db(s.preamp), EqSettings.db(peak)), Overlay.INFO);
     }
 
     /** Flat: Easy's sliders and the preamp to 0; in Expert, no bands. */
@@ -652,13 +781,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void applyUser(int slot, EqSettings.Slot v) {
         userHas[slot - 1] = v != null;
         if (v == null) {
-            overlay.show("User " + slot + " is empty. Press and hold it to save the current EQ there.", Overlay.INFO);
+            overlay.show(L.s(R.string.msg_user_empty, slot), Overlay.INFO);
             updateEqHeader();
             return;
         }
         if (v.expert && engine.attached() && !engine.expertFilter()) {
-            overlay.show("User " + slot + " holds an Expert EQ, which needs EQ Engine " + VERSION + "'s filter. Android's audio "
-                    + "loads it at the next car start, or restart Android audio once (Settings, parked).", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_user_needs_filter, slot, VERSION), Overlay.WARN);
             return;
         }
         beginEdit();
@@ -688,8 +816,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                     saveNow();
                     updateEqHeader();
                 }
-                overlay.show(ok ? "Saved the current " + (expert ? "Expert" : "Easy") + " EQ as User " + slot + "."
-                        : "Saving User " + slot + " failed.", ok ? Overlay.OK : Overlay.ERROR);
+                overlay.show(L.s(!ok ? R.string.msg_user_save_failed : expert ? R.string.msg_user_saved_expert
+                        : R.string.msg_user_saved_easy, slot), ok ? Overlay.OK : Overlay.ERROR);
                 EqLog.i("saved User " + slot + " (" + (expert ? "Expert" : "Easy") + "): " + ok);
             }
         });
@@ -722,7 +850,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void doUndo() {
         EqSettings p = undo.poll();
         if (p == null) {
-            overlay.show("Nothing to undo.", Overlay.INFO);
+            overlay.show(L.s(R.string.msg_nothing_to_undo), Overlay.INFO);
             return;
         }
         s.takeEq(p);
@@ -747,8 +875,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
         if (expert && engine.attached() && !engine.expertFilter()) {
             syncMode();
-            overlay.show("Expert mode needs EQ Engine " + VERSION + "'s filter. Android's audio loads it at the next car start, "
-                    + "or restart Android audio once (Settings, parked).", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_expert_needs_filter, VERSION), Overlay.WARN);
             return;
         }
         // the first switch, and any switch to an Expert EQ with no bands (nothing to lose there): start
@@ -763,14 +890,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     }
 
     private void askExpertStart() {
-        overlay.confirm("Switch to Expert mode?", "Expert mode is a parametric EQ: up to 20 bands, each with its own frequency, "
-                + "gain and width, for curves the 10 sliders cannot follow. Copy your Easy EQ to start from it: its 10 bands "
-                + "become 10 bands here, with the same sound. The Easy EQ keeps its own settings; switch back at any time.",
-                "Start flat", new Runnable() {
+        overlay.confirm(L.s(R.string.dlg_expert_title), L.s(R.string.dlg_expert_body),
+                L.s(R.string.dlg_expert_flat), new Runnable() {
                     public void run() {
                         startExpert(false);
                     }
-                }, "Copy Easy EQ", new Runnable() {
+                }, L.s(R.string.dlg_expert_copy), new Runnable() {
                     public void run() {
                         startExpert(true);
                     }
@@ -805,13 +930,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         applyAll(copy ? "Expert mode, from the Easy EQ" : "Expert mode, flat", true);
         endEdit();
         if (clamped[0] > 0) {
-            overlay.show(clamped[0] + (clamped[0] == 1 ? " band" : " bands") + " of the Easy EQ went past 15 dB and "
-                    + (clamped[0] == 1 ? "was" : "were") + " set to 15 dB, the most a band takes here.", Overlay.WARN);
+            overlay.show(L.s(clamped[0] == 1 ? R.string.msg_copied_clamped_one : R.string.msg_copied_clamped_many, clamped[0]),
+                    Overlay.WARN);
         } else {
-            overlay.show(!copy ? "Expert mode: add bands with + Add band."
-                    : same ? "Expert mode: your Easy EQ as 10 bands, with the same sound."
-                    : "Expert mode: your Easy EQ's sliders as 10 bands. The EQ was not reachable to copy its exact curve, "
-                            + "so it can sound a little different; check it on the graph.", Overlay.INFO);
+            overlay.show(L.s(!copy ? R.string.msg_expert_flat : same ? R.string.msg_expert_copied : R.string.msg_expert_copied_close),
+                    Overlay.INFO);
         }
     }
 
@@ -822,7 +945,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         int n = s.xb.size();
         boolean has = b != null;
         // numbered by frequency, as the dots (0.7.4: also while one is dragged past another)
-        setText(bandTitle, has ? "Band " + (s.rankOf(s.xSel) + 1) + " of " + n : "No bands");
+        setText(bandTitle, has ? L.s(R.string.xp_band_of, s.rankOf(s.xSel) + 1, n) : L.s(R.string.xp_no_bands));
         bandPrev.setEnabled(n > 1);
         bandNext.setEnabled(n > 1);
         bandPrev.setAlpha(n > 1 ? 1f : 0.4f);
@@ -837,12 +960,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         chChip.setVisibility(has ? View.VISIBLE : View.INVISIBLE);
         if (!has) return;
         int ch = EqSettings.ch(b);
-        setText(chChip, EqSettings.CH_NAMES[ch]);
+        setText(chChip, L.say(EqSettings.CH_NAMES[ch]));
         Ui.chipSelected(chChip, ch != EqSettings.CH_LR);
         for (int t = 0; t < 4; t++) Ui.chipSelected(typeChips[t], b[0] == t + 1);
-        setText(freqValue, EqSettings.hz(b[1]));
+        setText(freqValue, L.num(EqSettings.hz(b[1])));
         boolean cut = b[0] == EqSettings.X_LOW_CUT;
-        setText(gainValue, cut ? "none (a cut)" : EqSettings.db1(b[2]) + " dB");
+        setText(gainValue, cut ? L.s(R.string.xp_gain_none) : L.num(EqSettings.db1(b[2]) + " dB"));
         gainMinus.setEnabled(!cut);
         gainPlus.setEnabled(!cut);
         gainMinus.setAlpha(cut ? 0.4f : 1f);
@@ -851,17 +974,17 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         widthSlider.setVisibility(b[0] == EqSettings.X_PEAK || cut ? View.VISIBLE : View.GONE);
         if (b[0] == EqSettings.X_PEAK) {
             double bw = b[3] / 1000.0;
-            setText(widthValue, String.format(Locale.US, "Q %.1f", XDesign.q(bw)));
-            setText(widthNote, String.format(Locale.US, "%.2f octave", bw));
-            widthSlider.set(widthPos(bw), true, "wide", "narrow");
+            setText(widthValue, L.num(String.format(Locale.US, "Q %.1f", XDesign.q(bw))));
+            setText(widthNote, L.s(R.string.xp_width_octave, String.format(Locale.US, "%.2f", bw)));
+            widthSlider.set(widthPos(bw), true, L.s(R.string.xp_wide), L.s(R.string.xp_narrow));
         } else if (cut) {
-            setText(widthValue, String.format(Locale.US, "Q %.2f", b[3] / 1000.0));
-            setText(widthNote, b[3] == 707 ? "flattest" : "");
+            setText(widthValue, L.num(String.format(Locale.US, "Q %.2f", b[3] / 1000.0)));
+            setText(widthNote, b[3] == 707 ? L.s(R.string.xp_width_flattest) : "");
             widthSlider.set(Math.round((b[3] - EqSettings.X_QMIN) * 1000f / (EqSettings.X_QMAX - EqSettings.X_QMIN)), true,
-                    "gentle", "peaked");
+                    L.s(R.string.xp_gentle), L.s(R.string.xp_peaked));
         } else {
-            setText(widthValue, "Fixed slope");
-            setText(widthNote, "as on the Easy page");
+            setText(widthValue, L.s(R.string.xp_width_fixed));
+            setText(widthNote, L.s(R.string.xp_width_fixed_note));
             widthSlider.set(0, false, "", "");
         }
     }
@@ -957,8 +1080,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         b[4] = (EqSettings.ch(b) + 1) % EqSettings.CH_NAMES.length;
         editBand("band channel " + EqSettings.CH_NAMES[b[4]], true, b);
         if (b[4] != EqSettings.CH_LR && engine.attached() && !engine.msFilter())
-            overlay.show("Bands on the mid or the side play from the next car start (the filter running now is the "
-                    + "previous version's); until then this band plays on both sides.", Overlay.INFO);
+            overlay.show(L.s(R.string.msg_band_ms_later), Overlay.INFO);
     }
 
     private void setType(int t) {
@@ -988,18 +1110,19 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void typeFreq() {
         final int[] b = s.sel();
         if (b == null) return;
-        String now = String.format(Locale.US, b[1] % 100 == 0 ? "%.0f" : "%.1f", b[1] / 100.0);
-        overlay.prompt("Frequency", "In Hz, 20 to 20000.", now, "Set", new Overlay.Answer() {
+        String now = L.num(String.format(Locale.US, b[1] % 100 == 0 ? "%.0f" : "%.1f", b[1] / 100.0));
+        overlay.prompt(L.s(R.string.xp_frequency), L.s(R.string.dlg_frequency_body), now, L.s(R.string.dlg_frequency_set),
+                new Overlay.Answer() {
             public void answer(String text) {
                 double hz;
                 try {
                     hz = Double.parseDouble(text.trim().replace(',', '.'));
                 } catch (NumberFormatException e) {
-                    overlay.show("\"" + text + "\" is not a frequency.", Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_not_a_frequency, text), Overlay.WARN);
                     return;
                 }
                 if (hz < 20 || hz > 20000) {
-                    overlay.show("The frequency must be between 20 and 20000 Hz.", Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_frequency_range), Overlay.WARN);
                     return;
                 }
                 int[] c = s.sel();
@@ -1025,7 +1148,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     /** + Add band: a 0 dB, one-octave peak in the widest gap between the bands there are. */
     private void addBand() {
         if (s.xb.size() >= EqSettings.NX) {
-            overlay.show("Expert mode has " + EqSettings.NX + " bands at most. Delete one to add another.", Overlay.INFO);
+            overlay.show(L.s(R.string.msg_bands_full, EqSettings.NX), Overlay.INFO);
             return;
         }
         double lo = Math.log(20), hi = Math.log(20000), at = Math.log(1000);
@@ -1067,18 +1190,15 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         withUsb(new Usb() {
             public void found(final List<String> roots) {
                 if (roots.isEmpty()) {
-                    overlay.show("No USB stick is mounted. Plug one in (not the rescue stick) and tap Curves on USB again.",
-                            Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_no_stick_curves), Overlay.WARN);
                     return;
                 }
-                overlay.confirm("Curves on USB", "Save copies User 1 to 4 to the stick's EQENGINE_CURVES folder, to keep them "
-                        + "or to share them with other owners. Load puts the stick's curves into User 1 to 4, replacing what is "
-                        + "there; a slot the stick has no curve for is left as it is.",
-                        "Load from stick", new Runnable() {
+                overlay.confirm(L.s(R.string.eq_curves), L.s(R.string.dlg_curves_body),
+                        L.s(R.string.dlg_curves_load), new Runnable() {
                             public void run() {
                                 runCurves("load", roots.get(0));
                             }
-                        }, "Save to stick", new Runnable() {
+                        }, L.s(R.string.dlg_curves_save), new Runnable() {
                             public void run() {
                                 runCurves("save", roots.get(0));
                             }
@@ -1089,7 +1209,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private void runCurves(final String what, String usb) {
         EqLog.i("curves " + what + " (USB)");
-        rootAsync(ACT + " curves " + what + " '" + usb + "'", null, null, new Done() {
+        if (refusedBusy()) return;
+        final Op op = begin(what.equals("save") ? R.string.op_curves_save : R.string.op_curves_load);
+        rootAsync(ACT + " curves " + what + " '" + usb + "'", op, null, 0, new Done() {
             public void done(boolean ok, String out) {
                 if (!ok) return;
                 String msg = null;
@@ -1097,8 +1219,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                     l = l.trim();
                     if (l.startsWith("EQE_CURVES ")) msg = l.substring(11);
                 }
-                tell(msg != null ? msg : what.equals("save") ? "Curves saved to the stick." : "Curves loaded from the stick.",
-                        Overlay.OK);
+                int done = what.equals("save") ? R.string.msg_curves_saved : R.string.msg_curves_loaded;
+                tell(op, msg != null ? L.say(msg) : L.s(done), Overlay.OK);
                 refresh();
             }
         });
@@ -1119,14 +1241,14 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     // ------------------------------------------------------------------ Positional Sound
 
-    /** A seat tapped on the car. */
+    /** A front seat tapped on the car (-1 left, 1 right): as its chip. */
     public void onSeat(int seat) {
-        setSeat(seat);
+        centerFor(seat);
     }
 
-    /** The voices dragged on the car (v: -100 left .. 100 right); saved and logged when the finger lifts. */
-    public void onVoice(int v, boolean done) {
-        setVoice(v, done);
+    /** The sound dragged on the car (v: -100 left .. 100 right); saved and logged when the finger lifts. */
+    public void onMove(int v, boolean done) {
+        moveSound(EqSettings.moveOf(v), done);
     }
 
     /** 0.7.8: the width line on the car dragged; saved and logged when the finger lifts. */
@@ -1135,41 +1257,43 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     }
 
     public void onSlide(int value, boolean done) {
-        setVoice(value, done);
+        moveSound(EqSettings.moveOf(value), done);
     }
 
-    private void setSeat(int seat) {
-        if (s.seat == seat) return;
-        // (a wait of nothing would change nothing: the voices start in the middle)
-        if (s.seat == 0 && s.waitUs == 0) s.waitUs = EqSettings.WAIT_MID;
-        s.seat = seat;
-        positionChanged(true);
+    /** The sound where it is centered for the driver (-1) or the passenger (1), as last left there. */
+    private void centerFor(int seat) {
+        if (s.centeredFor() != seat) moveSound(seat < 0 ? s.driverUs : s.passengerUs, true);
     }
 
-    private void setVoice(int v, boolean done) {
-        if (s.seat == 0) return;
-        int was = s.waitUs;
-        s.setVoice(v);
-        if (s.waitUs == was && !done) return;
-        positionChanged(done);
+    /** The sound one step left (-1) or right (1): 0.1 ms. */
+    private void stepSound(int dir) {
+        moveSound(EqSettings.clamp(s.moveUs + dir * EqSettings.MOVE_STEP, -EqSettings.MOVE_MAX, EqSettings.MOVE_MAX), true);
     }
 
-    /** The voices one step left (-1) or right (1): the nearer side waits 0.1 ms less or more. */
-    private void stepVoice(int dir) {
-        if (s.seat == 0) return;
-        s.waitUs = EqSettings.clamp(s.waitUs - s.seat * dir * EqSettings.WAIT_STEP, 0, EqSettings.WAIT_MAX);
-        positionChanged(true);
-    }
-
-    private void positionChanged(boolean done) {
-        engine.update(s);
-        updatePositionViews();
+    /** 0.8.4: the sound moved (us, more than 0 to the right); done when the finger lifts. */
+    private void moveSound(int us, boolean done) {
+        if (s.moveUs != us) {
+            // (only a move that stood for a while is what was wanted there, not one the arrows or a drag passed)
+            long now = SystemClock.uptimeMillis();
+            if (now - movedAt >= 2000) s.remember();
+            movedAt = now;
+            s.moveUs = us;
+            engine.update(s);
+            updatePositionViews();
+            moveDirty = true;
+        }
         if (done) {
-            saveNow();
-            EqLog.i("positional sound: " + s.seatName() + ", voices " + s.voiceName() + " (L " + s.delayUs(true) + " us, R "
-                    + s.delayUs(false) + " us)");
+            posSlider.setValue(s.movePct());
+            if (moveDirty) {
+                moveDirty = false;
+                saveNow();
+                EqLog.i("positional sound: " + s.moveTitle() + ", " + s.moveText() + " (L " + s.delayUs(true) + " us, R " + s.delayUs(false) + " us)");
+            }
         }
     }
+
+    private boolean moveDirty;
+    private long movedAt = -2000; // when the sound was last moved on this screen
 
     /** 0.7.8: the stereo width -/+ (10 % steps, 0 to 150 %). */
     private void stepWidth(int dir) {
@@ -1216,36 +1340,35 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void msNote() {
         if (msNoted || !engine.attached() || engine.msFilter() || (s.width == 100 && s.monoHz == 0)) return;
         msNoted = true;
-        overlay.show("Stereo width and mono bass play from the next car start (the filter running now is the previous "
-                + "version's).", Overlay.INFO);
+        overlay.show(L.s(R.string.msg_stereo_later), Overlay.INFO);
     }
 
     private void updatePositionViews() {
         int dl = s.delayUs(true), dr = s.delayUs(false);
         int d = Math.max(dl, dr);
-        car.setSeat(s.seat, s.voice(), d / 1000f);
+        car.setMove(s.centeredFor(), s.movePct(), d / 1000f);
         car.setWidth(s.width);
-        posSlider.setValue(s.voice(), s.seat != 0);
-        setText(posTitle, s.seatName());
+        posSlider.setValue(s.movePct());
+        setText(posTitle, L.say(s.moveTitle()));
         // (0.7.8: one line either way, for the stereo rows below)
         boolean later = !s.eqOn && engine != null && engine.attached() && !engine.restFilter() && s.restSet(4);
-        setText(posDetail, later ? "With the EQ off, this plays from the next car start"
-                : d == 0 ? "All speakers play at the same time"
-                : (dl > 0 ? "Left" : "Right") + String.format(Locale.US, " speakers wait %.1f ms (%.0f cm)", d / 1000.0,
-                        d / 1e6 * EqSettings.SPEED_OF_SOUND * 100));
+        setText(posDetail, later ? L.s(R.string.pos_later) : d == 0 ? L.s(R.string.pos_same_time)
+                : L.s(dl > 0 ? R.string.pos_left_waits : R.string.pos_right_waits, String.format(Locale.US, "%.1f", d / 1000.0),
+                        String.format(Locale.US, "%.0f", d / 1e6 * EqSettings.SPEED_OF_SOUND * 100)));
         if (stereoValue != null) {
             boolean msLater = engine != null && engine.attached() && !engine.msFilter() && (s.width != 100 || s.monoHz != 0);
-            setText(stereoValue, (s.width == 100 ? "off (as recorded)" : s.width + "%  (" + (s.width == 0 ? "mono"
-                    : s.width > 100 ? "wider" : "narrower") + ")") + (msLater ? " · next car start" : ""));
+            setText(stereoValue, (s.width == 100 ? L.s(R.string.pos_width_off) : L.s(R.string.pos_width_pct, s.width) + "  "
+                    + L.s(s.width == 0 ? R.string.pos_width_mono : s.width > 100 ? R.string.pos_width_wider : R.string.pos_width_narrower))
+                    + (msLater ? " · " + L.s(R.string.pos_next_start) : ""));
             Ui.chipSelected(widthOffChip, s.width == 100);
-            setText(monoValue, s.monoHz > 0 ? "below " + s.monoHz + " Hz" : "off");
+            setText(monoValue, s.monoHz > 0 ? L.s(R.string.pos_mono_below, s.monoHz) : L.s(R.string.pos_mono_off));
             for (int i = 0; i < monoChips.length; i++) Ui.chipSelected(monoChips[i], s.monoHz == EqSettings.MONO_CHOICES[i]);
         }
-        setText(voiceValue, s.voiceName());
-        voiceLabel.setTextColor(s.seat != 0 ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
-        enableStep(voiceLeft, s.seat != 0 && s.voice() > -100);
-        enableStep(voiceRight, s.seat != 0 && s.voice() < 100);
-        for (int i = 0; i < posChips.length; i++) Ui.chipSelected(posChips[i], s.seat == i - 1);
+        setText(moveValue, L.say(s.moveText()));
+        Ui.chipSelected(moveOffChip, s.moveUs == 0);
+        enableStep(moveLeft, s.moveUs > -EqSettings.MOVE_MAX);
+        enableStep(moveRight, s.moveUs < EqSettings.MOVE_MAX);
+        for (int i = 0; i < posChips.length; i++) Ui.chipSelected(posChips[i], s.centeredFor() == 2 * i - 1);
     }
 
     private static void enableStep(TextView b, boolean on) {
@@ -1268,7 +1391,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             EqLog.i("loudness " + what + ": " + Loudness.describe(s));
             if (!loudNoted && s.liftOn && engine.attached() && !engine.loudFilter()) {
                 loudNoted = true;
-                overlay.show("Loudness plays from the next car start (the filter running now is the previous version's).", Overlay.INFO);
+                overlay.show(L.s(R.string.msg_loud_later), Overlay.INFO);
             }
         }
     }
@@ -1331,38 +1454,40 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         int vol = engine.loudVolume();
         String pr = engine.loudProblem();
         String t;
-        if (vol < 0) t = pr.length() > 0 ? "Car volume not read: " + pr + " (no lift)" : "Reading the car volume…";
+        if (vol < 0) t = pr.length() > 0 ? L.s(R.string.loud_not_read, L.say(pr)) : L.s(R.string.loud_reading);
         else {
             boolean cp = CarPlayEq.playing(engine.cpLive());
-            t = "Now: volume " + vol + (cp ? " (CarPlay)" : "") + " · bass " + Loudness.db(s.liftOn ? Loudness.nowLo : 0)
-                    + " · treble " + Loudness.db(s.liftOn ? Loudness.nowHi : 0);
-            if (!s.liftOn) t += " · off";
-            else if (engine.attached() && !liftPlays(cp ? CarPlayEq.lib(engine.cpLive()) : -1)) t += " · from the next car start";
+            t = L.s(cp ? R.string.loud_now_carplay : R.string.loud_now, vol)
+                    + " · " + L.s(R.string.loud_now_bass, Loudness.db(s.liftOn ? Loudness.nowLo : 0))
+                    + " · " + L.s(R.string.loud_now_treble, Loudness.db(s.liftOn ? Loudness.nowHi : 0));
+            if (!s.liftOn) t += " · " + L.s(R.string.loud_now_off);
+            else if (engine.attached() && !liftPlays(cp ? CarPlayEq.lib(engine.cpLive()) : -1))
+                t += " · " + L.s(R.string.loud_next_start);
         }
         setText(liftReadout, t);
         liftReadout.setTextColor(s.liftOn ? Ui.ON_SURFACE : Ui.ON_SURFACE_VAR);
         loudGraph.setValues(s.liftOn, s.bassLift, s.trebleLift, s.lowVol, s.normalVol, vol);
-        int[] st = engine.stats();
-        String g = st != null && st.length > 17 && st[17] < 9990
-                ? String.format(Locale.US, "now %.1f dB", 20 * Math.log10(Math.max(1, st[17]) / 10000.0)) : "idle now";
+        int mg = guardNow();
+        String g = mg < 9990
+                ? L.s(R.string.loud_head_guard, String.format(Locale.US, "%.1f", 20 * Math.log10(Math.max(1, mg) / 10000.0)))
+                : L.s(R.string.loud_head_guard_idle);
         setText(loudHeadSub, s.liftLowersPreamp
-                ? String.format(Locale.US, "While on, everything plays %.1f dB lower at every volume", Math.max(s.bassLift, s.trebleLift) / 100.0)
-                : s.guard ? "The clip guard turns loud peaks down (" + g + ")"
-                        : "The clip guard is off (EQ page): loud peaks can clip");
+                ? L.s(R.string.loud_head_preamp, String.format(Locale.US, "%.1f", Math.max(s.bassLift, s.trebleLift) / 100.0))
+                : s.guard ? g : L.s(R.string.loud_head_guard_off));
     }
 
     private void updateLoudViews() {
         if (swLoud == null) return;
         swLoud.setOn(s.liftOn, true);
-        setText(liftOnLabel, s.liftOn ? "On" : "Off");
+        setText(liftOnLabel, L.s(s.liftOn ? R.string.loud_on : R.string.loud_off));
         setText(lowValue, "≤ " + s.lowVol);
         setText(normalValue, "≥ " + s.normalVol);
-        setText(bassLiftValue, Loudness.db(s.bassLift));
-        setText(bassLiftSub, "shelf below " + Loudness.hz(s.bassLiftHz));
-        setText(bassLiftHz, Loudness.hz(s.bassLiftHz));
-        setText(trebleLiftValue, Loudness.db(s.trebleLift));
-        setText(trebleLiftSub, "shelf above " + Loudness.hz(s.trebleLiftHz));
-        setText(trebleLiftHz, Loudness.hz(s.trebleLiftHz));
+        setText(bassLiftValue, L.num(Loudness.db(s.bassLift)));
+        setText(bassLiftSub, L.s(R.string.loud_shelf_below, Loudness.hz(s.bassLiftHz)));
+        setText(bassLiftHz, L.num(Loudness.hz(s.bassLiftHz)));
+        setText(trebleLiftValue, L.num(Loudness.db(s.trebleLift)));
+        setText(trebleLiftSub, L.s(R.string.loud_shelf_above, Loudness.hz(s.trebleLiftHz)));
+        setText(trebleLiftHz, L.num(Loudness.hz(s.trebleLiftHz)));
         for (int i = 0; i < liftPresetChips.length; i++) Ui.chipSelected(liftPresetChips[i], s.liftPreset == i);
         Ui.chipSelected(loudHeadChips[0], !s.liftLowersPreamp);
         Ui.chipSelected(loudHeadChips[1], s.liftLowersPreamp);
@@ -1377,7 +1502,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     /** One lift row: "Bass +6.0 dB" over its shelf, the frequency chip (a tap moves to the next), then - and +. */
     private LinearLayout loudRow(String title, final boolean bass) {
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row = new FitRow(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(10), 0, dp(10));
         LinearLayout tx = new LinearLayout(this);
@@ -1426,7 +1551,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private View buildLoudPage() {
         LinearLayout pg = pageLayout();
-        LinearLayout h = headerLine("Loudness", "Keeps the music's balance when you turn it down");
+        LinearLayout h = headerLine(L.s(R.string.loud_title), L.s(R.string.loud_sub));
         swLoud = new MSwitch(this);
         swLoud.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
@@ -1434,7 +1559,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         });
         h.addView(new View(this), lp(dp(20), 1, 0));
-        liftOnLabel = Ui.text(this, "Off", 18, Ui.ON_SURFACE, true);
+        liftOnLabel = Ui.text(this, L.s(R.string.loud_off), 18, Ui.ON_SURFACE, true);
         liftOnLabel.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 swLoud.performClick();
@@ -1444,6 +1569,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         h.addView(swLoud, lp(dp(68), dp(44), 0));
         pg.addView(h, lp(MATCH, dp(HEADER_DP), 0));
         LinearLayout cols = new LinearLayout(this);
+        cols.setBaselineAligned(false);
         cols.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams clp = lp(MATCH, 0, 1f);
         clp.setMargins(0, dp(10), 0, 0);
@@ -1461,10 +1587,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gl.setMargins(0, dp(8), 0, dp(8));
         gc.addView(loudGraph, gl);
         gc.addView(Ui.divider(this));
-        LinearLayout rr = new LinearLayout(this);
+        LinearLayout rr = new FitRow(this);
         rr.setGravity(Gravity.CENTER_VERTICAL);
         rr.setPadding(0, dp(10), 0, 0);
-        rr.addView(Ui.text(this, "Low", 17, Ui.ON_SURFACE, false));
+        rr.addView(Ui.text(this, L.s(R.string.loud_low), 17, Ui.ON_SURFACE, false));
         lowValue = Ui.text(this, "", 19, Ui.ON_SURFACE, true);
         lowValue.setPadding(dp(10), 0, 0, 0);
         rr.addView(lowValue, lp(0, WRAP, 1f));
@@ -1478,7 +1604,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         });
         rr.addView(new View(this), lp(dp(26), 1, 0));
-        rr.addView(Ui.text(this, "Normal", 17, Ui.ON_SURFACE, false));
+        rr.addView(Ui.text(this, L.s(R.string.loud_normal), 17, Ui.ON_SURFACE, false));
         normalValue = Ui.text(this, "", 19, Ui.ON_SURFACE, true);
         normalValue.setPadding(dp(10), 0, 0, 0);
         rr.addView(normalValue, lp(0, WRAP, 1f));
@@ -1497,12 +1623,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
         // the settings card: Lift Strength, its presets, bass, treble, headroom
         LinearLayout sc = Ui.card(this, null);
-        sc.addView(Ui.text(this, "Lift Strength", 19, Ui.ON_SURFACE, true));
-        LinearLayout chips = new LinearLayout(this);
+        sc.addView(Ui.text(this, L.s(R.string.loud_strength), 19, Ui.ON_SURFACE, true));
+        LinearLayout chips = new FitRow(this);
         chips.setPadding(0, dp(12), 0, dp(12));
         for (int i = 0; i < liftPresetChips.length; i++) {
             final int p = i;
-            liftPresetChips[i] = Ui.chip(this, Loudness.PRESET_NAMES[i], new View.OnClickListener() {
+            liftPresetChips[i] = Ui.chip(this, L.say(Loudness.PRESET_NAMES[i]), new View.OnClickListener() {
                 public void onClick(View v) {
                     setLoudPreset(p);
                 }
@@ -1513,15 +1639,15 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
         sc.addView(chips);
         sc.addView(Ui.divider(this));
-        sc.addView(loudRow("Bass", true));
+        sc.addView(loudRow(L.s(R.string.loud_bass), true));
         sc.addView(Ui.divider(this));
-        sc.addView(loudRow("Treble", false));
+        sc.addView(loudRow(L.s(R.string.loud_treble), false));
         sc.addView(Ui.divider(this));
-        LinearLayout hr = new LinearLayout(this);
+        LinearLayout hr = new FitRow(this);
         hr.setGravity(Gravity.CENTER_VERTICAL);
         hr.setPadding(0, dp(10), 0, 0);
-        hr.addView(Ui.text(this, "Headroom", 18, Ui.ON_SURFACE, false), lp(0, WRAP, 1f));
-        String[] hn = {"Clip guard", "Lower preamp"};
+        hr.addView(Ui.text(this, L.s(R.string.loud_headroom), 18, Ui.ON_SURFACE, false), lp(0, WRAP, 1f));
+        String[] hn = {L.s(R.string.loud_head_guard_chip), L.s(R.string.loud_head_preamp_chip)};
         for (int i = 0; i < 2; i++) {
             final boolean pre = i == 1;
             loudHeadChips[i] = Ui.chip(this, hn[i], new View.OnClickListener() {
@@ -1539,7 +1665,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         loudHeadSub.setSingleLine(true);
         loudHeadSub.setEllipsize(TextUtils.TruncateAt.END);
         sc.addView(loudHeadSub);
-        cols.addView(sc, lp(0, MATCH, 1f));
+        cols.addView(L.longer() ? scroller(sc) : sc, lp(0, MATCH, 1f));
         return pg;
     }
 
@@ -1712,19 +1838,31 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         /** Confirmed by EQ Engine's tables converting audio in this server, not by its log line. */
         boolean byTables;
 
-        /** " (audio server, 19:16:43)", or how it was confirmed. */
-        String where() {
-            return byTables ? " (EQ Engine's tables are converting)" : " (audio server, " + confirmedAt + ")";
-        }
-
         String now() {
             return confirmed != null ? confirmed : pending;
         }
     }
 
+    /** For the log (convShown: for the screen). */
     static String convName(String q) {
         return "4".equals(q) ? "very high quality" : "3".equals(q) ? "high quality" : "0".equals(q) ? "Android default"
                 : q == null || q.length() == 0 ? "not set" : "quality " + q;
+    }
+
+    private static String convShown(String q) {
+        return "4".equals(q) ? L.s(R.string.conv_name_vhq) : "3".equals(q) ? L.s(R.string.conv_name_high)
+                : "0".equals(q) ? L.s(R.string.conv_name_stock)
+                : q == null || q.length() == 0 ? L.s(R.string.conv_name_unset) : L.s(R.string.conv_name_other, q);
+    }
+
+    /** Of three texts that differ by the converter, the one for q. */
+    private static int convText(String q, int stock, int high, int vhq) {
+        return "4".equals(q) ? vhq : "3".equals(q) ? high : stock;
+    }
+
+    /** A text with the time the audio server confirmed its converter, or the plain one when it did not (at null). */
+    private static String convAt(int plain, int withTime, String at) {
+        return at == null ? L.s(plain) : L.s(withTime, at);
     }
 
     /** pid in a "-v time" log line: "... E/Tag(  123): ..." after the given tag, or -1. */
@@ -1796,7 +1934,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     }
 
     private static final String[] CONV_Q = {"0", "3", "4"};
-    private static final String[] CONV_LABEL = {"Stock", "High", "Very high"};
+    private static final int[] CONV_LABEL = {R.string.set_conv_stock, R.string.set_conv_high, R.string.set_conv_vhq};
 
     /**
      * What the converter does in the running audio server:
@@ -1804,47 +1942,51 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
      */
     private String[] convStatus(ConvState c, String want) {
         String run = c.now();
-        String where = c.confirmed != null && !c.byTables ? c.where() : "";
+        String at = c.confirmed != null && !c.byTables ? c.confirmedAt : null;
         String cut = snap.convCut;
         if (cut != null) {
-            return new String[] {"Stepped down to " + convName(want), "Stepped down to " + convName(want) + ": " + cut, "warn"};
+            return new String[] {L.s(convText(want, R.string.status_conv_stepped_stock, R.string.status_conv_stepped_high,
+                    R.string.status_conv_stepped_vhq)), L.s(convText(want, R.string.set_conv_stepped_stock,
+                    R.string.set_conv_stepped_high, R.string.set_conv_stepped_vhq), L.say(cut)), "warn"};
         }
         String fallback = snap.convFallback;
         if ("4".equals(want) && fallback != null && !"4".equals(run)) {
-            return new String[] {"High quality this start", "Very high quality is not available this start (" + fallback
-                    + "): high quality", "warn"};
+            return new String[] {L.s(R.string.status_conv_fallback), L.s(R.string.set_conv_fallback, L.say(fallback)), "warn"};
         }
         if (run != null && !run.equals(want)) {
-            return new String[] {null, "Now " + convName(run) + where + "; " + convName(want) + " from the next audio restart or car start", ""};
+            return new String[] {null, at == null ? L.s(R.string.set_conv_next, convShown(run), convShown(want))
+                    : L.s(R.string.set_conv_next_at, convShown(run), at, convShown(want)), ""};
         }
-        if ("3".equals(run)) return new String[] {null, "Using high quality" + where + ": Android's own tables", ""};
-        if ("0".equals(run)) return new String[] {null, "Using Android's default converter" + where, ""};
-        if (!"4".equals(run)) return new String[] {null, "Converter not set yet", ""};
+        if ("3".equals(run)) return new String[] {null, convAt(R.string.set_conv_using_high, R.string.set_conv_using_high_at, at), ""};
+        if ("0".equals(run)) return new String[] {null, convAt(R.string.set_conv_using_stock, R.string.set_conv_using_stock_at, at), ""};
+        if (!"4".equals(run)) return new String[] {null, L.s(R.string.set_conv_not_set), ""};
         int[] st = engine.vhqStatus();
         // st[2], st[3]: blocks Android converted with the tables (it asks for them only in very high quality)
         if (st != null && st[0] == 1 && st[2] + st[3] > 0) {
-            return new String[] {"EQ Engine's tables in use", "In use: EQ Engine's tables, " + st[4] + " taps a side" + where, ""};
+            return new String[] {L.s(R.string.status_conv_in_use), at == null ? L.s(R.string.set_conv_in_use, st[4])
+                    : L.s(R.string.set_conv_in_use_at, st[4], at), ""};
         }
         if (c.sincMissed) {
-            return new String[] {"Tables missed: high quality's in use", "Android set up its converter before EQ Engine's tables "
-                    + "loaded: high quality's tables until the next audio restart", "warn"};
+            return new String[] {L.s(R.string.status_conv_missed), L.s(R.string.set_conv_missed), "warn"};
         }
         if (st != null && st[0] == -1) {
-            return new String[] {"Tables did not load", "EQ Engine's tables did not load: high quality's tables", "warn"};
+            return new String[] {L.s(R.string.status_conv_load_failed), L.s(R.string.set_conv_load_failed), "warn"};
         }
         if (st != null && st[0] == 0) {
-            return new String[] {"Tables not loaded", "This audio server started without EQ Engine's tables: high quality's tables", "warn"};
+            return new String[] {L.s(R.string.status_conv_not_loaded), L.s(R.string.set_conv_not_loaded), "warn"};
         }
         if (c.confirmed == null) {
-            return new String[] {"Waiting for audio", (st != null ? "Tables loaded; " : "") + "starts when Android first converts audio", ""};
+            return new String[] {L.s(R.string.status_conv_waiting),
+                    L.s(st != null ? R.string.set_conv_waiting_loaded : R.string.set_conv_waiting), ""};
         }
         if (st != null && st[0] == 1) {
-            return new String[] {"Tables ready, nothing converted yet", "Tables ready" + where + "; no audio converted with them yet", ""};
+            return new String[] {L.s(R.string.status_conv_ready), convAt(R.string.set_conv_ready, R.string.set_conv_ready_at, at), ""};
         }
         if (st == null) {
-            return new String[] {"Table use shows with the EQ", "Very high quality" + where + "; table use shows once the EQ is connected", ""};
+            return new String[] {L.s(R.string.status_conv_no_eq), convAt(R.string.set_conv_no_eq, R.string.set_conv_no_eq_at, at), ""};
         }
-        return new String[] {"Table use not confirmed", "Very high quality" + where + "; Android's use of the tables is not confirmed", ""};
+        return new String[] {L.s(R.string.status_conv_unconfirmed),
+                convAt(R.string.set_conv_unconfirmed, R.string.set_conv_unconfirmed_at, at), ""};
     }
 
     private void syncConverterViews() {
@@ -1857,13 +1999,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
         String[] v = convStatus(c, want);
         if (restarting) {
-            setText(convLine, convTarget != null ? "Switching to " + convName(convTarget) + ": audio is restarting"
-                    : "Android's audio is restarting");
+            setText(convLine, L.s(convTarget == null ? R.string.set_conv_restarting : convText(convTarget,
+                    R.string.set_conv_switching_stock, R.string.set_conv_switching_high, R.string.set_conv_switching_vhq)));
             convLine.setTextColor(Ui.SECONDARY);
         } else {
             // (at 48 kHz Android Auto's music is not converted at all; the 48 kHz row says so)
             // the converter is for Android's audio only: CarPlay plays at its own rate, never converted (0.7.3)
-            setText(convLine, v[1] + (v[1].length() > 0 ? " · " : "") + "CarPlay is never converted");
+            setText(convLine, v[1] + (v[1].length() > 0 ? " · " : "") + L.s(R.string.set_conv_carplay));
             convLine.setTextColor("warn".equals(v[2]) ? Ui.WARN : Ui.ON_SURFACE_VAR);
         }
     }
@@ -1871,31 +2013,22 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void askConverter(final String q) {
         syncConverterViews(); // the chips show the saved choice until a choice is made
         if (busy || restarting) {
-            overlay.show("Still working on the last action.", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_busy), Overlay.WARN);
             return;
         }
         if (q.equals(converter())) return;
         if (!swMaster.isOn()) {
-            overlay.show("EQ Engine is off. Turn it on first; the converter is set by EQ Engine's boot step.", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_conv_engine_off), Overlay.WARN);
             return;
         }
-        String body = "4".equals(q)
-                ? "Android's very high quality converter with EQ Engine's own filter tables: flat to 20 kHz, where Android's own "
-                        + "tables are already 3 dB down at about 16 kHz. Converted audio plays 1.6 dB quieter (room so the "
-                        + "conversion cannot overflow), and it costs about 1.6% of one processor core (measured on the test car)."
-                : "3".equals(q)
-                ? "Android's high-quality converter with its own tables: the treble is 3 dB down at about 16 kHz and 17 dB "
-                        + "down at 20 kHz."
-                : "Android's default converter, the one the car uses without EQ Engine (lower quality), for comparisons.";
-        body += " With 48 kHz output on, Android Auto's music is not converted at all; this converter handles Bluetooth "
-                + "audio and anything else at 44.1 kHz (voice prompts always get Android's simple converter). The choice stays for later car starts. If Android's audio "
-                + "restarts unexpectedly, EQ Engine steps it down one level (very high, high, stock). Restarting gives a few "
-                + "seconds of silence: parked only.";
-        overlay.confirm("Switch to " + convName(q) + "?", body, "Later", new Runnable() {
+        String body = L.s(convText(q, R.string.dlg_conv_body_stock, R.string.dlg_conv_body_high, R.string.dlg_conv_body_vhq)) + " "
+                + L.s(R.string.dlg_conv_body_all);
+        overlay.confirm(L.s(convText(q, R.string.dlg_conv_title_stock, R.string.dlg_conv_title_high, R.string.dlg_conv_title_vhq)),
+                body, L.s(R.string.dlg_conv_later), new Runnable() {
             public void run() {
                 setConverter(q, false);
             }
-        }, "Restart audio now", new Runnable() {
+        }, L.s(R.string.dlg_conv_now), new Runnable() {
             public void run() {
                 setConverter(q, true);
             }
@@ -1912,7 +2045,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             public void saved(boolean ok) {
                 convWant = null;
                 if (!ok) {
-                    overlay.show("The setting could not be saved.", Overlay.ERROR);
+                    overlay.show(L.s(R.string.msg_not_saved), Overlay.ERROR);
                     snap.want = before;
                     syncConverterViews();
                     return;
@@ -1921,17 +2054,19 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 if (now) {
                     EqLog.i("converter set to " + convName(q) + "; restarting Android's audio");
                     convTarget = q;
-                    restartAudio(q, "Now using " + convName(q) + ".");
+                    restartAudio(q, L.s(convText(q, R.string.msg_conv_now_stock, R.string.msg_conv_now_high,
+                            R.string.msg_conv_now_vhq)));
                 } else {
                     EqLog.i("converter set to " + convName(q) + " from the next audio restart or car start");
-                    rootAsync(ACT + " conv " + q, null, null, new Done() {
+                    rootAsync(ACT + " conv " + q, null, 0, new Done() {
                         public void done(boolean ok2, String out) {
                             // (a failure is shown by rootAsync; the choice goes back to what it was)
                             if (!ok2) {
                                 snap.want = before;
                                 EqSettings.writeConverter(MainActivity.this, before, null);
                             } else {
-                                overlay.show(cap(convName(q)) + " from the next audio restart or car start.", Overlay.OK);
+                                overlay.show(L.s(convText(q, R.string.msg_conv_later_stock, R.string.msg_conv_later_high,
+                                        R.string.msg_conv_later_vhq)), Overlay.OK);
                             }
                             syncConverterViews();
                         }
@@ -2000,11 +2135,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             else if (f.startsWith("state=")) st = f.substring(6);
         }
         StringBuilder b = new StringBuilder();
-        b.append("0".equals(card) && "2".equals(dev) ? "main link" : "card " + card + " device " + dev);
-        b.append(' ').append(rate).append(" Hz");
-        if (fps != null && !fps.equals("0")) b.append(", measured ").append(fps).append(" frames/s");
-        if (peak != null) b.append(", peak ").append(peak).append(" dBFS");
-        if (st.equals("closed")) b.append(" (closed)");
+        b.append("0".equals(card) && "2".equals(dev) ? L.s(R.string.diag_cp_main_link, rate)
+                : L.s(R.string.diag_cp_other_link, card, dev, rate));
+        if (fps != null && !fps.equals("0")) b.append(", ").append(L.s(R.string.diag_cp_measured, fps));
+        if (peak != null) b.append(", ").append(L.s(R.string.diag_cp_peak, peak));
+        if (st.equals("closed")) b.append(' ').append(L.s(R.string.diag_cp_closed));
         return b.toString();
     }
 
@@ -2041,58 +2176,61 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             boolean warn = false;
             if ("on".equals(c.state)) {
                 if ("not watching".equals(c.wstate)) {
-                    app = "Loaded at the car start, but it found no audio to work on (All logs say why)";
+                    app = L.s(R.string.diag_cp_no_audio);
                     warn = true;
-                } else app = "Loaded at the car start" + ("yes".equals(c.hmgapi) ? "; HMG-API's hooks are in the app too" : "");
-            } else if ("waiting".equals(c.state)) app = "Laid over at the car start; the CarPlay app has not loaded it yet";
-            else if ("pending".equals(c.state)) app = "Not loaded yet: from the next car start";
-            else if ("ending".equals(c.state)) app = "Loaded until the next car start (the switch is off)";
+                } else app = L.s("yes".equals(c.hmgapi) ? R.string.diag_cp_loaded_hmg : R.string.diag_cp_loaded);
+            } else if ("waiting".equals(c.state)) app = L.s(R.string.diag_cp_waiting);
+            else if ("pending".equals(c.state)) app = L.s(R.string.diag_cp_pending);
+            else if ("ending".equals(c.state)) app = L.s(R.string.diag_cp_ending);
             else if ("failed".equals(c.state)) {
-                app = cap(snap.cpwFail.why.length() > 0 ? snap.cpwFail.why : c.note.length() > 0 ? c.note : "it failed; All logs say why");
+                app = snap.cpwFail.why.length() > 0 ? cap(L.say(snap.cpwFail.why)) : c.note.length() > 0 ? cap(L.say(c.note))
+                        : L.s(R.string.diag_cp_failed);
                 warn = true;
-            } else if ("absent".equals(c.state)) app = "This unit has no factory CarPlay app";
-            else app = "Not loaded";
+            } else if ("absent".equals(c.state)) app = L.s(R.string.set_cp_absent);
+            else app = L.s(R.string.diag_cp_not_loaded);
             setText(cpInfoApp, app);
             cpInfoApp.setTextColor(warn ? Ui.WARN : Ui.ON_SURFACE_VAR);
-            setText(cpInfoMusic, c.main != null ? cap(c.main) : "on".equals(c.state) ? "CarPlay has not played yet" : "-");
+            setText(cpInfoMusic, c.main != null ? cap(c.main) : "on".equals(c.state) ? L.s(R.string.diag_cp_not_played) : "-");
             setText(cpInfoEq, cpEqNow(c, v));
         }
     }
 
     /** The Settings row's line: what EQ on CarPlay does now. */
     private String cpLine(CpwState c, int[] v) {
-        if (!swMaster.isOn()) return "EQ Engine is off";
-        if ("absent".equals(c.state)) return "This unit has no factory CarPlay app";
-        if (cpBusy) return s.cpEq ? "Turning on..." : "Turning off...";
+        if (!swMaster.isOn()) return L.s(R.string.set_cp_engine_off);
+        if ("absent".equals(c.state)) return L.s(R.string.set_cp_absent);
+        if (cpBusy) return L.s(s.cpEq ? R.string.set_cp_turning_on : R.string.set_cp_turning_off);
         boolean loaded = "on".equals(c.state) || "waiting".equals(c.state) || "ending".equals(c.state);
         if (!s.cpEq) {
-            if (loaded) return "Off: CarPlay is flat now; EQ Engine leaves the CarPlay app at the next car start";
-            if ("failed".equals(c.state)) return "Turned itself off at this start; turn it on to try again from the next car start";
-            return "Off: CarPlay plays without EQ Engine";
+            if (loaded) return L.s(R.string.set_cp_off_leaving);
+            if ("failed".equals(c.state)) return L.s(R.string.set_cp_failed);
+            return L.s(R.string.set_cp_off);
         }
         if ("on".equals(c.state)) {
             if (CarPlayEq.playing(v) && CarPlayEq.why(v) == CarPlayEq.WHY_NONE)
-                return "On: CarPlay's music goes through EQ Engine, " + rateName(CarPlayEq.rate(v)) + ", unconverted";
-            return "On: CarPlay's music, at its own rate, unconverted. Siri and calls never";
+                return L.s(R.string.set_cp_playing, rateName(CarPlayEq.rate(v)));
+            return L.s(R.string.set_cp_on);
         }
-        if ("waiting".equals(c.state)) return "On: waiting for the CarPlay app to start";
-        return "On from the next car start (restart the car, parked)";
+        if ("waiting".equals(c.state)) return L.s(R.string.set_cp_waiting);
+        return L.s(R.string.set_cp_next);
     }
 
     /** The CarPlay card's EQ line: what happens to CarPlay's music now (from the watch's live file). */
     private String cpEqNow(CpwState c, int[] v) {
         if (!"on".equals(c.state) && !"ending".equals(c.state)) return "-";
-        if (!s.cpEq) return "Off: CarPlay's music plays untouched";
+        if (!s.cpEq) return L.s(R.string.diag_cp_eq_off);
         if (CarPlayEq.playing(v)) {
             int w = CarPlayEq.why(v);
-            if (w == CarPlayEq.WHY_MIC) return "Dry for now: Siri or a call has the microphone";
-            if (w != CarPlayEq.WHY_NONE) return "Untouched now: " + CarPlayEq.whyText(w);
+            if (w == CarPlayEq.WHY_MIC) return L.s(R.string.diag_cp_eq_mic);
+            if (w != CarPlayEq.WHY_NONE) return L.s(R.string.diag_cp_eq_untouched, L.say(CarPlayEq.whyText(w)));
             int[] pr = CarPlayEq.processing(v);
             double bufUs = CarPlayEq.rate(v) > 0 ? pr[2] * 1e6 / CarPlayEq.rate(v) : 0;
-            return String.format(Locale.US, "On, %s: %.2f ms per %.0f ms write", rateName(CarPlayEq.rate(v)), pr[0] / 1e6, bufUs / 1000);
+            return L.s(R.string.diag_cp_eq_on, rateName(CarPlayEq.rate(v)), String.format(Locale.US, "%.2f", pr[0] / 1e6),
+                    String.format(Locale.US, "%.0f", bufUs / 1000));
         }
-        if (CarPlayEq.state(v) == CarPlayEq.PASSING) return "Untouched now: " + CarPlayEq.whyText(CarPlayEq.why(v));
-        return "On; CarPlay's music gets it when it plays";
+        if (CarPlayEq.state(v) == CarPlayEq.PASSING)
+            return L.s(R.string.diag_cp_eq_untouched, L.say(CarPlayEq.whyText(CarPlayEq.why(v))));
+        return L.s(R.string.diag_cp_eq_when);
     }
 
     private static String rateName(int hz) {
@@ -2106,12 +2244,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             return;
         }
         if (cpBusy) {
-            overlay.show("Still working on the last change.", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_cp_busy), Overlay.WARN);
             syncCpwViews();
             return;
         }
         if (on && !swMaster.isOn()) {
-            overlay.show("EQ Engine is off. Turn it on first.", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_engine_off), Overlay.WARN);
             syncCpwViews();
             return;
         }
@@ -2125,6 +2263,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void runCpw(final boolean on, final boolean loud) {
         if (cpBusy) return;
         cpBusy = true;
+        final Op op = loud ? begin(on ? R.string.op_cp_on : R.string.op_cp_off) : null;
         EqLog.i((loud ? "" : "bringing it in step: ") + "EQ on CarPlay " + (on ? "on" : "off"));
         syncCpwViews();
         new Thread(new Runnable() {
@@ -2136,7 +2275,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 handler.post(new Runnable() {
                     public void run() {
                         cpBusy = false;
-                        cpwDone(on, loud, out);
+                        cpwDone(on, loud, out, op);
+                        end(op);
                         refresh();
                     }
                 });
@@ -2144,12 +2284,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }).start();
     }
 
-    private void cpwDone(boolean on, boolean loud, String out) {
+    private void cpwDone(boolean on, boolean loud, String out, Op op) {
         // (after 0.7.6) a screen closed meanwhile: the one in front applies it to its own settings, or,
         // with none in front, this one starts from the engine's settings (not its own old copy)
         MainActivity f = front;
         if (f != null && f != this) {
-            f.cpwDone(on, loud, out);
+            f.cpwDone(on, loud, out, op);
             return;
         }
         if (f == null) s = engine.settings().copy();
@@ -2164,39 +2304,36 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             } else if (l.startsWith("EQE_WAIT")) wait = true;
         }
         if (wait) {
-            if (loud) overlay.show("EQ on CarPlay is already being changed. Try again in a minute.", Overlay.WARN);
+            if (loud) tell(op, L.s(R.string.msg_cp_wait), Overlay.WARN);
             return;
         }
         if (res == null) {
             // (after 0.7.6) act.sh gave no answer (the root channel down, act.sh missing): nothing is
             // known to have changed, so the switch stays as it is
             EqLog.w("EQ on CarPlay: no answer: " + lastLine(out));
-            if (loud) tell("EQ on CarPlay could not be changed: " + lastLine(out), Overlay.ERROR);
+            if (loud) tell(op, L.s(R.string.msg_cp_not_changed, L.say(lastLine(out))), Overlay.ERROR);
             return;
         }
         if (on && res.startsWith("refused")) {
             String why = res.substring(Math.min(res.length(), 9));
             if (why.startsWith("this unit has no ")) {
-                if (loud) overlay.show("This unit has no factory CarPlay app.", Overlay.INFO);
+                if (loud) tell(op, L.s(R.string.msg_cp_absent), Overlay.INFO);
                 return;
             }
             if (why.startsWith("EQ Engine is off")) {
-                if (loud) overlay.show("EQ Engine is off. Turn it on first.", Overlay.WARN);
+                if (loud) tell(op, L.s(R.string.msg_engine_off), Overlay.WARN);
                 return;
             }
             // could not be prepared: the switch goes back off and says why
             s.cpEq = false;
             applyAll("EQ on CarPlay off (it could not be turned on: " + why + ")", true);
-            if (loud) overlay.show("EQ on CarPlay could not be turned on: " + why + ". If it keeps happening, save All logs "
-                    + "(Diagnostics) and send them.", Overlay.WARN);
+            if (loud) tell(op, L.s(R.string.msg_cp_refused, L.say(why)), Overlay.WARN);
             return;
         }
         if (!loud) return;
-        if (on) overlay.show(res.startsWith("already on") || res.startsWith("on: still loaded") ? "EQ on CarPlay is on."
-                : "EQ on CarPlay is on from the next car start. Nothing restarts now.", Overlay.OK);
-        else overlay.show(res.startsWith("off from the next car start")
-                ? "EQ on CarPlay is off: CarPlay is flat now, and EQ Engine leaves the CarPlay app at the next car start."
-                : "EQ on CarPlay is off.", Overlay.OK);
+        int done = on ? (res.startsWith("already on") || res.startsWith("on: still loaded") ? R.string.msg_cp_on : R.string.msg_cp_on_next)
+                : res.startsWith("off from the next car start") ? R.string.msg_cp_off_next : R.string.msg_cp_off;
+        tell(op, L.s(done), Overlay.OK);
     }
 
     /**
@@ -2213,16 +2350,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         crashShown = "kr";
         s.crashAck = "kr";
         applyAll("told: EQ Engine turned itself off (Android's audio server kept restarting)", true);
-        overlay.confirm("EQ Engine turned itself off",
-                "Android's audio server kept restarting during this start, so EQ Engine took itself out: the sound is stock "
-                        + "now, and it stays off until you turn it back on (Settings). Please save the logs to a USB stick "
-                        + "(Diagnostics, All logs) and send them so this can be fixed. They hold your phone's name, Bluetooth "
-                        + "addresses and song titles, so share them privately.",
-                "Settings", new Runnable() {
+        overlay.confirm(L.s(R.string.dlg_crash_title), L.s(R.string.dlg_crash_body),
+                L.s(R.string.dlg_open_settings), new Runnable() {
                     public void run() {
                         showPage(NavRail.SETTINGS);
                     }
-                }, "Save logs", new Runnable() {
+                }, L.s(R.string.dlg_save_logs), new Runnable() {
                     public void run() {
                         saveLogs();
                     }
@@ -2240,17 +2373,14 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         s.cpEq = false;
         s.cpwAck = f.id;
         applyAll("EQ on CarPlay turned itself off: " + f.why, true);
-        overlay.confirm("EQ on CarPlay turned itself off",
-                cap(f.why.length() > 0 ? f.why : "it did not work this time") + (f.when.length() > 0 ? " (" + f.when + ")" : "")
-                        + ". CarPlay plays as it does without EQ Engine; nothing else changed. You can turn it on again in Settings: "
-                        + "it starts at the next car start. Please save the logs to a USB stick (Diagnostics, All logs) and send "
-                        + "them so this can be fixed. They hold your phone's name, Bluetooth addresses and song titles, so share "
-                        + "them privately.",
-                "Settings", new Runnable() {
+        String why = f.why.length() > 0 ? cap(L.say(f.why)) : L.s(R.string.dlg_cpfail_unknown);
+        overlay.confirm(L.s(R.string.dlg_cpfail_title),
+                L.s(R.string.dlg_cpfail_body, why + (f.when.length() > 0 ? " (" + f.when + ")" : "")),
+                L.s(R.string.dlg_open_settings), new Runnable() {
                     public void run() {
                         showPage(NavRail.SETTINGS);
                     }
-                }, "Save logs", new Runnable() {
+                }, L.s(R.string.dlg_save_logs), new Runnable() {
                     public void run() {
                         saveLogs();
                     }
@@ -2331,24 +2461,28 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     /** A process name as people know it. */
     static String ownerName(String proc) {
-        if (proc == null || proc.length() == 0) return "Another app";
-        if (proc.startsWith("com.daudio.app.dipo")) return "CarPlay";
-        if (proc.startsWith("com.google.android.projection")) return "Android Auto";
+        if (proc == null || proc.length() == 0) return L.s(R.string.common_another_app);
+        if (isCarPlay(proc)) return L.s(R.string.common_carplay);
+        if (proc.startsWith("com.google.android.projection")) return L.s(R.string.common_android_auto);
         return proc;
+    }
+
+    private static boolean isCarPlay(String proc) {
+        return proc.startsWith("com.daudio.app.dipo");
     }
 
     /** One line about the main output's rate, for the Settings subtitle. */
     private String outLine(OutState o) {
         boolean want = rate48();
-        if (!swMaster.isOn()) return "EQ Engine is off: 44.1 kHz";
+        if (!swMaster.isOn()) return L.s(R.string.set_rate48_engine_off);
         String cut = snap.rate48Cut;
-        if (cut != null) return "Turned off: " + cut;
-        if (!o.current) return want ? "On: switches within a few seconds" : "Off: 44.1 kHz with the converter";
-        if (o.other()) return ownerName(o.owner) + " has the speaker link at its own rate; the switch waits";
-        if (o.at48()) return "48 kHz: link " + o.link + (o.fps.length() > 0 ? ", measured " + o.fps + " frames/s"
-                : ", its speed is measured when music plays");
-        if ("44k".equals(o.state)) return want ? "44.1 kHz for now: switches within a few seconds" : "Off: 44.1 kHz with the converter";
-        return o.note.length() > 0 ? cap(o.note) : want ? "On: switches within a few seconds" : "Off";
+        if (cut != null) return L.s(R.string.set_rate48_cut, L.say(cut));
+        if (!o.current) return L.s(want ? R.string.set_rate48_switches : R.string.set_rate48_off_conv);
+        if (o.other()) return L.s(R.string.set_rate48_other, ownerName(o.owner));
+        if (o.at48())
+            return o.fps.length() > 0 ? L.s(R.string.set_rate48_at48, o.link, o.fps) : L.s(R.string.set_rate48_at48_later, o.link);
+        if ("44k".equals(o.state)) return L.s(want ? R.string.set_rate48_44k_switches : R.string.set_rate48_off_conv);
+        return o.note.length() > 0 ? cap(L.say(o.note)) : L.s(want ? R.string.set_rate48_switches : R.string.set_rate48_off);
     }
 
     private void syncOutputViews() {
@@ -2357,9 +2491,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean warn = o.trouble() || snap.rate48Cut != null;
         String t;
         if (warn || o.other()) t = ol;
-        else if (o.at48()) t = (o.fps.length() > 0 ? "Measured " + o.fps + " frames/s" : "48 kHz; measured when music plays")
-                + ". CarPlay keeps its own rate";
-        else t = "For Android Auto and Bluetooth. CarPlay keeps its own rate";
+        else if (o.at48()) t = o.fps.length() > 0 ? L.s(R.string.set_rate48_measured, o.fps) : L.s(R.string.set_rate48_unmeasured);
+        else t = L.s(R.string.set_rate48_for);
         setText(rate48Sub, t);
         rate48Sub.setTextColor(warn ? Ui.WARN : Ui.ON_SURFACE_VAR);
     }
@@ -2371,15 +2504,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             public void saved(boolean ok) {
                 rate48Want = null;
                 if (!ok) {
-                    overlay.show("The setting could not be saved.", Overlay.ERROR);
+                    overlay.show(L.s(R.string.msg_not_saved), Overlay.ERROR);
                     swRate48.setOn(!on, true);
                     return;
                 }
                 snap.rate48 = on;
                 EqLog.i("48 kHz output " + (on ? "on" : "off"));
-                overlay.show(on ? "48 kHz output on. The main output switches within a few seconds; while music plays that is a "
-                        + "short gap in the sound." : "48 kHz output off. The main output goes back to 44.1 kHz within a few seconds.",
-                        Overlay.OK);
+                overlay.show(L.s(on ? R.string.msg_rate48_on : R.string.msg_rate48_off), Overlay.OK);
                 refresh();
             }
         });
@@ -2396,13 +2527,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private boolean canRestartNow() {
         if (busy || restarting) {
-            overlay.show("Still working on the last action.", Overlay.WARN);
+            overlay.show(L.s(R.string.msg_busy), Overlay.WARN);
             return false;
         }
         int w = restartWait();
         if (w > 0) {
-            overlay.show("Android's audio was restarted moments ago. Wait " + w + " s so the car's audio can finish reconnecting.",
-                    Overlay.WARN);
+            overlay.show(L.s(R.string.msg_restart_wait, w), Overlay.WARN);
             return false;
         }
         return true;
@@ -2419,16 +2549,20 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         engine.detachForRestart();
         if (liveOn) specQ.clear();
         levelQ.clear();
-        rootAsync(ACT + " restart" + (converter == null ? "" : " " + converter), null, null, new Done() {
+        final Op op = begin(R.string.op_restart);
+        rootAsync(ACT + " restart" + (converter == null ? "" : " " + converter), op, null, 0, new Done() {
             public void done(boolean ok, String out) {
                 restarting = false;
                 convTarget = null;
                 engine.restartFinished();
-                List<String> stuck = new ArrayList<String>();
+                List<String> stuck = new ArrayList<String>(), stuckShown = new ArrayList<String>();
                 String vhq = null;
                 for (String l : out.split("\n")) {
                     l = l.trim();
-                    if (l.startsWith("EQE_STUCK ")) stuck.add(appName(l.substring(10).trim()));
+                    if (l.startsWith("EQE_STUCK ")) {
+                        stuck.add(appName(l.substring(10).trim()));
+                        stuckShown.add(appShown(l.substring(10).trim()));
+                    }
                     if (l.startsWith("EQE_VHQ ")) vhq = l.substring(8).trim();
                 }
                 if (vhq != null) EqLog.i("very high quality converter after the restart: " + vhq);
@@ -2440,16 +2574,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 if (!stuck.isEmpty()) {
                     String who = TextUtils.join(", ", stuck);
                     EqLog.w("after the audio restart, these streams did not play again: " + who);
-                    tell(who + " did not resume after the audio restart (an Android 4.4 issue). Try pause and play, or "
-                            + "switch to Radio and back; if it stays silent, reconnect the phone.", Overlay.WARN);
+                    tell(op, L.s(R.string.msg_restart_stuck, TextUtils.join(", ", stuckShown)), Overlay.WARN);
                 } else if (ok && "missed".equals(vhq)) {
-                    tell("Android set up its converter before EQ Engine's tables loaded, so it still uses high quality's tables. "
-                            + "Another audio restart (parked) may catch it.", Overlay.WARN);
+                    tell(op, L.s(R.string.msg_restart_missed), Overlay.WARN);
                 } else if (ok && "not-loaded".equals(vhq)) {
-                    tell("EQ Engine's tables did not load into Android's audio server, so it uses high quality's tables. "
-                            + "Saved logs would show why.", Overlay.WARN);
+                    tell(op, L.s(R.string.msg_restart_not_loaded), Overlay.WARN);
                 } else if (ok && okText != null) {
-                    tell(okText, Overlay.OK);
+                    tell(op, okText, Overlay.OK);
                 }
                 if (ok) EqLog.i("audio restart: " + messageLine(out));
                 refresh();
@@ -2457,6 +2588,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         });
     }
 
+    /** For the log (appShown: for the screen). */
     private static String appName(String pkg) {
         if (pkg.equals("com.google.android.projection.sink")) return "Android Auto's audio";
         if (pkg.startsWith("com.hkmc.bluetooth") || pkg.contains("bluetooth")) return "Bluetooth audio";
@@ -2464,11 +2596,17 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         return pkg;
     }
 
+    private static String appShown(String pkg) {
+        if (pkg.equals("com.google.android.projection.sink")) return L.s(R.string.msg_stuck_android_auto);
+        if (pkg.startsWith("com.hkmc.bluetooth") || pkg.contains("bluetooth")) return L.s(R.string.msg_stuck_bluetooth);
+        if (pkg.equals("com.mnsoft.navi")) return L.s(R.string.msg_stuck_navigation);
+        return pkg;
+    }
+
     private void askRestart() {
         if (!canRestartNow()) return;
-        overlay.confirm("Restart Android audio?", "A few seconds of silence. Best done parked, never while reversing (the camera "
-                + "service restarts too). Android Auto's music sometimes stays silent afterwards; EQ Engine checks and tells you.",
-                "Restart", new Runnable() {
+        overlay.confirm(L.s(R.string.dlg_restart_title), L.s(R.string.dlg_restart_body),
+                L.s(R.string.set_restart_button), new Runnable() {
             public void run() {
                 doRestart("on request");
             }
@@ -2477,7 +2615,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private void doRestart(String why) {
         EqLog.i("restarting Android's audio server (" + why + ")");
-        restartAudio(null, "Android audio restarted. The EQ reconnects by itself.");
+        restartAudio(null, L.s(R.string.msg_restart_done));
     }
 
     /**
@@ -2488,7 +2626,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private boolean masterRefused(boolean on) {
         if (!busy && !restarting) return false;
         swMaster.setOn(!on, true);
-        overlay.show("Still working on the last action. Try again when it has finished.", Overlay.WARN);
+        overlay.show(L.s(R.string.msg_busy_retry), Overlay.WARN);
         return true;
     }
 
@@ -2499,8 +2637,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             return;
         }
         swMaster.setOn(true, false);
-        overlay.confirm("Turn EQ Engine off?", "The EQ, 48 kHz output and the high-quality converter stop now, and later starts "
-                + "are completely stock until you turn it back on here.", "Turn off", new Runnable() {
+        overlay.confirm(L.s(R.string.dlg_off_title), L.s(R.string.dlg_off_body), L.s(R.string.dlg_off_button), new Runnable() {
                     public void run() {
                         setMaster(false);
                     }
@@ -2524,26 +2661,26 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 saveNow();
             }
             crashShown = "";
-            rootAsync(ACT + " on", "EQ Engine is on. It loads at every start.", null);
+            rootAsync(ACT + " on", begin(R.string.op_on), L.s(R.string.msg_on), 0, null);
         } else {
             EqLog.i("turning EQ Engine off");
             turningOff = true;
             stopService(new Intent(this, EqService.class));
             engine.stop("turned off in the app");
-            rootAsync(ACT + " off", "EQ Engine is off. The next start is completely stock.", null);
+            rootAsync(ACT + " off", begin(R.string.op_off), L.s(R.string.msg_off), 0, null);
         }
     }
 
-    private void openFactory(String component, String name) {
+    private void openFactory(String component, String name, int failed) {
         EqLog.i("opening the factory " + name + " page (" + component + ")");
-        rootAsync(ACT + " open " + SS + component, null, name);
+        rootAsync(ACT + " open " + SS + component, null, failed, null);
     }
 
     private void startTrace() {
         if (traceEndsAt > System.currentTimeMillis()) return;
         traceEndsAt = System.currentTimeMillis() + (TRACE_SECONDS + 6) * 1000L;
         EqLog.i("audio trace started (" + TRACE_SECONDS + " s)");
-        overlay.show("Recording " + TRACE_SECONDS + " seconds. Change sound settings, volume or sources now.", Overlay.INFO);
+        final Op op = begin(R.string.op_trace, TRACE_SECONDS);
         final String cmd = ACT + " trace " + TRACE_SECONDS;
         new Thread(new Runnable() {
             public void run() {
@@ -2552,8 +2689,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 handler.post(new Runnable() {
                     public void run() {
                         traceEndsAt = 0;
-                        tell(out.contains("EQE_OK") ? "Audio trace saved. Save to USB > All logs copies it to the stick."
-                                : "The audio trace failed: " + lastLine(out), out.contains("EQE_OK") ? Overlay.OK : Overlay.ERROR);
+                        boolean ok = out.contains("EQE_OK");
+                        tell(op, ok ? L.s(R.string.msg_trace_saved) : L.s(R.string.msg_trace_failed, L.say(lastLine(out))),
+                                ok ? Overlay.OK : Overlay.ERROR);
                         refresh();
                     }
                 });
@@ -2571,12 +2709,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         withUsb(new Usb() {
             public void found(List<String> roots) {
                 if (roots.isEmpty()) {
-                    overlay.show("No USB stick is mounted. Plug one in (not the rescue stick) and tap again.", Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_no_stick), Overlay.WARN);
                     return;
                 }
                 shotAt = System.currentTimeMillis() + SHOT_SECONDS * 1000L;
                 refreshDiag();
-                overlay.show("Screenshot in " + SHOT_SECONDS + " s: switch to the screen you want now.", Overlay.INFO);
+                overlay.show(L.s(R.string.msg_shot_in, SHOT_SECONDS), Overlay.INFO);
                 EqLog.i("screenshot in " + SHOT_SECONDS + " s");
                 final String cmd = ACT + " shot '" + roots.get(0) + "' " + SHOT_SECONDS;
                 final Context app = getApplicationContext();
@@ -2592,8 +2730,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                                     if (l.startsWith("EQE_SHOT ")) name = l.substring(9);
                                 }
                                 boolean ok = out.contains("EQE_OK") && name != null;
-                                String msg = ok ? "EQ Engine: screenshot saved to the USB stick, " + name
-                                        : "EQ Engine: the screenshot failed (" + lastLine(out) + ")";
+                                String msg = ok ? L.s(R.string.msg_shot_saved, name)
+                                        : L.s(R.string.msg_shot_failed, L.say(lastLine(out)));
                                 EqLog.i(ok ? "screenshot saved: " + name : "screenshot failed: " + out.trim());
                                 android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show();
                                 if (resumed && page == DIAG) refreshDiag();
@@ -2609,14 +2747,21 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         void done(boolean ok, String out);
     }
 
-    /** Runs a root action off the main thread; okText (or "Opened <name>") pops up when it worked. */
-    private void rootAsync(final String cmd, final String okText, final String openedName) {
-        rootAsync(cmd, okText, openedName, null);
+    /** Runs a root action off the main thread; okText pops up when it worked, failed (0: msg_failed) when it did not. */
+    private void rootAsync(final String cmd, final String okText, final int failed, final Done after) {
+        rootAsync(cmd, null, okText, failed, after);
     }
 
-    private void rootAsync(final String cmd, final String okText, final String openedName, final Done after) {
-        if (busy) {
-            overlay.show("Still working on the last action.", Overlay.WARN);
+    /** True (and said) while another root action runs: asked before an operation's card is shown. */
+    private boolean refusedBusy() {
+        if (busy) overlay.show(L.s(R.string.msg_busy), Overlay.WARN);
+        return busy;
+    }
+
+    /** op: the operation's card, which turns into the result, or null. */
+    private void rootAsync(final String cmd, final Op op, final String okText, final int failed, final Done after) {
+        if (refusedBusy()) {
+            end(op);
             return;
         }
         busy = true;
@@ -2633,11 +2778,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                         busy = false;
                         turningOff = false;
                         boolean ok = out.contains("EQE_OK");
-                        if (out.contains("EQE_WAIT")) tell(lastLine(out), Overlay.WARN);
-                        else if (ok && okText != null) tell(okText, Overlay.OK);
-                        else if (!ok) tell((openedName != null ? "Couldn't open " + openedName + ": " : "That didn't work: ")
-                                + lastLine(out), Overlay.ERROR);
+                        if (out.contains("EQE_WAIT")) tell(op, L.say(lastLine(out)), Overlay.WARN);
+                        else if (ok && okText != null) tell(op, okText, Overlay.OK);
+                        else if (!ok) tell(op, L.s(failed != 0 ? failed : R.string.msg_failed, L.say(lastLine(out))), Overlay.ERROR);
                         if (after != null) after.done(ok, out);
+                        end(op);
                         refresh();
                     }
                 });
@@ -2687,16 +2832,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         withUsb(new Usb() {
             public void found(final List<String> roots) {
                 if (roots.isEmpty()) {
-                    overlay.show("No USB stick is mounted. Plug one in (not the rescue stick) and tap Report again.", Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_no_stick_report), Overlay.WARN);
                     return;
                 }
-                overlay.confirm("Make a car report?", "Play some music first (Android Auto, CarPlay, Bluetooth or USB). The report "
-                        + "records " + REPORT_SECONDS + " s of the audio system's log and measures the hardware link, then writes "
-                        + "one text file to the EQENGINE folder on the stick: what this car is, what EQ Engine finds on it, and the "
-                        + "audio log. Lines that could hold personal data (Bluetooth names and addresses, song details, location, "
-                        + "serial numbers, VIN) are left out, and the car maker's own files are not copied. Read it through before "
-                        + "you post it anywhere public.",
-                        "Make report", new Runnable() {
+                overlay.confirm(L.s(R.string.dlg_report_title), L.s(R.string.dlg_report_body, REPORT_SECONDS),
+                        L.s(R.string.dlg_report_button), new Runnable() {
                             public void run() {
                                 runReport(roots.get(0));
                             }
@@ -2708,17 +2848,18 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void runReport(String usb) {
         File log = EqLog.file();
         String appDir = log != null ? log.getParentFile().getAbsolutePath() : getFilesDir().getAbsolutePath();
+        if (refusedBusy()) return;
         EqLog.i("making a car report");
-        overlay.show("Making the car report (about " + (REPORT_SECONDS + 20) + " s). Keep the music playing.", Overlay.INFO);
-        rootAsync(ACT + " report '" + usb + "' '" + appDir + "' " + REPORT_SECONDS, null, null, new Done() {
+        final Op op = begin(R.string.op_report, REPORT_SECONDS + 20);
+        rootAsync(ACT + " report '" + usb + "' '" + appDir + "' " + REPORT_SECONDS, op, null, 0, new Done() {
             public void done(boolean ok, String out) {
                 if (!ok) return;
-                String name = null;
+                String name = "report_...txt";
                 for (String l : out.split("\n")) {
                     l = l.trim();
                     if (l.startsWith("EQE_REPORT ")) name = l.substring(11);
                 }
-                tell("Car report saved to the stick: EQENGINE/" + (name != null ? name : "report_...txt"), Overlay.OK);
+                tell(op, L.s(R.string.msg_report_saved, name), Overlay.OK);
             }
         });
     }
@@ -2727,15 +2868,15 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         withUsb(new Usb() {
             public void found(List<String> roots) {
                 if (roots.isEmpty()) {
-                    overlay.show("No USB stick is mounted. Plug one in (not the rescue stick) and tap Save again.", Overlay.WARN);
+                    overlay.show(L.s(R.string.msg_no_stick_save), Overlay.WARN);
                     return;
                 }
                 File log = EqLog.file();
                 String appDir = log != null ? log.getParentFile().getAbsolutePath() : getFilesDir().getAbsolutePath();
+                if (refusedBusy()) return;
                 EqLog.i("saving logs to USB");
-                overlay.show("Saving logs to USB (about 15 seconds)...", Overlay.INFO);
-                rootAsync(ACT + " save '" + roots.get(0) + "' '" + appDir + "' 1", "Logs saved to the USB stick, in the EQENGINE folder.",
-                        null);
+                rootAsync(ACT + " save '" + roots.get(0) + "' '" + appDir + "' 1",
+                        begin(R.string.op_logs), L.s(R.string.msg_logs_saved), 0, null);
             }
         });
     }
@@ -2784,7 +2925,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
         // events worth a pop-up
         boolean notListed = est.startsWith("Android doesn't list");
-        if (attached && !wasAttached && lastEngineState.length() > 0) overlay.show("EQ connected to all music.", Overlay.OK);
+        if (attached && !wasAttached && lastEngineState.length() > 0) overlay.show(L.s(R.string.msg_connected), Overlay.OK);
         // Both cases below are offered, never done unasked (the rear camera's service runs in the
         // audio server's process), and only inside EQ Engine's own screen (a pop-up over other apps
         // could cover the camera's picture):
@@ -2805,22 +2946,16 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             if (onRecently) {
                 onOfferedAt = nowMs;
                 EqLog.i("turned back on, but the audio server has the factory effects list: restart offered");
-                overlay.confirm("EQ Engine is on from the next car start",
-                        "Android's audio was started while EQ Engine was off and has the factory effects list. EQ Engine loads "
-                                + "at the next car start, or restart Android audio now to load it: a few seconds of silence. "
-                                + "Parked only, never while reversing (the camera service restarts too).",
-                        "Restart audio", new Runnable() {
+                overlay.confirm(L.s(R.string.dlg_on_title), L.s(R.string.dlg_on_body),
+                        L.s(R.string.dlg_restart_audio), new Runnable() {
                     public void run() {
                         doRestart("after turning back on, the audio server had the factory effects list");
                     }
                 });
             } else {
                 EqLog.i("this start's audio server read the factory effects list before the overlay: restart offered");
-                overlay.confirm("EQ Engine is not active this start",
-                        "Android's audio started a moment before EQ Engine and read the factory effects list, so the EQ, EQ "
-                                + "Engine's converter and 48 kHz output are not in it. Restart Android audio once to load them: a "
-                                + "few seconds of silence. Parked only, never while reversing (the camera service restarts too).",
-                        "Restart audio", new Runnable() {
+                overlay.confirm(L.s(R.string.dlg_late_title), L.s(R.string.dlg_late_body),
+                        L.s(R.string.dlg_restart_audio), new Runnable() {
                     public void run() {
                         doRestart("the audio server read the factory effects list before the overlay");
                     }
@@ -2828,15 +2963,15 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         }
         if (!attached && !est.equals(lastEngineState) && notListed && n.justInstalled)
-            overlay.show(JUST_INSTALLED, Overlay.INFO);
+            overlay.show(L.s(R.string.msg_just_installed), Overlay.INFO);
         else if (!attached && !est.equals(lastEngineState) && (notListed && !n.lateList && !onRecently || est.startsWith("attaching failed")
                 || est.startsWith("unexpected")))
-            overlay.show(est, Overlay.WARN);
+            overlay.show(L.say(est), Overlay.WARN);
         crashCheck(bs);
         wasAttached = attached;
         lastEngineState = est;
         OutState os = n.out;
-        if (os.urgent() && !os.note.equals(lastOutWarn)) overlay.show(cap(os.note), Overlay.WARN);
+        if (os.urgent() && !os.note.equals(lastOutWarn)) overlay.show(cap(L.say(os.note)), Overlay.WARN);
         lastOutWarn = os.urgent() ? os.note : "";
 
         // EQ Engine was turned back on: make sure the service runs
@@ -2871,10 +3006,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         String st = bs.state();
         String reason = bs.get("reason");
         boolean applied = "applied".equals(st);
-        tile(0, st.length() == 0 ? (snap.read ? "No status yet" : "-") : cap(st) + (applied && "1".equals(bs.get("good")) ? ", confirmed" : ""),
-                (applied ? "Effects list in place · strikes " + bs.get("strikes") : cap(reason))
-                        + "\nUnexpected restarts " + bs.get("unexpected_restarts") + " · service "
-                        + ("1".equals(bs.get("service")) ? "started" : "not started yet"));
+        tile(0, st.length() == 0 ? (snap.read ? L.s(R.string.status_boot_none) : "-")
+                        : applied && "1".equals(bs.get("good")) ? L.s(R.string.status_boot_good) : cap(L.say(st)),
+                (applied ? L.s(R.string.status_boot_in_place) + " · " + L.s(R.string.status_boot_strikes, bs.get("strikes"))
+                        : cap(L.say(reason))) + "\n" + L.s(R.string.status_boot_restarts, bs.get("unexpected_restarts")) + " · "
+                        + L.s("1".equals(bs.get("service")) ? R.string.status_boot_service_on : R.string.status_boot_service_off));
         long since = engine.attachedAt();
         boolean waitInstall = !engine.attached() && snap.justInstalled && engine.state().startsWith("Android doesn't list");
         // CarPlay's music through the CarPlay watch's EQ (0.7.3)
@@ -2882,77 +3018,84 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean cpPlay = CarPlayEq.playing(cpv);
         // 0.8.2: with the EQ switch off, Loudness and Positional Sound can still play
         boolean rest = !s.eqOn && s.restSet(5) && (cpPlay ? Engine.restLib(CarPlayEq.lib(cpv)) : engine.restFilter());
-        tile(1, cpPlay ? (CarPlayEq.why(cpv) != CarPlayEq.WHY_NONE || !s.eqOn && !rest ? "CarPlay, EQ off for now"
-                                : rest ? "CarPlay, EQ switch off" : "On CarPlay's music")
-                        : engine.attached() ? (s.eqOn ? "On all music" : rest ? "On all music, EQ off" : "Connected, EQ off")
-                        : waitInstall ? "Restart the car" : "Not connected",
-                (since > 0 ? "Since " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(since))
-                        : waitInstall ? "Just installed: Android's audio loads EQ Engine at the next start" : cap(engine.state()))
-                        + "\n" + (s.expert ? "Expert, " : "") + s.name() + ", preamp " + EqSettings.db(s.preamp) + " dB"
-                        + (engine.olderFilter() ? " · previous filter until the next car start" : ""));
+        tile(1, L.s(cpPlay ? (CarPlayEq.why(cpv) != CarPlayEq.WHY_NONE || !s.eqOn && !rest ? R.string.status_eq_carplay_off_now
+                                : rest ? R.string.status_eq_carplay_rest : R.string.status_eq_carplay)
+                        : engine.attached() ? (s.eqOn ? R.string.status_eq_all
+                                : rest ? R.string.status_eq_all_rest : R.string.status_eq_off)
+                        : waitInstall ? R.string.status_eq_restart_car : R.string.status_eq_not_connected),
+                (since > 0 ? L.s(R.string.status_eq_since, new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(since)))
+                        : waitInstall ? L.s(R.string.status_eq_just_installed) : cap(L.say(engine.state())))
+                        + "\n" + L.s(s.expert ? R.string.status_eq_expert_line : R.string.status_eq_easy_line, L.say(s.name()),
+                                EqSettings.db(s.preamp))
+                        + (engine.olderFilter() ? " · " + L.s(R.string.status_eq_previous) : ""));
         int[] x = engine.stats();
         ConvState cv = convStateNow();
         String q = cv.now();
         String[] vq = convStatus(cv, converter());
         OutState o = snap.out;
         if (cpPlay) {
-            tile(2, "CarPlay, " + rateName(CarPlayEq.rate(cpv)), "Through EQ Engine in the CarPlay app,\nunconverted");
+            tile(2, L.s(R.string.status_out_carplay, rateName(CarPlayEq.rate(cpv))), L.s(R.string.status_out_through));
         } else if (o.other()) {
-            boolean cp = "CarPlay".equals(ownerName(o.owner));
+            boolean cp = isCarPlay(o.owner);
             int lr = 0;
             try {
                 lr = Integer.parseInt(o.linkRate);
             } catch (NumberFormatException ignored) {
             }
-            tile(2, cp ? (lr > 0 ? "CarPlay, " + rateName(lr) : "CarPlay has the link") : ownerName(o.owner) + " has the link",
-                    !cp ? "It plays to the speakers itself,\nso EQ Engine can't process it"
-                            : !s.cpEq ? "Without EQ Engine:\nEQ on CarPlay is off (Settings)"
-                            : "on".equals(snap.cpw.state) ? "Without EQ Engine for now"
-                            : "Without EQ Engine until\nthe next car start");
+            tile(2, cp ? (lr > 0 ? L.s(R.string.status_out_carplay, rateName(lr)) : L.s(R.string.status_out_carplay_link))
+                            : L.s(R.string.status_out_has_link, ownerName(o.owner)),
+                    L.s(!cp ? R.string.status_out_cannot : !s.cpEq ? R.string.status_out_cp_off
+                            : "on".equals(snap.cpw.state) ? R.string.status_out_cp_for_now : R.string.status_out_cp_until));
         } else if (o.at48()) {
             // checked only once the keeper has counted the link's frames (fps= empty until then)
             boolean measured = o.fps.length() > 0;
-            tile(2, restarting ? "Switching" : measured ? "48 kHz, unconverted" : "48 kHz, checking",
-                    "Link " + o.link + (measured ? " measured " + o.fps + " frames/s" : ": speed checked when music plays")
-                            + "\nOther rates: " + convName(q));
+            tile(2, L.s(restarting ? R.string.status_out_switching : measured ? R.string.status_out_48 : R.string.status_out_48_checking),
+                    (measured ? L.s(R.string.status_out_link_measured, o.link, o.fps) : L.s(R.string.status_out_link_later, o.link))
+                            + "\n" + L.s(R.string.status_out_other_rates, convShown(q)));
         } else {
-            tile(2, restarting ? "Switching" : "44.1 kHz, " + ("4".equals(q) ? "very high" : "3".equals(q) ? "high" : "0".equals(q) ? "stock" : convName(q)),
-                    (cv.byTables ? "Confirmed: EQ Engine's tables are converting"
-                            : cv.confirmed != null ? "Audio server confirmed at " + cv.confirmedAt : "Not used yet by this audio server")
+            tile(2, restarting ? L.s(R.string.status_out_switching) : "4".equals(q) ? L.s(R.string.status_out_44_vhq)
+                            : "3".equals(q) ? L.s(R.string.status_out_44_high) : "0".equals(q) ? L.s(R.string.status_out_44_stock)
+                            : L.s(R.string.status_out_44_other, convShown(q)),
+                    (cv.byTables ? L.s(R.string.status_out_tables)
+                            : cv.confirmed != null ? L.s(R.string.status_out_confirmed, cv.confirmedAt) : L.s(R.string.status_out_not_used))
                             + "\n" + (cv.confirmed != null && cv.pending != null && !cv.pending.equals(cv.confirmed)
-                            ? "Next audio restart: " + convName(cv.pending)
-                            : rate48() && swMaster.isOn() ? "48 kHz: " + outLine(o)
-                            : vq[0] != null ? vq[0] : "Converts Android Auto's 48 kHz audio"));
+                            ? L.s(R.string.status_out_next_restart, convShown(cv.pending))
+                            : rate48() && swMaster.isOn() ? L.s(R.string.status_out_48_line, outLine(o))
+                            : vq[0] != null ? vq[0] : L.s(R.string.status_out_converts)));
         }
         if (cpPlay) {
             int[] pr = CarPlayEq.processing(cpv), lv = CarPlayEq.level(cpv);
             double bufUs = CarPlayEq.rate(cpv) > 0 ? pr[2] * 1e6 / CarPlayEq.rate(cpv) : 0;
-            tile(3, String.format(Locale.US, "%.1f%% of real time", bufUs > 0 ? pr[0] / 10.0 / bufUs : 0),
-                    String.format(Locale.US, "%.2f ms per %.0f ms buffer (max %.2f ms)\nCarPlay, %d Hz stereo, audio flowing",
-                            pr[0] / 1e6, bufUs / 1000, pr[1] / 1e6, CarPlayEq.rate(cpv)));
+            tile(3, L.s(R.string.status_proc, f1(bufUs > 0 ? pr[0] / 10.0 / bufUs : 0)),
+                    L.s(R.string.status_proc_ms, f2(pr[0] / 1e6), f0(bufUs / 1000), f2(pr[1] / 1e6)) + "\n" + L.s(R.string.common_carplay)
+                            + ", " + L.s(R.string.status_proc_stereo, CarPlayEq.rate(cpv)) + ", " + L.s(R.string.status_proc_flowing));
             int mg = CarPlayEq.minGain(cpv);
-            tile(4, lv[3] <= -10000 ? "Silent" : String.format(Locale.US, "Average %.1f dBFS", lv[3] / 100.0),
-                    "Peak out " + Engine.dbfsShort(lv[2]) + " dBFS (CarPlay)\nArrived clipped " + CarPlayEq.arrivedClipped(cpv)
-                            + " · guard " + (mg >= 9999 ? "idle" : String.format(Locale.US, "%.1f dB", 20 * Math.log10(mg / 10000.0))));
+            tile(4, lv[3] <= -10000 ? L.s(R.string.status_lev_silent) : L.s(R.string.status_lev_average, f1(lv[3] / 100.0)),
+                    L.s(R.string.status_lev_peak_carplay, L.say(Engine.dbfsShort(lv[2]))) + "\n"
+                            + L.s(R.string.status_lev_clipped, CarPlayEq.arrivedClipped(cpv)) + " · " + guardText(mg));
         } else if (x == null) {
-            tile(3, "-", "No numbers while the EQ is not connected");
+            tile(3, "-", L.s(R.string.status_proc_none));
             tile(4, "-", "");
         } else {
             double bufUs = x[1] > 0 ? x[4] * 1e6 / x[1] : 0;
-            tile(3, String.format(Locale.US, "%.1f%% of real time", bufUs > 0 ? x[9] / 10.0 / bufUs : 0),
-                    String.format(Locale.US, "%.2f ms per %.0f ms buffer (max %.2f ms)\n%d Hz %s, %s", x[9] / 1e6, bufUs / 1000, x[10] / 1e6,
-                            x[1], x[2] == 3 ? "stereo" : "ch 0x" + Integer.toHexString(x[2]),
-                            x[13] < 0 ? "no audio yet" : x[13] > 1500 ? "no audio for " + (x[13] / 1000) + " s" : "audio flowing"));
+            tile(3, L.s(R.string.status_proc, f1(bufUs > 0 ? x[9] / 10.0 / bufUs : 0)),
+                    L.s(R.string.status_proc_ms, f2(x[9] / 1e6), f0(bufUs / 1000), f2(x[10] / 1e6)) + "\n"
+                            + (x[2] == 3 ? L.s(R.string.status_proc_stereo, x[1])
+                                    : L.s(R.string.status_proc_channels, x[1], Integer.toHexString(x[2]))) + ", "
+                            + (x[13] < 0 ? L.s(R.string.status_proc_no_audio_yet)
+                                    : x[13] > 1500 ? L.s(R.string.status_proc_no_audio_for, x[13] / 1000)
+                                    : L.s(R.string.status_proc_flowing)));
             // average (RMS) level moves with the music; the input's peaks are at full scale on this car
-            tile(4, x[25] <= -10000 ? "Silent" : String.format(Locale.US, "Average %.1f dBFS", x[25] / 100.0),
-                    "Peaks: in " + Engine.dbfsShort(Math.max(x[11], x[12])) + ", out " + Engine.dbfsShort(x[16]) + " dBFS"
-                            + "\nArrived clipped " + x[27] + " · guard "
-                            + (x[17] >= 9999 ? "idle" : String.format(Locale.US, "%.1f dB", 20 * Math.log10(x[17] / 10000.0))));
+            tile(4, x[25] <= -10000 ? L.s(R.string.status_lev_silent) : L.s(R.string.status_lev_average, f1(x[25] / 100.0)),
+                    L.s(R.string.status_lev_peaks, L.say(Engine.dbfsShort(Math.max(x[11], x[12]))), L.say(Engine.dbfsShort(x[16]))) + "\n"
+                            + L.s(R.string.status_lev_clipped, x[27]) + " · " + guardText(x[17]));
         }
-        tile(5, engine.isRunning() ? "Service running" : "Service stopped",
-                "EQ Engine " + VERSION + " · log " + (s.detailedLog ? "detailed" : "normal") + "\nFilter "
-                        + (x != null ? Integer.toHexString(x[19]) : "-") + " · " + (x != null && x[23] == 1 ? "processing" : "bit-exact path"));
-        setText(logLevel, s.detailedLog ? "Detailed" : "Normal");
+        tile(5, L.s(engine.isRunning() ? R.string.status_app_running : R.string.status_app_stopped),
+                L.s(R.string.app_name) + " " + VERSION + " · "
+                        + L.s(s.detailedLog ? R.string.status_app_log_detailed : R.string.status_app_log_normal) + "\n"
+                        + L.s(R.string.status_app_filter, x != null ? Integer.toHexString(x[19]) : "-") + " · "
+                        + L.s(x != null && x[23] == 1 ? R.string.status_app_processing : R.string.status_app_bit_exact));
+        setText(logLevel, L.s(s.detailedLog ? R.string.status_log_detailed : R.string.status_log_normal));
         int lv = EqLog.version();
         if (lv != logVersion) {
             logVersion = lv;
@@ -2960,28 +3103,60 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
     }
 
+    private static String guardText(int minGain) {
+        return minGain >= 9999 ? L.s(R.string.status_lev_guard_idle)
+                : L.s(R.string.status_lev_guard, f1(20 * Math.log10(minGain / 10000.0)));
+    }
+
+    private static String f0(double v) {
+        return String.format(Locale.US, "%.0f", v);
+    }
+
+    private static String f1(double v) {
+        return String.format(Locale.US, "%.1f", v);
+    }
+
+    private static String f2(double v) {
+        return String.format(Locale.US, "%.2f", v);
+    }
+
     private void refreshDiag() {
         long left = (traceEndsAt - System.currentTimeMillis()) / 1000;
         if (traceEndsAt > 0 && left > 0) {
-            setText(traceStatus, "Recording... " + Math.max(0, left - 6) + " s left");
+            setText(traceStatus, L.s(R.string.diag_trace_left, Math.max(0, left - 6)));
             traceStatus.setTextColor(Ui.SECONDARY);
             traceBtn.setEnabled(false);
         } else {
             traceBtn.setEnabled(true);
             String last = snap.lastTrace;
-            setText(traceStatus, last == null ? "No trace recorded yet." : "Last trace: " + last);
+            setText(traceStatus, last == null ? L.s(R.string.diag_trace_none) : L.s(R.string.diag_trace_last, last));
             traceStatus.setTextColor(Ui.ON_SURFACE_VAR);
         }
-        setText(traceInfo, snap.alsa == null ? "" : "ALSA mixer: " + snap.alsa);
+        setText(traceInfo, snap.alsa == null ? "" : L.s(R.string.diag_alsa, snap.alsa));
         long shotLeft = (shotAt - System.currentTimeMillis() + 999) / 1000;
         shotBtn.setEnabled(shotLeft <= 0);
-        setText(shotBtn, shotLeft > 0 ? "In " + shotLeft + " s" : "In " + SHOT_SECONDS + " s");
+        setText(shotBtn, L.s(R.string.diag_shot_in, shotLeft > 0 ? shotLeft : SHOT_SECONDS));
         syncCpwViews();
     }
 
     private void tile(int i, String value, String detail) {
         setText(tileValue[i], value);
         setText(tileDetail[i], detail);
+        fitTile(tileDetail[i], detail);
+    }
+
+    /** A Status tile's details: two lines at their size, else (0.8.4) three smaller ones, so that the second part is seen. */
+    private void fitTile(TextView d, String text) {
+        if (d.getWidth() <= 0) return;
+        android.graphics.Paint p = new android.graphics.Paint();
+        p.set(d.getPaint());
+        p.setTextSize(14.5f * getResources().getDisplayMetrics().scaledDensity);
+        int lines = 0;
+        // (an estimate: a line wraps a little before it is full)
+        for (String l : text.split("\n")) lines += (int) Math.ceil(Math.max(1f, p.measureText(l)) / (d.getWidth() * 0.97f));
+        boolean small = lines > 2;
+        d.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, small ? 12.4f : 14.5f);
+        d.setLineSpacing(0, small ? 1f : 1.1f);
     }
 
     /** Sets the text only when it changed (setText alone lays the view out again). */
@@ -3054,7 +3229,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     /** The EQ page's header: the title with the preset line under it (the header holds its switches). */
     private LinearLayout header(String title, String sub, TextView[] subOut) {
-        LinearLayout h = new LinearLayout(this);
+        LinearLayout h = new FitRow(this);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout t = new LinearLayout(this);
@@ -3075,7 +3250,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
      * up), which leaves more height for the page. Buttons added to it go on the right.
      */
     private LinearLayout headerLine(String title, String sub) {
-        LinearLayout h = new LinearLayout(this);
+        LinearLayout h = new FitRow(this);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout t = new LinearLayout(this);
@@ -3099,6 +3274,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private void headerSwitch(LinearLayout h, String label, final MSwitch sw) {
         h.addView(new View(this), lp(dp(20), 1, 0));
         TextView t = Ui.text(this, label, 18, Ui.ON_SURFACE, true);
+        if (L.longer()) t.setSingleLine(true);
         t.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 sw.performClick();
@@ -3111,10 +3287,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private View buildEqPage() {
         LinearLayout pg = pageLayout();
         TextView[] sub = new TextView[1];
-        LinearLayout h = header("Equalizer", "", sub);
+        LinearLayout h = header(L.s(R.string.eq_title), "", sub);
         eqSubtitle = sub[0];
         // Easy | Expert (0.6.11; Auto is under the preamp slider now)
-        modeSeg = new Ui.Seg(this, new String[] {"Easy", "Expert"}, new Ui.Seg.Listener() {
+        modeSeg = new Ui.Seg(this, new String[] {L.s(R.string.eq_easy), L.s(R.string.eq_expert)}, new Ui.Seg.Listener() {
             public void onPick(int i) {
                 setMode(i == 1);
             }
@@ -3126,21 +3302,21 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 setLive(on);
             }
         });
-        headerSwitch(h, "Live", swLive);
+        headerSwitch(h, L.s(R.string.eq_live), swLive);
         eqGuard = new MSwitch(this);
         eqGuard.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setGuard(on);
             }
         });
-        headerSwitch(h, "Clip guard", eqGuard);
+        headerSwitch(h, L.s(R.string.eq_guard), eqGuard);
         eqSwitch = new MSwitch(this);
         eqSwitch.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setEq(on);
             }
         });
-        headerSwitch(h, "EQ", eqSwitch);
+        headerSwitch(h, L.s(R.string.eq_switch), eqSwitch);
         pg.addView(h, lp(MATCH, dp(52), 0));
 
         FrameLayout body = new FrameLayout(this);
@@ -3176,10 +3352,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
         // the bottom row, the same in both modes: Flat | User 1-4 | Curves on USB (in the middle of
         // the free space) and, on the right, Expert's band buttons, then Undo
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row = new FitRow(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        flatChip = Ui.chip(this, "Flat", new View.OnClickListener() {
+        flatChip = Ui.chip(this, L.s(R.string.eq_flat), new View.OnClickListener() {
             public void onClick(View v) {
                 doFlat();
             }
@@ -3188,7 +3364,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         row.addView(separator(), separatorLp());
         for (int i = 0; i < EqSettings.USER_SLOTS; i++) {
             final int slot = i + 1;
-            TextView c = Ui.chip(this, "User " + slot, new View.OnClickListener() {
+            TextView c = Ui.chip(this, L.s(R.string.eq_user, slot), new View.OnClickListener() {
                 public void onClick(View v) {
                     loadUser(slot);
                 }
@@ -3206,13 +3382,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
         row.addView(separator(), separatorLp());
         row.addView(new View(this), lp(0, 1, 1f));
-        row.addView(Ui.chip(this, "Curves on USB", new View.OnClickListener() {
+        row.addView(Ui.chip(this, L.s(R.string.eq_curves), new View.OnClickListener() {
             public void onClick(View v) {
                 askCurves();
             }
         }), lp(WRAP, dp(42), 0));
         row.addView(new View(this), lp(0, 1, 1f));
-        addBandBtn = chipButton("+ Add band", true, new View.OnClickListener() {
+        addBandBtn = chipButton(L.s(R.string.eq_add_band), true, new View.OnClickListener() {
             public void onClick(View v) {
                 addBand();
             }
@@ -3220,7 +3396,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         LinearLayout.LayoutParams al = lp(WRAP, dp(42), 0);
         al.setMargins(0, 0, dp(8), 0);
         row.addView(addBandBtn, al);
-        delBandBtn = chipButton("Delete band", false, new View.OnClickListener() {
+        delBandBtn = chipButton(L.s(R.string.eq_delete_band), false, new View.OnClickListener() {
             public void onClick(View v) {
                 deleteBand();
             }
@@ -3232,7 +3408,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         LinearLayout.LayoutParams dl = lp(WRAP, dp(42), 0);
         dl.setMargins(0, 0, dp(16), 0);
         row.addView(delBandBtn, dl);
-        undoBtn = Ui.chip(this, "Undo", new View.OnClickListener() {
+        undoBtn = Ui.chip(this, L.s(R.string.eq_undo), new View.OnClickListener() {
             public void onClick(View v) {
                 doUndo();
             }
@@ -3293,7 +3469,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         card.setBackground(Ui.round(Ui.SURFACE, dp(16)));
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         // row 1: the previous band, "Band 3 of 7", the next band
-        LinearLayout r1 = new LinearLayout(this);
+        LinearLayout r1 = new FitRow(this);
         r1.setOrientation(LinearLayout.HORIZONTAL);
         r1.setGravity(Gravity.CENTER_VERTICAL);
         bandPrev = smallButton("◀", new View.OnClickListener() {
@@ -3307,7 +3483,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         bandTitle.setSingleLine(true);
         r1.addView(bandTitle, lp(0, WRAP, 1f));
         // 0.7.8: the band's channel, tapped through L+R, Mid and Side (no room for a row of its own)
-        chChip = Ui.chip(this, EqSettings.CH_NAMES[0], new View.OnClickListener() {
+        chChip = Ui.chip(this, L.say(EqSettings.CH_NAMES[0]), new View.OnClickListener() {
             public void onClick(View v) {
                 cycleChannel();
             }
@@ -3331,11 +3507,11 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.addView(new View(this), lp(1, 0, 1f));
-        LinearLayout r2 = new LinearLayout(this);
+        LinearLayout r2 = new FitRow(this);
         r2.setOrientation(LinearLayout.HORIZONTAL);
         for (int t = 1; t <= 4; t++) {
             final int type = t;
-            TextView c = Ui.chip(this, EqSettings.X_TYPES[t], new View.OnClickListener() {
+            TextView c = Ui.chip(this, L.say(EqSettings.X_TYPES[t]), new View.OnClickListener() {
                 public void onClick(View v) {
                     setType(type);
                 }
@@ -3354,7 +3530,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         rows.addView(r2, lp(MATCH, dp(36), 0));
         rows.addView(new View(this), lp(1, 0, 1f));
         TextView[] fv = new TextView[3];
-        rows.addView(valueRow("Frequency", "tap to type", fv, new View.OnClickListener() {
+        rows.addView(valueRow(L.s(R.string.xp_frequency), L.s(R.string.xp_frequency_hint), fv, new View.OnClickListener() {
             public void onClick(View v) {
                 stepFreq(-1);
             }
@@ -3373,7 +3549,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         });
         rows.addView(new View(this), lp(1, 0, 1f));
         TextView[] gv = new TextView[3];
-        rows.addView(valueRow("Gain", null, gv, new View.OnClickListener() {
+        rows.addView(valueRow(L.s(R.string.xp_gain), null, gv, new View.OnClickListener() {
             public void onClick(View v) {
                 stepGain(-1);
             }
@@ -3387,12 +3563,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gainPlus = gv[2];
         rows.addView(new View(this), lp(1, 0, 1f));
         // row 5: Width, its value, and the slider
-        LinearLayout r5 = new LinearLayout(this);
+        LinearLayout r5 = new FitRow(this);
         r5.setOrientation(LinearLayout.HORIZONTAL);
         r5.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout wl = new LinearLayout(this);
         wl.setOrientation(LinearLayout.VERTICAL);
-        wl.addView(Ui.text(this, "Width", 15, Ui.ON_SURFACE_VAR, false));
+        wl.addView(Ui.text(this, L.s(R.string.xp_width), 15, Ui.ON_SURFACE_VAR, false));
         LinearLayout wv = new LinearLayout(this);
         wv.setOrientation(LinearLayout.HORIZONTAL);
         wv.setGravity(Gravity.BOTTOM);
@@ -3413,8 +3589,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         rows.addView(r5, lp(MATCH, dp(51), 0));
         below.addView(rows, new FrameLayout.LayoutParams(MATCH, MATCH));
         bandRows = rows;
-        bandEmpty = Ui.text(this, "No bands yet. Add one with + Add band below; each band is a dot on the curve to drag.",
-                17, Ui.ON_SURFACE_VAR, false);
+        bandEmpty = Ui.text(this, L.s(R.string.xp_empty), 17, Ui.ON_SURFACE_VAR, false);
         bandEmpty.setPadding(dp(4), dp(24), dp(4), 0);
         bandEmpty.setLineSpacing(0, 1.15f);
         below.addView(bandEmpty, new FrameLayout.LayoutParams(MATCH, WRAP));
@@ -3452,7 +3627,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     /** A band card row: the label, the value (and a hint), and - / + on the right. out = {value, -, +}. */
     private LinearLayout valueRow(String label, String hint, TextView[] out, View.OnClickListener minus, View.OnClickListener plus) {
-        LinearLayout r = new LinearLayout(this);
+        LinearLayout r = new FitRow(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout l = new LinearLayout(this);
@@ -3496,43 +3671,56 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private View buildSettingsPage() {
         LinearLayout pg = pageLayout();
-        pg.addView(headerLine("Settings", "Sound processing and EQ Engine itself"), lp(MATCH, dp(HEADER_DP), 0));
+        LinearLayout h = headerLine(L.s(R.string.set_title), L.s(R.string.set_sub));
+        h.addView(Ui.text(this, L.s(R.string.set_language), 16, Ui.ON_SURFACE_VAR, false));
+        h.addView(new View(this), lp(dp(12), 1, 0));
+        langBtn = Ui.button(this, "", Ui.OUTLINED, new View.OnClickListener() {
+            public void onClick(View v) {
+                askLanguage(false);
+            }
+        });
+        h.addView(langBtn, lp(WRAP, dp(HEADER_BUTTON_DP), 0));
+        Ui.DownIcon down = new Ui.DownIcon(Ui.PRIMARY);
+        down.setBounds(0, 0, dp(10), dp(10));
+        langBtn.setCompoundDrawables(null, null, down, null);
+        langBtn.setCompoundDrawablePadding(dp(9));
+        syncLanguageView();
+        pg.addView(h, lp(MATCH, dp(HEADER_DP), 0));
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
         cols.setPadding(0, dp(10), 0, 0);
         pg.addView(scroller(cols), lp(MATCH, 0, 1f));
 
-        LinearLayout sound = Ui.card(this, "Sound");
+        LinearLayout sound = Ui.card(this, L.s(R.string.set_sound));
         swEq = new MSwitch(this);
         swEq.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setEq(on);
             }
         });
-        sound.addView(Ui.switchRow(this, "Equalizer", "Off: Loudness and Positional Sound keep playing", swEq));
+        sound.addView(Ui.switchRow(this, L.s(R.string.set_eq), L.s(R.string.set_eq_sub), swEq));
         swGuard = new MSwitch(this);
         swGuard.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setGuard(on);
             }
         });
-        sound.addView(Ui.switchRow(this, "Clip guard", "Catches peaks that boosts push past full scale", swGuard));
+        sound.addView(Ui.switchRow(this, L.s(R.string.set_guard), L.s(R.string.set_guard_sub), swGuard));
         swRate48 = new MSwitch(this);
         swRate48.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setRate48(on);
             }
         });
-        LinearLayout r48 = Ui.switchRow(this, "48 kHz output", "Android Auto's music without conversion. Checked every time; "
-                + "falls back to 44.1 kHz", swRate48);
+        LinearLayout r48 = Ui.switchRow(this, L.s(R.string.set_rate48), L.s(R.string.set_rate48_sub), swRate48);
         rate48Sub = (TextView) ((LinearLayout) r48.getChildAt(0)).getChildAt(1);
         sound.addView(r48);
         // the converter: three chips with its status underneath
-        LinearLayout chips = new LinearLayout(this);
+        LinearLayout chips = new FitRow(this);
         chips.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < 3; i++) {
             final String q = CONV_Q[i];
-            convChips[i] = Ui.chip(this, CONV_LABEL[i], new View.OnClickListener() {
+            convChips[i] = Ui.chip(this, L.s(CONV_LABEL[i]), new View.OnClickListener() {
                 public void onClick(View v) {
                     askConverter(q);
                 }
@@ -3541,7 +3729,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             cl.setMargins(i == 0 ? 0 : dp(8), 0, 0, 0);
             chips.addView(convChips[i], cl);
         }
-        LinearLayout convRow = Ui.actionRow(this, "Audio converter", null, chips);
+        LinearLayout convRow = Ui.actionRow(this, L.s(R.string.set_conv), null, chips);
         sound.addView(convRow);
         convLine = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
         convLine.setLineSpacing(0, 1.1f);
@@ -3552,7 +3740,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         cols.addView(sound, lp(0, WRAP, 1.1f));
         cols.addView(new View(this), lp(dp(16), 1, 0));
 
-        LinearLayout eng = Ui.card(this, "EQ Engine");
+        LinearLayout eng = Ui.card(this, L.s(R.string.app_name));
         swMaster = new MSwitch(this);
         swMaster.setOn(true, false);
         swMaster.setListener(new MSwitch.Listener() {
@@ -3560,7 +3748,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 askMaster(on);
             }
         });
-        eng.addView(Ui.switchRow(this, "EQ Engine", "Loads at every start. Off = stock audio", swMaster));
+        eng.addView(Ui.switchRow(this, L.s(R.string.app_name), L.s(R.string.set_master_sub), swMaster));
         // EQ on CarPlay (0.7.4: on by default; one switch for the layer in the CarPlay app and its EQ)
         swCp = new MSwitch(this);
         swCp.setOn(s.cpEq, false);
@@ -3569,32 +3757,32 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 setCarPlay(on);
             }
         });
-        LinearLayout cpRow = Ui.switchRow(this, "EQ on CarPlay", "", swCp);
+        LinearLayout cpRow = Ui.switchRow(this, L.s(R.string.set_cp), "", swCp);
         cpSub = (TextView) ((LinearLayout) cpRow.getChildAt(0)).getChildAt(1);
         eng.addView(cpRow);
-        eng.addView(Ui.actionRow(this, "Restart Android audio", "A few seconds of silence. Parked only",
-                Ui.button(this, "Restart", Ui.TONAL, new View.OnClickListener() {
+        eng.addView(Ui.actionRow(this, L.s(R.string.set_restart), L.s(R.string.set_restart_sub),
+                Ui.button(this, L.s(R.string.set_restart_button), Ui.TONAL, new View.OnClickListener() {
                     public void onClick(View v) {
                         askRestart();
                     }
                 })));
-        eng.addView(Ui.actionRow(this, "Factory sound settings", "The car's own tone, fader and balance. Set Bass, Midrange "
-                + "and Treble to Center so EQ Engine is the only tone control",
-                Ui.button(this, "Open", Ui.TONAL, new View.OnClickListener() {
+        eng.addView(Ui.actionRow(this, L.s(R.string.set_factory), L.s(R.string.set_factory_sub),
+                Ui.button(this, L.s(R.string.set_factory_open), Ui.TONAL, new View.OnClickListener() {
                     public void onClick(View v) {
-                        openFactory(".sound.AudioTune", "sound settings");
+                        openFactory(".sound.AudioTune", "sound settings", R.string.msg_open_failed);
                     }
                 })));
         cols.addView(eng, lp(0, WRAP, 1f));
         return pg;
     }
 
-    private static final String[] TILE_NAMES = {"Boot Step", "EQ Filter", "Output", "Processing", "Levels", "App"};
+    private static final int[] TILE_NAMES = {R.string.status_tile_boot, R.string.status_tile_filter, R.string.status_tile_output,
+            R.string.status_tile_processing, R.string.status_tile_levels, R.string.status_tile_app};
 
     private View buildStatusPage() {
         LinearLayout pg = pageLayout();
-        LinearLayout h = headerLine("Status", "What the boot step and the filter report");
-        headerButton(h, "Diagnostics", Ui.TONAL, new View.OnClickListener() {
+        LinearLayout h = headerLine(L.s(R.string.status_title), L.s(R.string.status_sub));
+        headerButton(h, L.s(R.string.diag_title), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 showPage(DIAG);
             }
@@ -3616,15 +3804,15 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 LinearLayout t = new LinearLayout(this);
                 t.setOrientation(LinearLayout.VERTICAL);
                 t.setBackground(Ui.round(Ui.SURFACE, dp(14)));
-                t.setPadding(dp(14), dp(8), dp(14), dp(6));
-                t.addView(Ui.text(this, TILE_NAMES[i], 15, Ui.ON_SURFACE_VAR, false));
+                t.setPadding(dp(14), dp(7), dp(14), dp(3));
+                t.addView(Ui.text(this, L.s(TILE_NAMES[i]), 14, Ui.ON_SURFACE_VAR, false));
                 tileValue[i] = Ui.text(this, "-", 21, Ui.ON_SURFACE, true);
-                tileValue[i].setPadding(0, dp(3), 0, dp(3));
+                tileValue[i].setPadding(0, dp(1), 0, dp(2));
                 tileValue[i].setSingleLine(true);
                 tileValue[i].setEllipsize(TextUtils.TruncateAt.END);
                 t.addView(tileValue[i]);
                 tileDetail[i] = Ui.text(this, "", 14.5f, Ui.ON_SURFACE_VAR, false);
-                tileDetail[i].setMaxLines(2);
+                tileDetail[i].setMaxLines(3);
                 tileDetail[i].setEllipsize(TextUtils.TruncateAt.END);
                 tileDetail[i].setLineSpacing(0, 1.1f);
                 t.addView(tileDetail[i]);
@@ -3638,10 +3826,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         cols.addView(new View(this), lp(dp(12), 1, 0));
 
         LinearLayout logCard = Ui.card(this, null);
-        LinearLayout lh = new LinearLayout(this);
+        LinearLayout lh = new FitRow(this);
         lh.setGravity(Gravity.CENTER_VERTICAL);
-        lh.addView(Ui.text(this, "Log", 19, Ui.ON_SURFACE, true), lp(0, WRAP, 1f));
-        logLevel = Ui.text(this, "Normal", 15, Ui.ON_SURFACE_VAR, false);
+        lh.addView(Ui.text(this, L.s(R.string.status_log), 19, Ui.ON_SURFACE, true), lp(0, WRAP, 1f));
+        logLevel = Ui.text(this, L.s(R.string.status_log_normal), 15, Ui.ON_SURFACE_VAR, false);
         lh.addView(logLevel);
         logCard.addView(lh);
         ScrollView sv = new ScrollView(this);
@@ -3656,8 +3844,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private View buildDiagPage() {
         LinearLayout pg = pageLayout();
-        LinearLayout h = headerLine("Diagnostics", "Logs and reports for troubleshooting");
-        headerButton(h, "Back to Status", Ui.OUTLINED, new View.OnClickListener() {
+        LinearLayout h = headerLine(L.s(R.string.diag_title), L.s(R.string.diag_sub));
+        headerButton(h, L.s(R.string.diag_back), Ui.OUTLINED, new View.OnClickListener() {
             public void onClick(View v) {
                 showPage(NavRail.STATUS);
             }
@@ -3668,54 +3856,49 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         cols.setPadding(0, dp(10), 0, 0);
         pg.addView(scroller(cols), lp(MATCH, 0, 1f));
 
-        LinearLayout logs = Ui.card(this, "Logs");
+        LinearLayout logs = Ui.card(this, L.s(R.string.diag_logs));
         swLog = new MSwitch(this);
         swLog.setListener(new MSwitch.Listener() {
             public void onSwitch(MSwitch sw, boolean on) {
                 setLog(on);
             }
         });
-        logs.addView(Ui.switchRow(this, "Detailed logging", "Every change, and an audio summary every 30 s. Off again "
-                + "after each update", swLog));
-        LinearLayout saveBtns = new LinearLayout(this);
+        logs.addView(Ui.switchRow(this, L.s(R.string.diag_detailed), L.s(R.string.diag_detailed_sub), swLog));
+        LinearLayout saveBtns = new FitRow(this);
         saveBtns.setGravity(Gravity.CENTER_VERTICAL);
-        saveBtns.addView(Ui.button(this, "Report", Ui.TONAL, new View.OnClickListener() {
+        saveBtns.addView(Ui.button(this, L.s(R.string.diag_report), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 askReport();
             }
         }), lp(WRAP, dp(46), 0));
         saveBtns.addView(new View(this), lp(dp(8), 1, 0));
-        saveBtns.addView(Ui.button(this, "All logs", Ui.TONAL, new View.OnClickListener() {
+        saveBtns.addView(Ui.button(this, L.s(R.string.diag_all_logs), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 saveLogs();
             }
         }), lp(WRAP, dp(46), 0));
-        logs.addView(Ui.actionRow(this, "Save to USB", "Report: for sharing. All logs: private", saveBtns));
-        shotBtn = Ui.button(this, "In " + SHOT_SECONDS + " s", Ui.TONAL, new View.OnClickListener() {
+        logs.addView(Ui.actionRow(this, L.s(R.string.diag_save), L.s(R.string.diag_save_sub), saveBtns));
+        shotBtn = Ui.button(this, L.s(R.string.diag_shot_in, SHOT_SECONDS), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 takeShot();
             }
         });
-        logs.addView(Ui.actionRow(this, "Screenshot to USB", "Of whatever is on screen " + SHOT_SECONDS + " s after the "
-                + "tap; saved to the stick only", shotBtn));
-        TextView ln = Ui.text(this, "All logs hold the phone's name, Bluetooth addresses and song titles; share them only "
-                + "with someone you trust. The report leaves those out.", 14, Ui.ON_SURFACE_VAR, false);
+        logs.addView(Ui.actionRow(this, L.s(R.string.diag_shot), L.s(R.string.diag_shot_sub, SHOT_SECONDS), shotBtn));
+        TextView ln = Ui.text(this, L.s(R.string.diag_logs_note), 14, Ui.ON_SURFACE_VAR, false);
         ln.setLineSpacing(0, 1.1f);
         ln.setPadding(0, dp(6), 0, 0);
         logs.addView(ln);
         cols.addView(logs, lp(0, WRAP, 1.4f));
         cols.addView(new View(this), lp(dp(16), 1, 0));
 
-        LinearLayout tr = Ui.card(this, "Audio Trace");
-        TextView d = Ui.text(this, "Records " + TRACE_SECONDS + " s of Android's system log, with snapshots of the audio "
-                + "system before and after. All logs copies it to the stick.",
-                15, Ui.ON_SURFACE_VAR, false);
+        LinearLayout tr = Ui.card(this, L.s(R.string.diag_trace));
+        TextView d = Ui.text(this, L.s(R.string.diag_trace_text, TRACE_SECONDS), 15, Ui.ON_SURFACE_VAR, false);
         d.setLineSpacing(0, 1.15f);
         tr.addView(d);
-        LinearLayout br = new LinearLayout(this);
+        LinearLayout br = new FitRow(this);
         br.setGravity(Gravity.CENTER_VERTICAL);
         br.setPadding(0, dp(12), 0, dp(4));
-        traceBtn = Ui.button(this, "Record " + TRACE_SECONDS + " s", Ui.FILLED, new View.OnClickListener() {
+        traceBtn = Ui.button(this, L.s(R.string.diag_trace_record, TRACE_SECONDS), Ui.FILLED, new View.OnClickListener() {
             public void onClick(View v) {
                 startTrace();
             }
@@ -3731,12 +3914,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         cols.addView(tr, lp(0, WRAP, 1f));
         cols.addView(new View(this), lp(dp(16), 1, 0));
 
-        LinearLayout cpc = Ui.card(this, "CarPlay");
-        cpInfoApp = cpItem(cpc, "In the CarPlay app");
-        cpInfoMusic = cpItem(cpc, "Music");
-        cpInfoEq = cpItem(cpc, "EQ");
-        setText(cpItem(cpc, "Siri and calls"), "Never processed");
-        TextView cn = Ui.text(this, "The switch is in Settings (EQ on CarPlay).", 14, Ui.ON_SURFACE_VAR, false);
+        LinearLayout cpc = Ui.card(this, L.s(R.string.common_carplay));
+        cpInfoApp = cpItem(cpc, L.s(R.string.diag_cp_app));
+        cpInfoMusic = cpItem(cpc, L.s(R.string.diag_cp_music));
+        cpInfoEq = cpItem(cpc, L.s(R.string.diag_cp_eq));
+        setText(cpItem(cpc, L.s(R.string.diag_cp_siri)), L.s(R.string.diag_cp_never));
+        TextView cn = Ui.text(this, L.s(R.string.diag_cp_note), 14, Ui.ON_SURFACE_VAR, false);
         cn.setPadding(0, dp(4), 0, 0);
         cpc.addView(cn);
         cols.addView(cpc, lp(0, WRAP, 1f));
@@ -3757,9 +3940,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     private View buildPositionPage() {
         LinearLayout pg = pageLayout();
-        pg.addView(headerLine("Positional Sound", "Choose your seat, then move the voices in front of you"),
+        pg.addView(headerLine(L.s(R.string.pos_title), L.s(R.string.pos_sub)),
                 lp(MATCH, dp(HEADER_DP), 0));
         LinearLayout cols = new LinearLayout(this);
+        cols.setBaselineAligned(false);
         cols.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams clp = lp(MATCH, 0, 1f);
         clp.setMargins(0, dp(10), 0, 0);
@@ -3784,13 +3968,18 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         posDetail.setPadding(0, dp(8), 0, dp(12));
         posDetail.setLineSpacing(0, 1.15f);
         info.addView(posDetail);
-        LinearLayout chips = new LinearLayout(this);
-        String[] names = {"Driver", "Off", "Passenger"};
-        for (int i = 0; i < 3; i++) {
-            final int v = i - 1;
+        // 0.8.4: one move of the sound (to the right is for the driver, on the left; to the left for the passenger)
+        LinearLayout chips = new FitRow(this);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        TextView cf = Ui.text(this, L.s(R.string.pos_center_for), 18, Ui.ON_SURFACE, false);
+        cf.setPadding(0, 0, dp(16), 0);
+        chips.addView(cf);
+        String[] names = {L.s(R.string.pos_driver), L.s(R.string.pos_passenger)};
+        for (int i = 0; i < names.length; i++) {
+            final int seat = 2 * i - 1;
             posChips[i] = Ui.chip(this, names[i], new View.OnClickListener() {
                 public void onClick(View vw) {
-                    setSeat(v);
+                    centerFor(seat);
                 }
             });
             LinearLayout.LayoutParams cl = lp(WRAP, dp(42), 0);
@@ -3798,49 +3987,56 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             chips.addView(posChips[i], cl);
         }
         info.addView(chips);
-        // (the seat and its voices are one group, no divider between them)
-        LinearLayout seat = new LinearLayout(this);
-        seat.setGravity(Gravity.CENTER_VERTICAL);
-        seat.setPadding(0, dp(10), 0, dp(4));
+        // (the seats and the move are one group, no divider between them)
+        LinearLayout mv = new FitRow(this);
+        mv.setGravity(Gravity.CENTER_VERTICAL);
+        mv.setPadding(0, dp(10), 0, dp(4));
         LinearLayout st = new LinearLayout(this);
         st.setOrientation(LinearLayout.VERTICAL);
-        voiceLabel = Ui.text(this, "Voices", 18, Ui.ON_SURFACE, false);
-        st.addView(voiceLabel);
-        voiceValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
-        voiceValue.setPadding(0, dp(4), 0, 0);
-        voiceValue.setSingleLine(true);
-        st.addView(voiceValue);
-        seat.addView(st, lp(0, WRAP, 1f));
-        voiceLeft = Ui.button(this, "◀", Ui.TONAL, new View.OnClickListener() {
+        st.addView(Ui.text(this, L.s(R.string.pos_sound), 18, Ui.ON_SURFACE, false));
+        moveValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
+        moveValue.setPadding(0, dp(4), 0, 0);
+        moveValue.setSingleLine(true);
+        st.addView(moveValue);
+        mv.addView(st, lp(0, WRAP, 1f));
+        moveOffChip = Ui.chip(this, L.s(R.string.pos_off), new View.OnClickListener() {
             public void onClick(View v) {
-                stepVoice(-1);
+                moveSound(0, true);
             }
         });
-        seat.addView(voiceLeft, lp(dp(64), dp(46), 0));
-        seat.addView(new View(this), lp(dp(8), 1, 0));
-        voiceRight = Ui.button(this, "▶", Ui.TONAL, new View.OnClickListener() {
+        LinearLayout.LayoutParams mol = lp(WRAP, dp(42), 0);
+        mol.setMargins(0, 0, dp(8), 0);
+        mv.addView(moveOffChip, mol);
+        moveLeft = Ui.button(this, "◀", Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
-                stepVoice(1);
+                stepSound(-1);
             }
         });
-        seat.addView(voiceRight, lp(dp(64), dp(46), 0));
-        info.addView(seat);
+        mv.addView(moveLeft, lp(dp(64), dp(46), 0));
+        mv.addView(new View(this), lp(dp(8), 1, 0));
+        moveRight = Ui.button(this, "▶", Ui.TONAL, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepSound(1);
+            }
+        });
+        mv.addView(moveRight, lp(dp(64), dp(46), 0));
+        info.addView(mv);
         // 0.7.8: the stereo width and mono bass, in the room the seat offset's note had
-        info.addView(new View(this), lp(1, dp(6), 0));
+        info.addView(new View(this), lp(MATCH, dp(6), 0));
         info.addView(Ui.divider(this));
-        LinearLayout wrow = new LinearLayout(this);
+        LinearLayout wrow = new FitRow(this);
         wrow.setGravity(Gravity.CENTER_VERTICAL);
         wrow.setPadding(0, dp(10), 0, dp(4));
         LinearLayout wt = new LinearLayout(this);
         wt.setOrientation(LinearLayout.VERTICAL);
-        wt.addView(Ui.text(this, "Stereo width", 18, Ui.ON_SURFACE, false));
+        wt.addView(Ui.text(this, L.s(R.string.pos_width), 18, Ui.ON_SURFACE, false));
         stereoValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
         stereoValue.setPadding(0, dp(4), 0, 0);
         stereoValue.setSingleLine(true);
         wt.addView(stereoValue);
         wrow.addView(wt, lp(0, WRAP, 1f));
         // Off = 100 %, as recorded (lit there, as Mono bass's Off is when it is off)
-        widthOffChip = Ui.chip(this, "Off", new View.OnClickListener() {
+        widthOffChip = Ui.chip(this, L.s(R.string.pos_off), new View.OnClickListener() {
             public void onClick(View v) {
                 setWidth(100);
             }
@@ -3860,14 +4056,14 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         }), lp(dp(64), dp(46), 0));
         info.addView(wrow);
-        info.addView(new View(this), lp(1, dp(6), 0));
+        info.addView(new View(this), lp(MATCH, dp(6), 0));
         info.addView(Ui.divider(this));
-        LinearLayout mrow = new LinearLayout(this);
+        LinearLayout mrow = new FitRow(this);
         mrow.setGravity(Gravity.CENTER_VERTICAL);
         mrow.setPadding(0, dp(10), 0, 0);
         LinearLayout mt = new LinearLayout(this);
         mt.setOrientation(LinearLayout.VERTICAL);
-        mt.addView(Ui.text(this, "Mono bass", 18, Ui.ON_SURFACE, false));
+        mt.addView(Ui.text(this, L.s(R.string.pos_mono), 18, Ui.ON_SURFACE, false));
         monoValue = Ui.text(this, "", 15, Ui.ON_SURFACE_VAR, false);
         monoValue.setPadding(0, dp(4), 0, 0);
         monoValue.setSingleLine(true);
@@ -3875,7 +4071,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         mrow.addView(mt, lp(0, WRAP, 1f));
         for (int i = 0; i < monoChips.length; i++) {
             final int hz = EqSettings.MONO_CHOICES[i];
-            monoChips[i] = Ui.chip(this, hz == 0 ? "Off" : "<" + hz, new View.OnClickListener() {
+            monoChips[i] = Ui.chip(this, hz == 0 ? L.s(R.string.pos_off) : "<" + hz, new View.OnClickListener() {
                 public void onClick(View v) {
                     setMono(hz);
                 }
@@ -3885,7 +4081,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             mrow.addView(monoChips[i], cl);
         }
         info.addView(mrow);
-        cols.addView(info, lp(0, MATCH, 1f));
+        cols.addView(L.longer() ? scroller(info) : info, lp(0, MATCH, 1f)); // (texts that wrap to more lines than the English)
         return pg;
     }
 }

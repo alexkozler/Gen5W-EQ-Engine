@@ -78,6 +78,11 @@ final class LiveLayer extends View {
     private boolean specVisible;
     /** 0.8.1: the loudness lift in the reading shown, dB per band (null: none). */
     private float[] lift;
+    // the meter's texts in the shown language (the guard's made when its value changes), and their sizes
+    private final String sSilent, sOutput, sAvg;
+    private String guardText = "";
+    private float guardDb;
+    private float fitTs, fitCx, silentSize, outputSize, subSize;
     // 0.8.1: drawing counted, for the log (frames and their time)
     private int drawn;
     private long drawNs, drawMaxNs;
@@ -85,6 +90,9 @@ final class LiveLayer extends View {
     LiveLayer(Context c, Geometry panel) {
         super(c);
         this.panel = panel;
+        sSilent = L.s(R.string.live_silent);
+        sOutput = L.s(R.string.live_output);
+        sAvg = L.s(R.string.live_avg);
         pTrack.setColor(Ui.SURFACE_TOP);
         pMeter.setColor(Ui.SECONDARY);
         pHold.setColor(Ui.ON_SURFACE);
@@ -137,6 +145,10 @@ final class LiveLayer extends View {
             holdDb = Math.max(pk, holdDb - 20f * dt / 1000f); // the peak mark falls 20 dB/s after 1.2 s
         }
         grDb = minGain > 0 && minGain < 10000 ? (float) (20 * Math.log10(minGain / 10000.0)) : 0f;
+        if (grDb < -0.05f && grDb != guardDb) {
+            guardDb = grDb;
+            guardText = L.s(R.string.live_guard, String.format(Locale.US, "%.1f", grDb));
+        }
         invalidate();
     }
 
@@ -266,14 +278,24 @@ final class LiveLayer extends View {
         c.restore();
     }
 
+    /** The meter's labels' sizes, worked out once for the face's geometry (known when it is laid out). */
+    private void fit(float ts, float cx) {
+        if (ts == fitTs && cx == fitCx) return;
+        fitTs = ts;
+        fitCx = cx;
+        float room = 2 * (getWidth() - cx) - 8 * Ui.density(getContext());
+        silentSize = Ui.fitSize(pValue, sSilent, ts * 1.1f, room);
+        outputSize = Ui.fitSize(pText, sOutput, ts, room);
+        subSize = Math.min(Ui.fitSize(pSub, sAvg, ts * 0.82f, room), Ui.fitSize(pSub, L.s(R.string.live_guard, "-12.3"), ts * 0.82f, room));
+    }
+
     private void drawMeter(Canvas c) {
         if (!panel.hasMeter()) return;
         float cx = panel.meterCx(), mw = panel.colWidth() * 0.34f;
         float top = panel.trackTop(), bot = panel.trackBottom(), ts = panel.textSize();
         if (bot <= top) return;
-        pText.setTextSize(ts);
+        fit(ts, cx);
         pSub.setTextSize(ts * 0.82f);
-        pValue.setTextSize(ts * 1.1f);
         r.set(cx - mw / 2, top, cx + mw / 2, bot);
         c.drawRoundRect(r, mw / 2, mw / 2, pTrack);
         float level = meterLive ? Math.max(METER_MIN_DB, Math.min(0f, shownDb)) : METER_MIN_DB;
@@ -291,9 +313,13 @@ final class LiveLayer extends View {
             c.drawText(String.valueOf(db), cx + mw / 2 + 6, ty + ts * 0.3f, pSub);
         }
         pSub.setTextAlign(Paint.Align.CENTER);
-        String v = !meterLive ? "--" : avgDb <= -99f ? "silent" : String.format(Locale.US, "%.1f", shownDb);
+        boolean silent = meterLive && avgDb <= -99f;
+        String v = !meterLive ? "--" : silent ? sSilent : L.num(String.format(Locale.US, "%.1f", shownDb));
+        pValue.setTextSize(silent ? silentSize : ts * 1.1f);
         c.drawText(v, cx, panel.valueY(), pValue);
-        c.drawText("Output", cx, panel.labelY() + ts, pText);
-        c.drawText(grDb < -0.05f ? String.format(Locale.US, "guard %.1f dB", grDb) : "avg dBFS", cx, panel.sub2Y(), pSub);
+        pText.setTextSize(outputSize);
+        c.drawText(sOutput, cx, panel.labelY() + ts, pText);
+        pSub.setTextSize(subSize);
+        c.drawText(grDb < -0.05f ? guardText : sAvg, cx, panel.sub2Y(), pSub);
     }
 }

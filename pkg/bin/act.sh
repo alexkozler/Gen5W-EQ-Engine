@@ -39,7 +39,7 @@
 # Prints EQE_OK at the end when the action completed, or EQE_WAIT (then the reason) when a restart
 # was refused because another one is running or the last one was too recent.
 
-VER=0.8.2
+VER=0.8.4
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -1667,7 +1667,7 @@ report_props() {
         case "$_n" in
             ro.build.*|ro.product.*|ro.board.*|ro.hardware|ro.chipname|ro.daudio.*|ro.config.*|af.*|audio.*|tcc.audio.*) echo "$_l" ;;
             persist.audio.*|persist.sys.audio*|*amp*|*sound*|*arkam*|*dsp*|*spdif*|*resampler*|*speaker*|*bose*|*premium*) echo "$_l" ;;
-            *vehicle*|*model*|*region*|*country*|*variant*|*nemesis*|*hmg*|sys.boot_completed) echo "$_l" ;;
+            *vehicle*|*model*|*region*|*country*|*language*|*variant*|*nemesis*|*hmg*|sys.boot_completed) echo "$_l" ;;
             ro.debuggable|ro.secure|wrap.$CP_APP) echo "$_l" ;;
         esac
     done | safe

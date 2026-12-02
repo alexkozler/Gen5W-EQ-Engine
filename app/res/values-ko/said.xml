@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The EQ filter's connection to Android's audio -->
+    <string name="said_engine_notstarted">시작 안 됨</string>
+    <string name="said_engine_stopped">중지됨 (%1$s)</string>
+    <string name="said_engine_destroyed">서비스 종료됨</string>
+    <string name="said_engine_off">EQ Engine 꺼짐 (%1$s)</string>
+    <string name="said_engine_waiting">부팅 단계 대기 중 (%1$s)</string>
+    <string name="said_engine_nostatus">상태 정보 없음</string>
+    <string name="said_engine_reattach">오디오 재시작 후 다시 연결하는 중</string>
+    <string name="said_engine_noapi">이 Android에는 사용할 수 있는 AudioEffect API가 없습니다</string>
+    <string name="said_engine_notlisted">Android 목록에 EQ Engine 필터 없음: Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서)</string>
+    <string name="said_engine_failed">연결하지 못했습니다: %1$s</string>
+    <string name="said_engine_old">이전 EQ Engine 필터가 아직 로드됨: 시동을 껐다 켜거나, 주차 상태에서 설정의 Android 오디오 재시작을 누르세요</string>
+    <string name="said_engine_version">예상과 다른 필터 버전 %1$s</string>
+    <string name="said_engine_on">EQ가 모든 음악에 연결됨</string>
+    <string name="said_engine_on_rc">EQ가 연결되었지만 활성화 결과 %1$s, 설정 결과 %2$s</string>
+
+    <!-- EQ Engine's start-up script's state -->
+    <string name="said_state_starting">시작 중</string>
+    <string name="said_state_applied">적용됨</string>
+    <string name="said_state_refused">적용 거부됨</string>
+    <string name="said_state_off">꺼짐</string>
+    <string name="said_state_crashed">비정상 종료</string>
+    <string name="said_state_error">오류</string>
+    <string name="said_state_none">없음</string>
+
+    <!-- Why EQ Engine is not in place -->
+    <string name="said_boot_off">꺼짐 (%1$s). EQ Engine 앱에서 다시 켜세요.</string>
+    <string name="said_boot_twostarts">EQ Engine 정상 확인 전에 헤드유닛이 두 번 연속 꺼졌습니다. 앱에서 EQ Engine을 다시 켜세요.</string>
+    <string name="said_boot_vendor">적용 안 함: Android가 대신 읽는 파일이 이 헤드유닛에 있습니다 (%1$s)</string>
+    <string name="said_boot_foreign">다른 패키지의 파일이 Android 효과 목록 위에 덮여 있습니다. 그동안 EQ Engine은 적용되지 않으며, 그 파일을 건드리지 않습니다</string>
+    <string name="said_boot_nofilter">필터 라이브러리가 없습니다 (%1$s)</string>
+    <string name="said_boot_nolist">EQ Engine의 효과 목록이 없습니다 (%1$s)</string>
+    <string name="said_boot_otherlist">적용 안 함: Android 효과 목록이 이 패키지가 지원하는 것과 다릅니다 (md5 %1$s)</string>
+    <string name="said_boot_damaged">적용 안 함: EQ Engine의 효과 목록 사본이 손상되었습니다 (md5 %1$s)</string>
+    <string name="said_boot_nomount">메모리 오버레이를 마운트하지 못했습니다</string>
+    <string name="said_boot_badmount">마운트한 오버레이가 검사를 통과하지 못해 제거했습니다</string>
+    <string name="said_boot_removed">꺼짐 (%1$s). 오버레이를 제거했습니다</string>
+    <string name="said_boot_left">꺼짐 (%1$s). 오버레이를 제거하지 못했으며 다음 시동 때 사라집니다</string>
+    <string name="said_boot_restarting">Android 오디오 서버가 계속 재시작되어 EQ Engine이 스스로 꺼졌습니다. 다시 켤 때까지 꺼져 있습니다</string>
+    <string name="said_why_app">앱에서 끔</string>
+    <string name="said_why_rescue">복구 USB</string>
+    <string name="said_why_twostarts">EQ Engine 정상 확인 전에 헤드유닛이 두 번 연속 꺼짐</string>
+    <string name="said_why_restarting">Android 오디오 서버가 계속 재시작됨</string>
+
+    <!-- Why the converter was stepped down or 48 kHz output turned off -->
+    <string name="said_cut_restart">오디오 서버가 예기치 않게 재시작됨</string>
+    <string name="said_cut_tables">EQ Engine 변환기 테이블이 검사를 통과하지 못함</string>
+    <string name="said_cut_rate48">48 kHz로 전환한 직후 오디오 서버가 재시작됨</string>
+
+    <!-- What the 48 kHz keeper found -->
+    <string name="said_out_waiting">음악을 기다리는 중</string>
+    <string name="said_out_switched">%1$s Hz로 전환됨. 음악 재생 시 확인합니다</string>
+    <string name="said_out_again">전환하는 동안 트랙을 고정하지 못했습니다. 다시 시도합니다</string>
+    <string name="said_out_putting">링크 %1$s: %3$s Hz에서 초당 %2$s프레임, 44.1 kHz로 되돌리는 중</string>
+    <string name="said_out_nofilter">48 kHz 사용 안 함: 이 오디오 서버에 EQ Engine 필터가 없습니다. Android 오디오를 한 번 재시작하세요(주차 상태에서)</string>
+    <string name="said_out_nohold">48 kHz 사용 안 함: 전환하는 동안 트랙을 고정하지 못했습니다(로그 참고)</string>
+    <string name="said_out_nohold44">44.1 kHz로 되돌리지 못함: 트랙을 고정하지 못했습니다(로그 참고). 다음 오디오 재시작까지 48 kHz</string>
+    <string name="said_out_mismatch">Android %1$s Hz, 링크 %2$s Hz: 재생 속도가 맞지 않습니다. Android 오디오를 재시작하세요(주차 상태에서)</string>
+    <string name="said_out_mismatch_link">링크 %1$s: %3$s Hz에서 초당 %2$s프레임, 재생 속도가 맞지 않습니다. Android 오디오를 재시작하세요(주차 상태에서)</string>
+    <string name="said_out_unsafe">샘플레이트를 바꾼 뒤 일부 트랙이 해제된 버퍼로 재생됩니다. Android 오디오를 재시작하세요(주차 상태에서)</string>
+    <string name="said_out_held">%1$s. 44.1 kHz 사용</string>
+    <string name="said_out_back">%1$s. 44.1 kHz로 되돌렸습니다</string>
+    <string name="said_out_stays">%1$s. 다음 오디오 재시작이나 시동까지 %2$s Hz 유지</string>
+    <string name="said_out_stays48">%1$s. 다음 오디오 재시작이나 시동까지 48 kHz 유지</string>
+    <string name="said_out_switches">이 오디오 서버에서 이미 %1$s번 전환했습니다</string>
+    <string name="said_out_changes">이 오디오 서버에서 이미 %1$s번 변경했습니다</string>
+    <string name="said_out_stopped">48 kHz로 전환한 직후 오디오 서버가 중지되었습니다</string>
+    <string name="said_out_disagreed">Android와 링크의 샘플레이트가 달랐습니다(%1$s Hz, %2$s Hz)</string>
+    <string name="said_out_took">링크가 %2$s Hz에서 초당 %1$s프레임을 처리했습니다</string>
+    <string name="said_out_notback">첫 시도에서 44.1 kHz로 돌아오지 않았습니다</string>
+    <string name="said_out_nt_driver">48 kHz 적용 실패%1$s 드라이버가 44.1 kHz를 유지했습니다</string>
+    <string name="said_out_nt_link">48 kHz 적용 실패%1$s Android는 48 kHz로 바뀌었지만 링크는 44.1 kHz에 머물렀습니다</string>
+    <string name="said_out_nt_mixer">48 kHz 적용 실패%1$s 링크는 48 kHz로 바뀌었지만 Android 믹서는 44.1 kHz에 머물렀습니다</string>
+    <string name="said_out_nt_frames">48 kHz 적용 실패%1$s 링크가 초당 48000프레임이 아니라 %2$s프레임을 처리했습니다</string>
+    <string name="said_out_nt_other">48 kHz 적용 실패%1$s 예상하지 못한 결과입니다(%2$s)</string>
+
+    <!-- Why EQ on CarPlay is off -->
+    <string name="said_cpw_twice">CarPlay EQ가 적용된 CarPlay 앱이 2분 안에 두 번 다시 시작되었습니다</string>
+    <string name="said_cpw_noload">CarPlay EQ가 순정 CarPlay 라이브러리를 로드하지 못했습니다</string>
+    <string name="said_cpw_files">CarPlay EQ 파일이 검사를 통과하지 못했습니다(EQ Engine을 다시 설치하면 해결됩니다)</string>
+    <string name="said_cpw_nolay">CarPlay EQ를 CarPlay 앱의 라이브러리에 오버레이하지 못했습니다</string>
+    <string name="said_cpw_noprep">CarPlay EQ를 준비하지 못했습니다: %1$s</string>
+    <string name="said_cpw_foreign">다른 패키지의 파일이 %1$s 위에 덮여 있어 CarPlay EQ는 꺼진 상태를 유지하며 그 파일을 건드리지 않습니다</string>
+    <string name="said_cpw_foreign2">다른 패키지의 파일이 %1$s 위에 덮여 있어 CarPlay EQ는 꺼진 상태를 유지하며 그 파일을 건드리지 않습니다</string>
+    <string name="said_cpw_none">이 헤드유닛에 %1$s 파일이 없습니다</string>
+    <string name="said_cpw_nocopy">순정 CarPlay 라이브러리의 사본을 만들지 못했습니다</string>
+    <string name="said_cpw_changed">순정 CarPlay 라이브러리가 바뀌었고(소프트웨어 업데이트?) 새 라이브러리가 사용 전 검사를 통과하지 못했습니다(%1$s)</string>
+    <string name="said_cpw_nocheck">CarPlay 모듈이 사용 전 검사를 통과하지 못했습니다(%1$s)</string>
+    <string name="said_cpw_nofile">CarPlay 모듈이 설치되어 있지 않거나 검사를 통과하지 못했습니다</string>
+    <string name="said_cpw_nolab">eqe_lab이 설치되어 있지 않습니다</string>
+
+    <!-- The same, for the Diagnostics line -->
+    <string name="said_cpw_n_stays">%1$s. 다시 켤 때까지 꺼진 상태로 있습니다</string>
+    <string name="said_cpw_n_mount">%1$s. 껐지만 지금은 마운트를 제거하지 못했습니다(다음 시동 때 사라집니다). 주차 상태에서 시동을 껐다 켜세요</string>
+    <string name="said_cpw_n_off">%1$s. 제거했습니다(CarPlay 앱이 다음에 시작될 때와 다음 시동 때는 적용되지 않습니다)</string>
+    <string name="said_cpw_n_again">%1$s. 제거하고 CarPlay 앱을 CarPlay EQ 없이 다시 시작했습니다(pid %2$s)</string>
+    <string name="said_cpw_n_notagain">%1$s. 제거했지만 CarPlay 앱이 다시 시작되지 않았습니다. 주차 상태에서 시동을 껐다 켜세요</string>
+    <string name="said_cpw_n_conn">%1$s. 제거했지만 CarPlay 앱은 다시 시작하지 않았습니다(%2$s). CarPlay를 다시 쓰려면 주차 상태에서 시동을 껐다 켜세요</string>
+    <string name="said_cpw_w_noload">CarPlay 모듈이 순정 라이브러리를 로드하지 못했습니다(pid %1$s)</string>
+    <string name="said_cpw_w_twice">CarPlay 모듈이 적용된 순정 CarPlay 앱이 2분 안에 두 번 다시 시작되었습니다</string>
+    <string name="said_cpw_w_files">CarPlay 모듈이 검사를 통과하지 못했습니다</string>
+    <string name="said_cpw_w_nolay">CarPlay 모듈을 오버레이하지 못했습니다(%1$s)</string>
+    <string name="said_cpw_w_conn">열린 연결 %1$s개</string>
+    <string name="said_cpw_w_noconn">연결 상태를 읽을 수 없음</string>
+
+    <!-- Why CarPlay's music plays without the EQ now -->
+    <string name="said_cpe_switch">스위치가 꺼져 있음</string>
+    <string name="said_cpe_noset">아직 설정을 받지 못함</string>
+    <string name="said_eqe_off">EQ Engine 꺼짐</string>
+    <string name="said_cpe_format">음악 스트림이 아님(Siri, 통화)</string>
+    <string name="said_cpe_mic">Siri나 통화 중에는 원음</string>
+    <string name="said_cpe_started">다음 곡이나 다시 재생할 때부터 EQ 적용</string>
+
+    <!-- Why the car's volume cannot be read -->
+    <string name="said_vol_list">Android 서비스 목록을 읽을 수 없음</string>
+    <string name="said_vol_notfound">순정 오디오 서비스를 찾지 못함</string>
+    <string name="said_vol_getter">순정 오디오 서비스에 음량 읽기 기능이 없음</string>
+    <string name="said_vol_classpath">순정 오디오 서비스의 인터페이스를 찾지 못함</string>
+    <string name="said_vol_failed">음량을 읽는 중 오류 발생</string>
+
+    <!-- NEMESIS's root access -->
+    <string name="said_root_down">EQ Engine이 NEMESIS의 루트 권한을 쓸 수 없거나, 헤드유닛에 EQ Engine 파일이 없습니다. EQ Engine을 다시 설치하거나 NEMESIS를 업데이트한 다음 헤드유닛을 다시 시작하세요.</string>
+    <string name="said_root_long">내부 오류: NEMESIS에 보낼 명령이 너무 깁니다(%1$s바이트)</string>
+
+    <!-- What went wrong in an action -->
+    <string name="said_usb_none">USB 메모리가 없습니다(%1$s)</string>
+    <string name="said_usb_nowrite">%1$s 경로에 쓸 수 없습니다</string>
+    <string name="said_usb_nowrite_stick">USB 메모리에 쓸 수 없습니다</string>
+    <string name="said_save_full">USB 메모리에 모두 저장하지 못했습니다(공간이 부족할 수 있습니다): %1$s</string>
+    <string name="said_report_full">USB 메모리에 보고서를 쓰지 못했습니다(공간이 부족할 수 있습니다)</string>
+    <string name="said_restart_busy">Android 오디오가 이미 재시작 중입니다. 1분 후 다시 시도하세요.</string>
+    <string name="said_restart_soon">Android 오디오가 %1$s초 전에 재시작되었습니다. 차량 오디오가 다시 연결될 수 있도록 %2$s초 기다리세요.</string>
+    <string name="said_restart_noserver">Android 오디오 서버를 찾지 못했습니다</string>
+    <string name="said_restart_gone">오디오 서버(%1$s)를 중지했지만 %2$s초가 지나도 다시 시작되지 않았습니다</string>
+    <string name="said_conv_tables">EQ Engine 변환기 테이블이 검사를 통과하지 못해 초고품질로 전환하지 않았습니다</string>
+    <string name="said_on_state">부팅 단계 상태: %1$s</string>
+    <string name="said_off_left">오버레이를 제거하지 못했으며 다음 시동 때 사라집니다</string>
+    <string name="said_trace_create">만들지 못했습니다: %1$s</string>
+    <string name="said_shot_notool">이 헤드유닛에는 screencap 도구가 없습니다</string>
+    <string name="said_shot_removed">USB 메모리가 제거되었습니다</string>
+    <string name="said_shot_failed">스크린샷을 찍지 못했습니다</string>
+    <string name="said_curves_full">%1$s 파일을 쓸 수 없습니다(USB 메모리 공간이 부족할 수 있습니다)</string>
+    <string name="said_curves_nofolder">USB 메모리에 %1$s 폴더가 없습니다(‘USB 메모리에 저장’을 누르면 만들어집니다)</string>
+    <string name="said_curves_nosettings">설정 폴더에 쓸 수 없습니다</string>
+
+    <!-- How Curves on USB went -->
+    <string name="said_curves_empty">저장된 사용자 슬롯이 없어 복사할 것이 없습니다(사용자 1~4를 길게 누르면 저장됩니다).</string>
+    <string name="said_curves_saved">사용자 슬롯 4개 중 %1$s개를 USB 메모리에 저장했습니다(%2$s).</string>
+    <string name="said_curves_loaded">USB 메모리에서 커브 %1$s개를 사용자 슬롯으로 불러왔습니다.</string>
+    <string name="said_curves_bad">%1$s 커브 파일이 아니어서 그대로 둔 슬롯: %2$s.</string>
+    <string name="said_curves_nofiles">USB 메모리의 %1$s 폴더에 user1.txt~user4.txt 파일이 없습니다.</string>
+
+    <!-- Names the app keeps in English inside and shows -->
+    <string name="said_preset_flat">플랫</string>
+    <string name="said_user">사용자 %1$s</string>
+    <string name="said_users">%1$s, 사용자 %2$s</string>
+    <string name="said_custom">사용자 지정</string>
+    <string name="said_type_peak">피크</string>
+    <string name="said_type_lowshelf">로우 셸프</string>
+    <string name="said_type_highshelf">하이 셸프</string>
+    <string name="said_type_lowcut">로우 컷</string>
+    <string name="said_ch_lr">L+R</string>
+    <string name="said_ch_mid">미드</string>
+    <string name="said_ch_side">사이드</string>
+    <string name="said_lift_gentle">약하게</string>
+    <string name="said_lift_moderate">중간</string>
+    <string name="said_lift_strong">강하게</string>
+    <string name="said_move_none">이동 안 함</string>
+    <string name="said_move_driver">운전석 기준 중앙</string>
+    <string name="said_move_passenger">조수석 기준 중앙</string>
+    <string name="said_move_right">오른쪽으로 이동</string>
+    <string name="said_move_left">왼쪽으로 이동</string>
+    <string name="said_moved_off">꺼짐 (원음 그대로)</string>
+    <string name="said_moved_left">왼쪽으로 %1$s ms</string>
+    <string name="said_moved_right">오른쪽으로 %1$s ms</string>
+    <string name="said_silent">무음</string>
+</resources>

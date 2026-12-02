@@ -2,6 +2,7 @@ package com.eqengine.app;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -74,13 +75,30 @@ final class Ui {
     }
 
     static TextView text(Context c, String s, float sp, int color, boolean bold) {
-        TextView t = new TextView(c);
+        TextView t = new FitText(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         t.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         t.setIncludeFontPadding(false);
         return t;
+    }
+
+    /**
+     * 0.8.4: for the texts a view draws itself (a translation may be longer than the English): the largest
+     * size up to sizePx at which the text fits the room, not under 0.6 of sizePx. p keeps its own size.
+     */
+    static float fitSize(Paint p, String text, float sizePx, float roomPx) {
+        float was = p.getTextSize(), size = sizePx, min = 0.6f * sizePx;
+        p.setTextSize(size);
+        float w = p.measureText(text);
+        while (w > roomPx && size > min) {
+            size = Math.max(min, size * Math.min(0.995f, roomPx / w));
+            p.setTextSize(size);
+            w = p.measureText(text);
+        }
+        p.setTextSize(was);
+        return size;
     }
 
     static final int FILLED = 0, TONAL = 1, OUTLINED = 2, TEXT = 3;
@@ -120,6 +138,7 @@ final class Ui {
         b.setBackground(states(n, p, null, d));
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(c, 20), 0, dp(c, 20), 0);
+        if (L.longer()) b.setSingleLine(true); // (then it gets smaller instead of wrapping; before the height, which it would drop)
         b.setMinHeight(dp(c, 46));
         b.setClickable(true);
         b.setOnClickListener(l);
@@ -141,6 +160,7 @@ final class Ui {
                 round(secondary ? SECONDARY_CONTAINER : PRIMARY_CONTAINER, r), null));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        if (L.longer()) t.setSingleLine(true);
         t.setMinHeight(dp(c, 42));
         t.setClickable(true);
         t.setOnClickListener(l);
@@ -199,7 +219,7 @@ final class Ui {
 
     /** Title + subtitle on the left, a button on the right. */
     static LinearLayout actionRow(Context c, String title, String sub, View button) {
-        LinearLayout row = new LinearLayout(c);
+        LinearLayout row = new FitRow(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(c, 56));
@@ -236,6 +256,7 @@ final class Ui {
             for (int i = 0; i < labels.length; i++) {
                 TextView t = text(c, labels[i], 18, ON_SURFACE, true);
                 t.setGravity(Gravity.CENTER);
+                if (L.longer()) t.setSingleLine(true);
                 t.setPadding(dp(c, 20), 0, dp(c, 20), 0);
                 t.setBackground(states(round(Color.TRANSPARENT, r), round(SURFACE_HI, r), round(PRIMARY_CONTAINER, r), null));
                 t.setClickable(true);
@@ -255,6 +276,44 @@ final class Ui {
                 opts[k].setSelected(k == i);
                 opts[k].setTextColor(k == i ? ON_PRIMARY_CONTAINER : ON_SURFACE);
             }
+        }
+    }
+
+    /** A small arrow pointing down, drawn (the car's font may not have the character): Settings' language button. */
+    static final class DownIcon extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path h = new android.graphics.Path();
+
+        DownIcon(int color) {
+            p.setColor(color);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float w = b.width(), cx = b.exactCenterX(), cy = b.exactCenterY();
+            h.reset();
+            h.moveTo(cx - w * 0.5f, cy - w * 0.3f);
+            h.lineTo(cx + w * 0.5f, cy - w * 0.3f);
+            h.lineTo(cx, cy + w * 0.3f);
+            h.close();
+            c.drawPath(h, p);
+        }
+
+        @Override
+        public void setAlpha(int a) {
+            p.setAlpha(a);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter f) {
+            p.setColorFilter(f);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
         }
     }
 

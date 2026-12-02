@@ -23,7 +23,9 @@ final class WSlider extends View {
     private Listener listener;
     private int pos;
     private boolean on = true, dragging;
-    private String left = "wide", right = "narrow";
+    /** The words under the ends (set), in the shown language, and their size. */
+    private String left = "", right = "";
+    private float wordSize;
 
     WSlider(Context c) {
         super(c);
@@ -36,9 +38,22 @@ final class WSlider extends View {
     void set(int v, boolean enabled, String leftWord, String rightWord) {
         pos = Math.max(0, Math.min(1000, v));
         on = enabled;
-        left = leftWord;
-        right = rightWord;
+        if (!leftWord.equals(left) || !rightWord.equals(right)) {
+            left = leftWord;
+            right = rightWord;
+            fitWords();
+        }
         invalidate();
+    }
+
+    private void fitWords() {
+        float room = getWidth() / 2f - 4 * d(), base = 12 * d();
+        wordSize = Math.min(Ui.fitSize(t, left, base, room), Ui.fitSize(t, right, base, room));
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        fitWords();
     }
 
     private float d() {
@@ -68,7 +83,7 @@ final class WSlider extends View {
             p.setColor(dragging ? Ui.PRIMARY : Ui.ON_SURFACE);
             c.drawCircle(x, y, (dragging ? 12 : 11) * d, p);
         }
-        t.setTextSize(12 * d);
+        t.setTextSize(wordSize);
         t.setColor(Ui.ON_SURFACE_VAR);
         t.setTextAlign(Paint.Align.LEFT);
         c.drawText(left, x0() - 11 * d, y + 27 * d, t);

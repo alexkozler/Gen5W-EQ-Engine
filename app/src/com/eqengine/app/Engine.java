@@ -23,8 +23,11 @@ final class Engine {
     static final int P_STATS = 2, P_VERSION = 3, P_SETTINGS = 10, P_RESPONSE = 11, P_GAINS = 12, P_VHQ = 13,
             P_SPECTRUM = 14, P_LEVEL = 15, P_PEAK = 16, P_SPECTRA = 17;
     /**
-     * 0x328 = this filter (0.8.2: the EQ's bands off and the rest on, eq_on 2);
-     * 0x327 = 0.8.1's filter (settings layout 5, the loudness lift; a test build's);
+     * 0x32A = this filter (0.8.4: a large change of the curve crossfades, a change of the seat delay glides, and it fades
+     *         out when turned off);
+     * 0x329 = an earlier form of it (the seat delay's glide alone), driven alike;
+     * 0x328 = 0.8.2's filter (the EQ's bands off and the rest on, eq_on 2);
+     * 0x327 = settings layout 5, the loudness lift (never in a release on its own);
      * 0x326 = 0.7.8 .. 0.8.0's filter (settings layout 4, stereo width, mono bass, Expert bands on the mid or the side);
      * 0x325 = 0.7.7's filter (the EQ turned off with the clip guard off no longer cracks);
      * 0x324 = 0.7.6's filter (P_PEAK is the largest boost over its rate, 44.1 and 48 kHz);
@@ -35,7 +38,7 @@ final class Engine {
      * 0x310 = 0.5 filter (adds P_VHQ); 0x300 = 0.4 filter. The older ones stay in the audio server
      * after an update until it restarts, so they are still driven (without the new parts).
      */
-    static final int LIB_VERSION = 0x328, LIB_VERSION_081 = 0x327, LIB_VERSION_078 = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
+    static final int LIB_VERSION = 0x32A, LIB_VERSION_GLIDE = 0x329, LIB_VERSION_082 = 0x328, LIB_VERSION_081 = 0x327, LIB_VERSION_078 = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
             LIB_VERSION_04 = 0x300;
     static final int NRESP = 96, NSTATS = 28, NSPEC = 48;
     static final int RESP_NONE = 0x80000000;
@@ -105,6 +108,7 @@ final class Engine {
         settings = loadSettings(ctx);
         freshlyLoaded = true;
         EqLog.detailed = settings.detailedLog;
+        L.init(ctx, settings.lang);
     }
 
     /** Loads the settings; after an install or update, saves them back with detailed logging off. */
@@ -138,7 +142,7 @@ final class Engine {
         running = false;
         service = null;
         h.removeCallbacks(tick);
-        release(why);
+        release(why, true);
         state = "stopped (" + why + ")";
         loudWatch();
     }
@@ -286,10 +290,10 @@ final class Engine {
 
     /** 0.8.2: filters that can turn off the EQ's bands alone (Loudness and Positional Sound go on playing). */
     static boolean restLib(int v) {
-        return v == LIB_VERSION;
+        return v == LIB_VERSION || v == LIB_VERSION_GLIDE || v == LIB_VERSION_082;
     }
 
-    /** The running audio server has this version's filter: Loudness and Positional Sound play with the EQ off too. */
+    /** The running audio server has a filter that plays Loudness and Positional Sound with the EQ off too. */
     boolean restFilter() {
         return fx != null && restLib(libVersion);
     }
@@ -417,9 +421,10 @@ final class Engine {
             EqLog.e("queryEffects failed", t);
         }
         if (!listed) {
-            setState("Android doesn't list the EQ Engine filter: restart Android audio once (Status tab)");
+            setState("Android doesn't list the EQ Engine filter: restart Android audio once (Settings, parked)");
             return;
         }
+        leaveNow();
         try {
             fx = ctor.newInstance(TYPE, IMPL, 0, 0);
         } catch (Throwable t) {
@@ -435,7 +440,7 @@ final class Engine {
             release("wrong filter version");
             oldLibrary = v == 0x100 || v == 0x200;
             oldLibraryPid = oldLibrary ? Root.mediaserverPid() : -1;
-            setState(oldLibrary ? "an earlier EQ Engine filter is still loaded: restart the car (or Android audio in Settings)"
+            setState(oldLibrary ? "an earlier EQ Engine filter is still loaded: restart the car (or Android audio in Settings, parked)"
                     : "unexpected filter version " + Integer.toHexString(v));
             return;
         }
@@ -469,14 +474,46 @@ final class Engine {
         state = s;
     }
 
-    private void release(String why) {
-        if (fx == null) return;
+    /* 0.8.4: a filter turned off that is still fading out, released LEAVE_MS later (the audio server plays a buffer about
+       every 43 ms: one to take the turn-off, one for the fade) */
+    private static final long LEAVE_MS = 300;
+    private AudioEffect leaving;
+    private final Runnable leave = new Runnable() {
+        public void run() {
+            leaveNow();
+        }
+    };
+
+    private void leaveNow() {
+        h.removeCallbacks(leave);
+        AudioEffect f = leaving;
+        leaving = null;
+        if (f == null) return;
         try {
-            fx.release();
+            f.release();
         } catch (Throwable t) {
             EqLog.e("release failed", t);
         }
+    }
+
+    private void release(String why) {
+        release(why, false);
+    }
+
+    /** fade: while music plays, let the filter fade to the sound as it comes first (0x32A) instead of cutting it off. */
+    private void release(String why, boolean fade) {
+        if (fx == null) return;
+        leaveNow();
+        boolean off = false;
+        try {
+            off = fade && libVersion == LIB_VERSION && fx.setEnabled(false) == AudioEffect.SUCCESS;
+        } catch (Throwable t) {
+            EqLog.e("turning the filter off failed", t);
+        }
+        leaving = fx;
         fx = null;
+        if (off) h.postDelayed(leave, LEAVE_MS);
+        else leaveNow();
         stats = null;
         response = null;
         level = null;

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rail_eq">EQ</string>
+    <string name="rail_position">Position</string>
+    <string name="rail_loudness">Loudness</string>
+    <string name="rail_settings">Réglages</string>
+    <string name="rail_status">État</string>
+
+    <string name="eqp_preamp">Préampli</string>
+    <string name="eqp_auto">Auto</string>
+    <string name="eqp_peak">Cloche</string>
+    <string name="eqp_shelf">Plateau</string>
+
+    <string name="xpanel_mid">Centre</string>
+    <string name="xpanel_side">Côtés</string>
+
+    <string name="car_width">Largeur %1$s %%</string>
+    <string name="car_left">GAUCHE</string>
+    <string name="car_right">DROITE</string>
+    <string name="car_waits">retard %1$s ms</string>
+
+    <string name="hslider_left">Gauche</string>
+    <string name="hslider_off">Non déplacé</string>
+    <string name="hslider_right">Droite</string>
+
+    <string name="lgraph_volume">Volume du véhicule →</string>
+    <string name="lgraph_treble">Aigus</string>
+    <string name="lgraph_bass">Graves</string>
+    <string name="lgraph_low">bas ≤ %1$s</string>
+    <string name="lgraph_normal">normal ≥ %1$s</string>
+
+    <string name="live_silent">silence</string>
+    <string name="live_output">Sortie</string>
+    <string name="live_avg">moy. dBFS</string>
+    <string name="live_guard">limiteur %1$s dB</string>
+
+    <string name="dlg_common_cancel">Annuler</string>
+</resources>

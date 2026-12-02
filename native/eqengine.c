@@ -18,8 +18,9 @@
  * - Live view (0.6.6): while the app reads EQE_PARAM_SPECTRUM (at least every 2 s), the output
  *   is analysed once per buffer (4096-point FFT, 48 bands from 20 Hz to 20 kHz). Nothing is
  *   allocated or computed until the first read.
- * - Click-free changes: new filter settings are reached by interpolating the coefficients over
- *   1024 samples (stable for every step in between); preamp changes are smoothed; EQ on/off
+ * - Click-free changes: a small step of the settings is reached by interpolating the coefficients
+ *   over 1024 samples (stable for every step in between), a large one (0x32A) by a crossfade over
+ *   2048 samples from the old filters to the new ones; preamp changes are smoothed; EQ on/off
  *   crossfades over 2048 samples.
  * - Clip guard: a 64-sample look-ahead peak limiter (stereo-linked) at full scale: it only acts
  *   on samples the EQ or preamp pushed past 16-bit full scale, ramps down over the look-ahead
@@ -35,8 +36,10 @@
  *   side), the side is scaled by the width, and the two go back to left and right before the seat
  *   delay. Without any of them the bands run on left and right exactly as before.
  * - Listening position (0.4): an extra delay of up to 5 ms on the left or right channel, so the
- *   nearer speakers' sound arrives together with the farther ones' at the chosen seat. Changes
- *   crossfade between the old and new delay over 1024 samples (no clicks, no pitch bend).
+ *   nearer speakers' sound arrives together with the farther ones' at the chosen seat. A change
+ *   glides there (0x329), 1/256 sample a sample: that channel's pitch is 0.39 % (6.8 cents) off meanwhile,
+ *   the page's whole range (2.6 ms) takes 0.67 s. Before, the old and the new delay were crossfaded over 1024
+ *   samples, two copies a little apart in time that cancel part of each other: a stutter while dragging.
  *
  * Nothing runs when the library is loaded. All work happens in process()/command(), which
  * AudioFlinger serialises with the effect's lock.
@@ -60,9 +63,13 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define EQE_LIB_VERSION 0x00000328 /* 0x328 (0.8.2): eq_on 2 = the EQ's bands off, everything else on (preamp, seat delay, width,
+#define EQE_LIB_VERSION 0x0000032A /* 0x32A (0.8.4): a large change of the curve crossfades the old and the new
+                                         filters (also the EQ's bands off and on, eq_on 1 <-> 2); the filter turned on or off
+                                         while music plays fades; settings as 0x328;
+                                      0x329: an earlier form of 0x32A (a change of the seat delay glides instead of a crossfade);
+                                      0x328 (0.8.2): eq_on 2 = the EQ's bands off, everything else on (preamp, seat delay, width,
                                          mono bass, loudness); settings layout 5 unchanged;
-                                      0x327 (0.8.1, a test build): settings layout 5 = layout 4 plus the loudness lift the app works out
+                                      0x327: settings layout 5 = layout 4 plus the loudness lift the app works out
                                          of the car's volume: a low and a high shelf after the bands (gain 0 = off), on both lanes;
                                       0x326 (0.7.8): settings layout 4: stereo width, mono bass and a channel (L+R, mid or
                                          side) for each Expert band; the bands run on mid and side while any of them is used;
@@ -150,11 +157,23 @@ static void vhq_status(int32_t *v);
 #define EQE_CHUNK 256           /* frames per pass of the band filters (bands_block) */
 #define RAMP_LEN 1024
 #define XFADE_LEN 2048
+#define CFADE_LEN 2048          /* 0x32A: the crossfade from the old filters to the new ones */
+#define NEAR_DB 3.0             /* 0x32A: gain changes up to this many dB, ... */
+#define NEAR_RATIO 1.0718       /* ... and frequency and width changes up to this factor (0.1 octave), are ramped, */
+#define NEAR_OFF 0.25           /* ... but not a filter of more than this many dB going to nothing */
+#define EDGE_LEN 2048           /* 0x32A: the filter's own fade when Android turns it on or off */
 #define LA 64                   /* look-ahead length; delay is LA - 1 samples */
+#define EDGE_FROM (-(LA + DMAX)) /* turned on, it waits until the look-ahead and the seat delay are full of sound */
 #define GUARD_THR 1.0           /* full scale (-32768/32768): untouched 16-bit audio never triggers it */
 #define BAND_Q 1.4142135623730951
 #define DMAX 512                /* delay line length (samples) */
-#define DFADE_LEN 1024
+/* a change of the seat delay glides one step of 1/DSUB sample each sample; between whole samples the
+   delay line is read through the 2 * DH samples around the point (fewer at delays under DH samples, where
+   the line has none newer). The dry sound of a crossfade has the same delay as the processed one (two
+   copies a little apart in time would cancel part of each other); EQ off, the delay glides to none, and
+   then the bit-exact path takes over. */
+#define DSUB 256
+#define DH 4
 #define EQE_ON_REST 2           /* 0x328, eq_on: the EQ's bands off, everything else on */
 #define EQE_DELAY_MAX_US 5000
 #define EQE_PI 3.14159265358979323846
@@ -184,15 +203,36 @@ typedef struct {
 typedef struct { double b0, b1, b2, a1, a2; } coefs_t;
 
 /* 0x326: a filter has coefficients for each of the two lanes the bands run on. While no mid/side
-   setting is used (c->ms == 0) the lanes are left and right, both take lane 0's coefficients, and
-   the lane 1 set (cur1, inc1) is not kept up to date; while one is (c->ms == 1) the lanes are mid
+   setting is used (ms 0) the lanes are left and right, both take lane 0's coefficients, and
+   the lane 1 set (cur1, inc1) is not kept up to date; while one is (ms 1) the lanes are mid
    and side and each takes its own. */
 typedef struct {
     coefs_t cur, tgt, inc;
     double z1[2], z2[2];
     int active;                /* cur/tgt not identity, or state not yet zero */
-    coefs_t cur1, tgt1, inc1;  /* lane 1 (the side) while c->ms */
+    coefs_t cur1, tgt1, inc1;  /* lane 1 (the side) while the bands run on mid and side (ms) */
 } band_t;
+
+/* 0x32A: the EQ as it plays: preamp, filters (the bands, then the mono bass, then the loudness shelves) and
+ * stereo width, with their states. A filter's coefficients can be ramped in a straight line from one setting to
+ * another only when the two are close: half way between unrelated filters is a third one, which rings, and a
+ * filter on its way to nothing leaves its state behind as a click (measured: up to +9 dB for 120 ms, and
+ * clicks of -20 dB). So there are two of these: a small change is ramped in the one that plays, a large one is
+ * built in the other, from silence (filters both have keep their state), and the sound crossfades to it. */
+typedef struct {
+    band_t band[EQE_NFILT];
+    int ramp_left;
+    int ms;                    /* 0x326: the bands run on mid and side (see band_t) */
+    double wd_cur, wd_tgt, wd_inc; /* stereo width as a factor on the side, ramped like the bands */
+    int wd_left;
+    double pre_cur, pre_tgt;   /* preamp */
+    int bands_on;              /* 0x328: the EQ's bands play (1), or are off with the rest on (0) */
+    eqe_settings set;          /* the settings it was last given, ... */
+    double gains[EQE_NB];      /* ... and the solved gains (Easy mode): what a change is compared with */
+    int map[EQE_NX];           /* Expert: filter j plays the settings' band map[j] (the app keeps them sorted; the order
+                                  they are in makes no difference to the sound, so filters stay where they are) */
+    double yb[2 * EQE_CHUNK];  /* its output: one chunk, interleaved left and right */
+} chain_t;
 
 /* live view: allocated at the first EQE_PARAM_SPECTRUM (or SPECTRA) read.
  * 0x327: an analysis every SPEC_HOP frames (was every 2048, one buffer), each of two windows centred
@@ -251,24 +291,21 @@ typedef struct eqe_ctx {
     int32_t design_ends;       /* the end-band types binv was made for */
     double binv[EQE_NB][EQE_NB];
     double gains[EQE_NB];      /* solved filter gains, dB (Easy mode) */
-    band_t band[EQE_NFILT];    /* the bands, then the mono bass filter, then the loudness shelves (0x327) */
-    int ramp_left;
-    /* 0x326: mid/side */
-    int ms;                    /* the bands run on mid and side (see band_t) */
-    double wd_cur, wd_tgt, wd_inc; /* stereo width as a factor on the side, ramped like the bands */
-    int wd_left;
-    /* preamp, crossfade */
-    double pre_cur, pre_tgt, pre_k;
+    chain_t chain[2];          /* 0x32A: the filters that play (chain[cx]), and the ones before them while cf > 0 */
+    int cx;
+    int cf;                    /* samples of the crossfade from chain[cx ^ 1] to chain[cx] still to come */
+    int later;                 /* a large change came during a crossfade: taken when it has ended */
+    double pre_k;
+    /* the EQ's crossfade with the dry sound */
     double w, w_tgt, w_step;
-    /* 0x328: the EQ's bands play (1) or are off with the rest on (0); swap: a change between the two
-       waits for the crossfade to reach the dry sound */
-    int bands_on, swap;
+    int edge, edge_to;         /* 0x32A: the filter's own fade, up to 0 (the input as it came) .. EDGE_LEN */
+    int stopping;              /* turned off by Android: fading out, then off */
     /* clip guard */
     double dl[2][LA];
     /* listening-position delay */
-    double dbuf[2][DMAX];
+    double dbuf[2][DMAX], xbuf[2][DMAX]; /* processed, and (0x329) the input: a crossfade's dry sound */
     int dpos;
-    int dcur[2], dnew[2], dfade[2];
+    int dcur[2], dtgt[2];      /* the delay playing and the one it glides to, in 1/DSUB samples */
     gq_t gq[LA];               /* requested gains of the last LA samples that can still be the minimum */
     int gq_head, gq_n;
     uint32_t gq_clock;         /* sample counter for the queue */
@@ -310,7 +347,6 @@ typedef struct eqe_ctx {
     int32_t peak_q_ok;
     int32_t logged_first;
     int64_t last_set_log;
-    double yb[2 * EQE_CHUNK];  /* bands_block's output: one chunk, interleaved left and right */
 } eqe_ctx;
 
 static const double kCenters[EQE_NB] = {31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
@@ -559,40 +595,77 @@ static void solve_gains(eqe_ctx *c, double g[EQE_NB]) {
 
 /* 0x326: a filter is identity on both lanes (lane 1 counts only while the bands run on mid and side,
    or when its target differs from lane 0's) */
-static int band_identity(const eqe_ctx *c, const band_t *b) {
+static int band_identity(const chain_t *k, const band_t *b) {
     if (!(is_identity(&b->cur) && is_identity(&b->tgt))) return 0;
     if (!is_identity(&b->tgt1)) return 0;
-    return !c->ms || is_identity(&b->cur1);
+    return !k->ms || is_identity(&b->cur1);
+}
+
+/* 0x329: Lagrange interpolation through 2 * h samples, h = 1 .. DH, at each 1/DSUB of a sample between the
+   middle two. Filled when a filter is made (filters_init); two made at once write the same values. */
+static float g_dtab[DH][DSUB][2 * DH];
+static int g_dtab_ok;
+static void dtab_init(void) {
+    if (__atomic_load_n(&g_dtab_ok, __ATOMIC_ACQUIRE)) return;
+    for (int h = 1; h <= DH; h++)
+        for (int q = 0; q < DSUB; q++) {
+            double x = h - 1 + (double)q / DSUB;
+            for (int i = 0; i < 2 * h; i++) {
+                double v = 1.0;
+                for (int j = 0; j < 2 * h; j++)
+                    if (j != i) v *= (x - j) / (double)(i - j);
+                g_dtab[h - 1][q][i] = (float)v;
+            }
+        }
+    __atomic_store_n(&g_dtab_ok, 1, __ATOMIC_RELEASE);
 }
 
 /* A new filter: every band and the mono bass off on both lanes, the width as recorded. */
 static void filters_init(eqe_ctx *c) {
-    for (int j = 0; j < EQE_NFILT; j++) {
-        band_t *b = &c->band[j];
-        b->cur = b->tgt = b->cur1 = b->tgt1 = kIdentity;
+    for (int i = 0; i < 2; i++) {
+        chain_t *k = &c->chain[i];
+        for (int j = 0; j < EQE_NFILT; j++) {
+            band_t *b = &k->band[j];
+            b->cur = b->tgt = b->cur1 = b->tgt1 = kIdentity;
+        }
+        k->wd_cur = k->wd_tgt = 1.0;
+        k->pre_cur = k->pre_tgt = 1.0;
+        k->bands_on = 1;
     }
-    c->wd_cur = c->wd_tgt = 1.0;
-    c->bands_on = 1;
+    dtab_init();
 }
 
-static void reset_states(eqe_ctx *c) {
+/* 0x32A: the filters at their settings at once, with nothing in them */
+static void chain_settle(chain_t *k) {
+    k->ramp_left = 0;
+    k->pre_cur = k->pre_tgt;
+    k->wd_cur = k->wd_tgt;
+    k->wd_left = 0;
     for (int j = 0; j < EQE_NFILT; j++) {
-        band_t *b = &c->band[j];
+        band_t *b = &k->band[j];
+        b->cur = b->tgt;
+        b->cur1 = b->tgt1;
         b->z1[0] = b->z1[1] = b->z2[0] = b->z2[1] = 0.0;
-        b->active = !band_identity(c, b);
+        b->active = !band_identity(k, b);
     }
-    memset(c->dbuf, 0, sizeof(c->dbuf));
-    for (int ch = 0; ch < 2; ch++) {
-        if (c->dfade[ch] > 0) c->dcur[ch] = c->dnew[ch];
-        c->dfade[ch] = 0;
-    }
+}
+
+/* the sample d / DSUB samples before the one at wp */
+static inline double delay_tap(const double *line, int wp, int d) {
+    unsigned k = (unsigned)d / DSUB, q = (unsigned)d % DSUB;
+    if (q == 0) return line[((unsigned)wp - k) & (DMAX - 1)];
+    unsigned h = k + 1 < DH ? k + 1 : DH, r = (unsigned)wp - k + h - 1;
+    const float *tb = g_dtab[h - 1][q];
+    double a = 0.0;
+    for (unsigned i = 0; i < 2 * h; i++) a += tb[i] * line[(r - i) & (DMAX - 1)];
+    return a;
 }
 
 static int delay_samples(const eqe_ctx *c, int ch) {
     if (c->rate <= 0.0) return 0;
     int d = (int)floor(c->set.delay_us[ch] * c->rate / 1e6 + 0.5);
     if (d < 0) d = 0;
-    if (d > DMAX - 1) d = DMAX - 1;
+    if (d > DMAX - 1 - DH) d = DMAX - 1 - DH;
     return d;
 }
 
@@ -639,103 +712,205 @@ static coefs_t eq_band(const eqe_ctx *c, int j, int *ch) {
     return j < EQE_NB ? band_coefs(c->set.ends, j, c->gains[j], c->rate) : kIdentity;
 }
 
-/* Applies c->set. jump = 1: no ramps (new sample rate or first config).
- * 0x328: the bands going off or on while the rest plays (eq_on 1 <-> 2) is not ramped like other
- * changes (a band half way to nothing rings, and the preamp changes with them): the sound fades to
- * dry, the new settings are taken at once there (swap; process_frames), and it fades back in. With
- * eq_on 0 the bands stay as they were, so nothing changes under the fade to dry. */
-static void apply_settings(eqe_ctx *c, int jump) {
-    int bands = c->set.eq_on == 1 ? 1 : c->set.eq_on == EQE_ON_REST ? 0 : c->bands_on;
-    if (c->rate > 0.0) {
-        /* Expert: each band is what it says (no solver) */
-        if (c->set.mode == 1) {
-            for (int j = 0; j < EQE_NB; j++) c->gains[j] = 0.0;
-        } else {
-            if (c->set.ends != c->design_ends) prepare_matrix(c);
-            solve_gains(c, c->gains);
-        }
-        if (bands != c->bands_on && !jump && c->w > 0.0) {
-            c->swap = 1;
-            c->w_tgt = 0.0;
-            return;
-        }
-    }
-    if (bands != c->bands_on) jump = 1; /* (dry now: nothing of it is heard) */
-    c->bands_on = bands;
-    c->swap = 0;
-    c->pre_tgt = pow(10.0, c->set.preamp_cdb / 2000.0);
-    c->w_tgt = c->set.eq_on ? 1.0 : 0.0;
-    /* 0x326: the stereo width (the settings before the first arrive, layout 0, mean as recorded) */
-    double wd = c->set.layout >= 4 ? c->set.width_pct / 100.0 : 1.0;
-    if (c->rate <= 0.0) {
-        c->wd_tgt = c->wd_cur = wd;
-        c->wd_left = 0;
-        return;
-    }
-    /* while the lanes are left and right, lane 1's coefficients are lane 0's (not kept apart) */
-    if (!c->ms)
-        for (int j = 0; j < EQE_NFILT; j++) c->band[j].cur1 = c->band[j].cur;
+/* The filters chain k is to play for c->set (bands: the EQ's bands, or 0 for the rest only), as its targets. */
+static void chain_targets(eqe_ctx *c, chain_t *k, int bands) {
     for (int j = 0; j < EQE_NBAND; j++) {
         int ch = EQE_CH_LR;
-        coefs_t k = bands ? eq_band(c, j, &ch) : kIdentity;
-        c->band[j].tgt = ch == EQE_CH_SIDE ? kIdentity : k;
-        c->band[j].tgt1 = ch == EQE_CH_MID ? kIdentity : k;
+        coefs_t f = bands ? eq_band(c, c->set.mode == 1 && j < c->set.nx ? k->map[j] : j, &ch) : kIdentity;
+        k->band[j].tgt = ch == EQE_CH_SIDE ? kIdentity : f;
+        k->band[j].tgt1 = ch == EQE_CH_MID ? kIdentity : f;
     }
     /* mono bass: the side's lows taken away (12 dB an octave below mono_hz) */
-    c->band[EQE_MONO].tgt = kIdentity;
-    c->band[EQE_MONO].tgt1 = c->set.layout >= 4 && c->set.mono_hz > 0 ? lowcut(c->set.mono_hz, 0.70710678118654752, c->rate) : kIdentity;
+    k->band[EQE_MONO].tgt = kIdentity;
+    k->band[EQE_MONO].tgt1 = c->set.layout >= 4 && c->set.mono_hz > 0 ? lowcut(c->set.mono_hz, 0.70710678118654752, c->rate) : kIdentity;
     /* 0x327: the loudness lift, the same on both lanes (so it never makes the lanes differ) */
-    c->band[EQE_LOUD_LO].tgt = c->band[EQE_LOUD_LO].tgt1 = c->set.layout >= 5 && c->set.loud_lo_cdb > 0
+    k->band[EQE_LOUD_LO].tgt = k->band[EQE_LOUD_LO].tgt1 = c->set.layout >= 5 && c->set.loud_lo_cdb > 0
         ? shelf(0, c->set.loud_lo_hz, c->set.loud_lo_cdb / 100.0, c->rate) : kIdentity;
-    c->band[EQE_LOUD_HI].tgt = c->band[EQE_LOUD_HI].tgt1 = c->set.layout >= 5 && c->set.loud_hi_cdb > 0
+    k->band[EQE_LOUD_HI].tgt = k->band[EQE_LOUD_HI].tgt1 = c->set.layout >= 5 && c->set.loud_hi_cdb > 0
         ? shelf(1, c->set.loud_hi_hz, c->set.loud_hi_cdb / 100.0, c->rate) : kIdentity;
+    k->pre_tgt = pow(10.0, c->set.preamp_cdb / 2000.0);
+    k->bands_on = bands;
+    k->set = c->set;
+    memcpy(k->gains, c->gains, sizeof(k->gains));
+}
+
+/* 0x326: the stereo width (the settings before the first arrive, layout 0, mean as recorded) */
+static double width_of(const eqe_ctx *c) { return c->set.layout >= 4 ? c->set.width_pct / 100.0 : 1.0; }
+
+static int same_coefs(const coefs_t *a, const coefs_t *b) { return memcmp(a, b, sizeof(coefs_t)) == 0; }
+
+/* 0x32A: chain k at c->set at once. With o (the chain that plays now): the filters both have keep o's state,
+ * wherever they are in the row (a band deleted before them moves them); the others start from silence. */
+static void chain_make(eqe_ctx *c, chain_t *k, int bands, const chain_t *o) {
+    for (int j = 0; j < EQE_NX; j++) k->map[j] = j;
+    chain_targets(c, k, bands);
+    k->wd_tgt = width_of(c);
+    chain_settle(k);
+    k->ms = k->wd_tgt != 1.0;
+    for (int j = 0; j < EQE_NFILT && !k->ms; j++) k->ms = !same_coefs(&k->band[j].tgt, &k->band[j].tgt1);
+    for (int j = 0; j < EQE_NFILT; j++) k->band[j].active = !band_identity(k, &k->band[j]);
+    if (o == NULL) return;
+    int taken[EQE_NFILT] = {0};
+    for (int j = 0; j < EQE_NFILT; j++) {
+        band_t *b = &k->band[j];
+        if (!b->active) continue;
+        int from = -1;
+        for (int n = 0; n < EQE_NBAND && from < 0; n++) {
+            /* its own place first, then the rest of the row; the mono bass and the loudness shelves stay where they are */
+            int i = n == 0 ? j : j < EQE_NBAND ? (j + n) % EQE_NBAND : j;
+            if (!taken[i] && same_coefs(&o->band[i].tgt, &b->tgt) && same_coefs(&o->band[i].tgt1, &b->tgt1)) from = i;
+        }
+        if (from < 0) continue;
+        taken[from] = 1;
+        const band_t *q = &o->band[from];
+        if (o->ms == k->ms) {
+            memcpy(b->z1, q->z1, sizeof(b->z1));
+            memcpy(b->z2, q->z2, sizeof(b->z2));
+        } else if (k->ms) {
+            b->z1[0] = (q->z1[0] + q->z1[1]) * 0.5;
+            b->z1[1] = (q->z1[0] - q->z1[1]) * 0.5;
+            b->z2[0] = (q->z2[0] + q->z2[1]) * 0.5;
+            b->z2[1] = (q->z2[0] - q->z2[1]) * 0.5;
+        } else {
+            b->z1[0] = q->z1[0] + q->z1[1];
+            b->z1[1] = q->z1[0] - q->z1[1];
+            b->z2[0] = q->z2[0] + q->z2[1];
+            b->z2[1] = q->z2[0] - q->z2[1];
+        }
+    }
+}
+
+/* Chain k moves to c->set by a ramp. */
+static void chain_ramp(eqe_ctx *c, chain_t *k, int bands) {
+    double wd = width_of(c);
+    /* while the lanes are left and right, lane 1's coefficients are lane 0's (not kept apart) */
+    if (!k->ms)
+        for (int j = 0; j < EQE_NFILT; j++) k->band[j].cur1 = k->band[j].cur;
+    chain_targets(c, k, bands);
     /* (a ramp between two stable biquads stays stable: the stable (a1, a2) region is convex) */
     for (int j = 0; j < EQE_NFILT; j++) {
-        band_t *b = &c->band[j];
-        if (jump) {
-            b->cur = b->tgt;
-            b->cur1 = b->tgt1;
-        }
-        if (!band_identity(c, b) || !is_identity(&b->cur1)) b->active = 1;
+        band_t *b = &k->band[j];
+        if (!band_identity(k, b) || !is_identity(&b->cur1)) b->active = 1;
+        b->inc.b0 = (b->tgt.b0 - b->cur.b0) / RAMP_LEN;
+        b->inc.b1 = (b->tgt.b1 - b->cur.b1) / RAMP_LEN;
+        b->inc.b2 = (b->tgt.b2 - b->cur.b2) / RAMP_LEN;
+        b->inc.a1 = (b->tgt.a1 - b->cur.a1) / RAMP_LEN;
+        b->inc.a2 = (b->tgt.a2 - b->cur.a2) / RAMP_LEN;
+        b->inc1.b0 = (b->tgt1.b0 - b->cur1.b0) / RAMP_LEN;
+        b->inc1.b1 = (b->tgt1.b1 - b->cur1.b1) / RAMP_LEN;
+        b->inc1.b2 = (b->tgt1.b2 - b->cur1.b2) / RAMP_LEN;
+        b->inc1.a1 = (b->tgt1.a1 - b->cur1.a1) / RAMP_LEN;
+        b->inc1.a2 = (b->tgt1.a2 - b->cur1.a2) / RAMP_LEN;
     }
-    if (jump) {
-        c->ramp_left = 0;
-        c->pre_cur = c->pre_tgt;
-        c->wd_cur = c->wd_tgt = wd;
-        c->wd_left = 0;
-    } else {
-        for (int j = 0; j < EQE_NFILT; j++) {
-            band_t *b = &c->band[j];
-            b->inc.b0 = (b->tgt.b0 - b->cur.b0) / RAMP_LEN;
-            b->inc.b1 = (b->tgt.b1 - b->cur.b1) / RAMP_LEN;
-            b->inc.b2 = (b->tgt.b2 - b->cur.b2) / RAMP_LEN;
-            b->inc.a1 = (b->tgt.a1 - b->cur.a1) / RAMP_LEN;
-            b->inc.a2 = (b->tgt.a2 - b->cur.a2) / RAMP_LEN;
-            b->inc1.b0 = (b->tgt1.b0 - b->cur1.b0) / RAMP_LEN;
-            b->inc1.b1 = (b->tgt1.b1 - b->cur1.b1) / RAMP_LEN;
-            b->inc1.b2 = (b->tgt1.b2 - b->cur1.b2) / RAMP_LEN;
-            b->inc1.a1 = (b->tgt1.a1 - b->cur1.a1) / RAMP_LEN;
-            b->inc1.a2 = (b->tgt1.a2 - b->cur1.a2) / RAMP_LEN;
-        }
-        c->ramp_left = RAMP_LEN;
-        if (wd != c->wd_tgt || c->wd_left > 0) {
-            c->wd_tgt = wd;
-            c->wd_inc = (wd - c->wd_cur) / RAMP_LEN;
-            c->wd_left = c->wd_cur == wd ? 0 : RAMP_LEN;
-        }
+    k->ramp_left = RAMP_LEN;
+    if (wd != k->wd_tgt || k->wd_left > 0) {
+        k->wd_tgt = wd;
+        k->wd_inc = (wd - k->wd_cur) / RAMP_LEN;
+        k->wd_left = k->wd_cur == wd ? 0 : RAMP_LEN;
     }
+}
+
+static int near_ratio(double a, double b) { return a > 0 && b > 0 && a <= b * NEAR_RATIO && b <= a * NEAR_RATIO; }
+static int near_db(double a, double b) { return fabs(a - b) <= NEAR_DB && !(b == 0.0 && fabs(a) > NEAR_OFF); }
+
+static int near_xband(const int32_t a[4], const int32_t b[4]) {
+    int type = EQE_X_TYPE(b[0]);
+    if (a[0] != b[0] || !near_ratio(a[1], b[1])) return 0;
+    if (type != EQE_X_LOW_CUT && !near_db(a[2] / 100.0, b[2] / 100.0)) return 0;
+    return (type != EQE_X_PEAK && type != EQE_X_LOW_CUT) || near_ratio(a[3], b[3]);
+}
+
+/* 0x32A: c->set is close enough to what chain k plays for a ramp: the same filters (Expert's in any order: map),
+ * each moved only a little (one step of a slider drag). The preamp and the width are plain gains: they are
+ * always ramped. */
+static int chain_near(const eqe_ctx *c, const chain_t *k, int bands, int map[EQE_NX]) {
+    for (int j = 0; j < EQE_NX; j++) map[j] = j;
+    const eqe_settings *p = &k->set, *q = &c->set;
+    if (bands != k->bands_on || p->mono_hz != q->mono_hz) return 0;
+    if (!near_db(p->loud_lo_cdb / 100.0, q->loud_lo_cdb / 100.0) || !near_db(p->loud_hi_cdb / 100.0, q->loud_hi_cdb / 100.0)) return 0;
+    if (p->loud_lo_cdb > 0 && q->loud_lo_cdb > 0 && p->loud_lo_hz != q->loud_lo_hz) return 0;
+    if (p->loud_hi_cdb > 0 && q->loud_hi_cdb > 0 && p->loud_hi_hz != q->loud_hi_hz) return 0;
+    if (!bands) return 1;
+    if (p->mode != q->mode) return 0;
+    if (q->mode != 1) {
+        if (p->ends != q->ends) return 0;
+        for (int j = 0; j < EQE_NB; j++)
+            if (!near_db(k->gains[j], c->gains[j])) return 0;
+        return 1;
+    }
+    if (p->nx != q->nx) return 0;
+    /* each filter's new band: the same one wherever it is now, else one close to it */
+    int used[EQE_NX] = {0};
+    for (int j = 0; j < q->nx; j++) map[j] = -1;
+    for (int pass = 0; pass < 2; pass++)
+        for (int j = 0; j < q->nx; j++)
+            for (int i = 0; i < q->nx && map[j] < 0; i++) {
+                if (used[i] || !(pass ? near_xband(p->x[k->map[j]], q->x[i]) : memcmp(p->x[k->map[j]], q->x[i], sizeof(q->x[i])) == 0)) continue;
+                used[i] = 1;
+                map[j] = i;
+            }
+    for (int j = 0; j < q->nx; j++)
+        if (map[j] < 0) return 0;
+    return 1;
+}
+
+/* Applies c->set. jump = 1: at once (new sample rate or first config). With eq_on 0 the filters stay as they
+ * were, so nothing changes under the fade to dry (0x328; 0x329: the preamp too). 0x32A: a small change is
+ * ramped, a large one (also eq_on 1 <-> 2, the EQ's bands off or on while the rest plays) crossfades; one that comes
+ * during a crossfade waits for its end. */
+static void apply_settings(eqe_ctx *c, int jump) {
+    chain_t *k = &c->chain[c->cx];
+    int bands = c->set.eq_on == 1 ? 1 : c->set.eq_on == EQE_ON_REST ? 0 : k->bands_on;
+    c->later = 0;
+    c->w_tgt = c->set.eq_on ? 1.0 : 0.0;
     c->w_step = 1.0 / XFADE_LEN;
     for (int ch = 0; ch < 2; ch++) {
-        int d = delay_samples(c, ch);
-        if (jump) {
-            c->dcur[ch] = c->dnew[ch] = d;
-            c->dfade[ch] = 0;
-        } else if (d != (c->dfade[ch] > 0 ? c->dnew[ch] : c->dcur[ch])) {
-            if (c->dfade[ch] > 0) c->dcur[ch] = c->dnew[ch]; /* a change during a fade: start from the newer tap */
-            c->dnew[ch] = d;
-            c->dfade[ch] = DFADE_LEN;
-        }
+        int d = c->set.eq_on == 0 ? 0 : delay_samples(c, ch) * DSUB;
+        c->dtgt[ch] = d;
+        if (jump) c->dcur[ch] = d;
     }
+    if (c->rate <= 0.0) return; /* (the filters are made when the rate is known: SET_CONFIG) */
+    /* Expert: each band is what it says (no solver) */
+    if (c->set.mode == 1) {
+        for (int j = 0; j < EQE_NB; j++) c->gains[j] = 0.0;
+    } else {
+        if (c->set.ends != c->design_ends) prepare_matrix(c);
+        solve_gains(c, c->gains);
+    }
+    if (jump || !c->processing) {
+        /* nothing of it is heard */
+        chain_make(c, k, bands, NULL);
+        c->cf = 0;
+        return;
+    }
+    if (c->set.eq_on == 0) return;
+    int map[EQE_NX];
+    if (chain_near(c, k, bands, map)) {
+        memcpy(k->map, map, sizeof(k->map));
+        chain_ramp(c, k, bands);
+        return;
+    }
+    if (c->cf > 0 && c->cf < CFADE_LEN) {
+        c->later = 1;
+        return;
+    }
+    /* (cf == CFADE_LEN: not a sample of the new filters has played yet, so they are made again) */
+    if (c->cf == 0) c->cx ^= 1;
+    chain_make(c, &c->chain[c->cx], bands, &c->chain[c->cx ^ 1]);
+    c->cf = CFADE_LEN;
+}
+
+/* The filters at their newest settings with nothing in them, the seat delay where it is going. */
+static void reset_states(eqe_ctx *c) {
+    c->cf = 0;
+    if (c->later) {
+        c->later = 0;
+        chain_make(c, &c->chain[c->cx], c->set.eq_on == 1, NULL);
+    }
+    chain_settle(&c->chain[c->cx]);
+    memset(c->dbuf, 0, sizeof(c->dbuf));
+    memset(c->xbuf, 0, sizeof(c->xbuf));
+    for (int ch = 0; ch < 2; ch++) c->dcur[ch] = c->dtgt[ch];
 }
 
 static int xband_valid(const int32_t b[4]) {
@@ -978,13 +1153,6 @@ static int peak_query(const eqe_ctx *c, const eqe_settings *s, int32_t out[3]) {
 
 /* ------------------------------------------------------------------ processing */
 
-static inline double biquad(band_t *b, int ch, double x) {
-    double y = b->cur.b0 * x + b->z1[ch];
-    b->z1[ch] = b->cur.b1 * x - b->cur.a1 * y + b->z2[ch];
-    b->z2[ch] = b->cur.b2 * x - b->cur.a2 * y;
-    return y;
-}
-
 static inline double uni(eqe_ctx *c) {
     uint32_t x = c->rng;
     x ^= x << 13;
@@ -1030,30 +1198,29 @@ static inline uint32_t rail_count(eqe_ctx *c, int ch, int32_t x) {
     return 1;
 }
 
-/* The preamp and the band filters over n frames (n <= EQE_CHUNK), into c->yb (0.7.4). Each band
+/* The preamp and the band filters of chain k over n frames (n <= EQE_CHUNK), into k->yb (0.7.4). Each band
  * runs over the whole chunk with its coefficients and states in registers, instead of every band
- * being loaded and stored again for every sample: the same arithmetic in the same order as the
- * per-sample path below, so the same samples bit for bit (tests/host_test.c checks it against
- * 0.7.3's code), with far fewer loads and stores. Only for a chunk that takes the processing
- * path from its first sample to its last: processing, not transparent, EQ on (w_tgt > 0, so it
- * cannot drop back to the bit-exact path inside the chunk). */
-static void bands_block(eqe_ctx *c, const int16_t *src, size_t n, band_t *const *act, int nb) {
-    double *y = c->yb;
+ * being loaded and stored again for every sample: the same arithmetic in the same order as one
+ * sample at a time through every band, so the same samples bit for bit (tests/host_test.c checks it
+ * against 0.7.3's code), with far fewer loads and stores. (A chunk in which the EQ's fade to dry ends and
+ * the bit-exact path takes over was filtered to its end: reset_states then clears what that left.) */
+static void bands_block(const eqe_ctx *c, chain_t *k, const int16_t *src, size_t n, band_t *const *act, int nb) {
+    double *y = k->yb;
     for (size_t f = 0; f < n; f++) {
-        if (c->pre_cur != c->pre_tgt) {
-            c->pre_cur += (c->pre_tgt - c->pre_cur) * c->pre_k;
-            if (fabs(c->pre_tgt - c->pre_cur) < 1e-12) c->pre_cur = c->pre_tgt;
+        if (k->pre_cur != k->pre_tgt) {
+            k->pre_cur += (k->pre_tgt - k->pre_cur) * c->pre_k;
+            if (fabs(k->pre_tgt - k->pre_cur) < 1e-12) k->pre_cur = k->pre_tgt;
         }
         int32_t il = src[2 * f], ir = src[2 * f + 1];
         double xl = il * (1.0 / 32768.0), xr = ir * (1.0 / 32768.0);
-        y[2 * f] = xl * c->pre_cur;
-        y[2 * f + 1] = xr * c->pre_cur;
+        y[2 * f] = xl * k->pre_cur;
+        y[2 * f + 1] = xr * k->pre_cur;
     }
     /* a ramp moves every band's coefficients one step per sample, and ends (at tgt) with its last */
-    size_t rn = c->ramp_left <= 0 ? 0 : (size_t)c->ramp_left < n ? (size_t)c->ramp_left : n;
-    int ends = rn > 0 && (size_t)c->ramp_left <= n;
-    for (int k = 0; k < nb; k++) {
-        band_t *b = act[k];
+    size_t rn = k->ramp_left <= 0 ? 0 : (size_t)k->ramp_left < n ? (size_t)k->ramp_left : n;
+    int ends = rn > 0 && (size_t)k->ramp_left <= n;
+    for (int m = 0; m < nb; m++) {
+        band_t *b = act[m];
         double b0 = b->cur.b0, b1 = b->cur.b1, b2 = b->cur.b2, a1 = b->cur.a1, a2 = b->cur.a2;
         double l1 = b->z1[0], l2 = b->z2[0], r1 = b->z1[1], r2 = b->z2[1];
         size_t f = 0;
@@ -1105,9 +1272,9 @@ static void bands_block(eqe_ctx *c, const int16_t *src, size_t n, band_t *const 
         b->z2[1] = r2;
     }
     if (rn > 0) {
-        c->ramp_left -= (int)rn;
-        if (c->ramp_left == 0)
-            for (int j = 0; j < EQE_NBAND; j++) c->band[j].cur = c->band[j].tgt;
+        k->ramp_left -= (int)rn;
+        if (k->ramp_left == 0)
+            for (int j = 0; j < EQE_NFILT; j++) k->band[j].cur = k->band[j].tgt;
     }
 }
 
@@ -1116,16 +1283,16 @@ static void bands_block(eqe_ctx *c, const int16_t *src, size_t n, band_t *const 
  * still ramping out of that). On a change the filters' states are carried over to the other lanes
  * (the filters are linear and, while the lanes are left and right, the same on both, so the
  * output carries on as if nothing changed). Called at the start of each buffer. */
-static void ms_update(eqe_ctx *c) {
-    int need = c->wd_cur != 1.0 || c->wd_tgt != 1.0 || c->wd_left > 0;
+static void ms_update(chain_t *k) {
+    int need = k->wd_cur != 1.0 || k->wd_tgt != 1.0 || k->wd_left > 0;
     for (int j = 0; j < EQE_NFILT && !need; j++) {
-        const band_t *b = &c->band[j];
+        const band_t *b = &k->band[j];
         if (memcmp(&b->tgt, &b->tgt1, sizeof(coefs_t)) != 0) need = 1;
-        else if (c->ms && memcmp(&b->cur, &b->cur1, sizeof(coefs_t)) != 0) need = 1;
+        else if (k->ms && memcmp(&b->cur, &b->cur1, sizeof(coefs_t)) != 0) need = 1;
     }
-    if (need == c->ms) return;
+    if (need == k->ms) return;
     for (int j = 0; j < EQE_NFILT; j++) {
-        band_t *b = &c->band[j];
+        band_t *b = &k->band[j];
         double a1 = b->z1[0], c1 = b->z1[1], a2 = b->z2[0], c2 = b->z2[1];
         if (need) {
             /* left/right -> mid/side; lane 1 starts from lane 0's coefficients (apply_settings made
@@ -1141,27 +1308,27 @@ static void ms_update(eqe_ctx *c) {
             b->z2[1] = a2 - c2;
         }
     }
-    c->ms = need;
+    k->ms = need;
 }
 
 /* 0x326: bands_block while the bands run on mid and side: the preamp, left/right to mid/side, each
  * filter with each lane's own coefficients, the width on the side, and back to left/right. */
-static void bands_block_ms(eqe_ctx *c, const int16_t *src, size_t n, band_t *const *act, int nb) {
-    double *y = c->yb;
+static void bands_block_ms(const eqe_ctx *c, chain_t *k, const int16_t *src, size_t n, band_t *const *act, int nb) {
+    double *y = k->yb;
     for (size_t f = 0; f < n; f++) {
-        if (c->pre_cur != c->pre_tgt) {
-            c->pre_cur += (c->pre_tgt - c->pre_cur) * c->pre_k;
-            if (fabs(c->pre_tgt - c->pre_cur) < 1e-12) c->pre_cur = c->pre_tgt;
+        if (k->pre_cur != k->pre_tgt) {
+            k->pre_cur += (k->pre_tgt - k->pre_cur) * c->pre_k;
+            if (fabs(k->pre_tgt - k->pre_cur) < 1e-12) k->pre_cur = k->pre_tgt;
         }
         int32_t il = src[2 * f], ir = src[2 * f + 1];
-        double xl = il * (1.0 / 32768.0) * c->pre_cur, xr = ir * (1.0 / 32768.0) * c->pre_cur;
+        double xl = il * (1.0 / 32768.0) * k->pre_cur, xr = ir * (1.0 / 32768.0) * k->pre_cur;
         y[2 * f] = (xl + xr) * 0.5;
         y[2 * f + 1] = (xl - xr) * 0.5;
     }
-    size_t rn = c->ramp_left <= 0 ? 0 : (size_t)c->ramp_left < n ? (size_t)c->ramp_left : n;
-    int ends = rn > 0 && (size_t)c->ramp_left <= n;
-    for (int k = 0; k < nb; k++) {
-        band_t *b = act[k];
+    size_t rn = k->ramp_left <= 0 ? 0 : (size_t)k->ramp_left < n ? (size_t)k->ramp_left : n;
+    int ends = rn > 0 && (size_t)k->ramp_left <= n;
+    for (int m = 0; m < nb; m++) {
+        band_t *b = act[m];
         coefs_t p = b->cur, q = b->cur1;
         double m1 = b->z1[0], m2 = b->z2[0], s1 = b->z1[1], s2 = b->z2[1];
         for (size_t f = 0; f < n; f++) {
@@ -1191,19 +1358,19 @@ static void bands_block_ms(eqe_ctx *c, const int16_t *src, size_t n, band_t *con
         b->z2[1] = s2;
     }
     if (rn > 0) {
-        c->ramp_left -= (int)rn;
-        if (c->ramp_left == 0)
+        k->ramp_left -= (int)rn;
+        if (k->ramp_left == 0)
             for (int j = 0; j < EQE_NFILT; j++) {
-                c->band[j].cur = c->band[j].tgt;
-                c->band[j].cur1 = c->band[j].tgt1;
+                k->band[j].cur = k->band[j].tgt;
+                k->band[j].cur1 = k->band[j].tgt1;
             }
     }
     for (size_t f = 0; f < n; f++) {
-        if (c->wd_left > 0) {
-            c->wd_cur += c->wd_inc;
-            if (--c->wd_left == 0) c->wd_cur = c->wd_tgt;
+        if (k->wd_left > 0) {
+            k->wd_cur += k->wd_inc;
+            if (--k->wd_left == 0) k->wd_cur = k->wd_tgt;
         }
-        double m = y[2 * f], s = y[2 * f + 1] * c->wd_cur;
+        double m = y[2 * f], s = y[2 * f + 1] * k->wd_cur;
         y[2 * f] = m + s;
         y[2 * f + 1] = m - s;
     }
@@ -1213,8 +1380,7 @@ static void bands_block_ms(eqe_ctx *c, const int16_t *src, size_t n, band_t *con
  * - "transparent" (EQ on but flat, preamp 0 dB, no seat delay, the guard idle): the input goes
  *   through the look-ahead delay as in the bit-exact path, which gives exactly the same samples
  *   as the full path would;
- * - only bands that are not at 0 dB are run, a chunk at a time (bands_block, 0.7.4) whenever the
- *   whole chunk takes the processing path with the EQ on;
+ * - only bands that are not at 0 dB are run, a chunk at a time (bands_block, 0.7.4);
  * - the guard's bookkeeping is skipped while it is idle and the sample needs no limiting;
  * - a channel without seat delay skips the delay line's reads.
  * sp: the live view's buffer while the app shows it, else NULL. */
@@ -1222,31 +1388,45 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
     int32_t ipl = c->in_peak_l, ipr = c->in_peak_r, bpk = 0;
     uint64_t iss = 0, oss = 0;
     uint32_t clip = 0;
-    band_t *act[EQE_NFILT];
-    int nb = 0;
-    if (c->swap && (c->w == 0.0 || !c->processing)) {
-        /* 0x328: faded to dry (or put on the dry path by a reset): the bands go off, or come on */
-        c->w = 0.0;
-        apply_settings(c, 0);
+    band_t *act[2][EQE_NFILT];
+    int nb[2] = {0, 0};
+    /* 0x32A: a large change that waited for a crossfade's end */
+    if (c->later && c->cf == 0) apply_settings(c, 0);
+    if (!c->processing && c->w_tgt > 0.0) {
+        /* EQ turned on: start the processing path; the crossfade begins at w = 0, the seat delay at none. */
+        c->processing = 1;
+        c->dcur[0] = c->dcur[1] = 0;
     }
-    ms_update(c);
-    for (int j = 0; j < EQE_NFILT; j++)
-        if (c->band[j].active) act[nb++] = &c->band[j];
-    int transparent = c->processing && nb == 0 && !c->ms && c->ramp_left == 0 && c->pre_cur == 1.0 && c->pre_tgt == 1.0 &&
-                      c->w == 1.0 && c->w_tgt == 1.0 && c->dcur[0] == 0 && c->dcur[1] == 0 && c->dfade[0] == 0 &&
-                      c->dfade[1] == 0 && c->gq_n == 0 && c->box_low == 0 && c->g2 == 1.0;
+    /* the filters that play, then the ones the crossfade comes from */
+    chain_t *ck[2] = { &c->chain[c->cx], &c->chain[c->cx ^ 1] };
+    int nk = c->cf > 0 ? 2 : 1;
+    for (int i = 0; i < nk; i++) {
+        ms_update(ck[i]);
+        for (int j = 0; j < EQE_NFILT; j++)
+            if (ck[i]->band[j].active) act[i][nb[i]++] = &ck[i]->band[j];
+    }
+    int transparent = c->processing && c->cf == 0 && nb[0] == 0 && !ck[0]->ms && ck[0]->ramp_left == 0 && ck[0]->pre_cur == 1.0 &&
+                      ck[0]->pre_tgt == 1.0 && c->w == 1.0 && c->w_tgt == 1.0 && c->dcur[0] == 0 && c->dcur[1] == 0 && c->dtgt[0] == 0 &&
+                      c->dtgt[1] == 0 && c->gq_n == 0 && c->box_low == 0 && c->g2 == 1.0;
+    const double *yb = ck[0]->yb;
     size_t cbase = 0, cend = 0;
-    int blk = 0;
     for (size_t f = 0; f < frames; f++) {
         if (f == cend) {
-            /* the next chunk: its preamp and bands at once when it stays on the processing path */
+            /* the next chunk: its preamp and bands at once, and the crossfade from the filters before */
             size_t n = frames - f < EQE_CHUNK ? frames - f : EQE_CHUNK;
             cbase = f;
             cend = f + n;
-            blk = (nb > 0 || c->ms) && c->processing && !transparent && c->w_tgt > 0.0;
-            if (blk) {
-                if (c->ms) bands_block_ms(c, src + 2 * f, n, act, nb);
-                else bands_block(c, src + 2 * f, n, act, nb);
+            if (c->processing && !transparent) {
+                for (int i = 0; i < (c->cf > 0 ? 2 : 1); i++) {
+                    if (ck[i]->ms) bands_block_ms(c, ck[i], src + 2 * f, n, act[i], nb[i]);
+                    else bands_block(c, ck[i], src + 2 * f, n, act[i], nb[i]);
+                }
+                for (size_t q = 0; q < n && c->cf > 0; q++) {
+                    double a = --c->cf * (1.0 / CFADE_LEN), *y = ck[0]->yb + 2 * q;
+                    const double *o = ck[1]->yb + 2 * q;
+                    y[0] += (o[0] - y[0]) * a;
+                    y[1] += (o[1] - y[1]) * a;
+                }
             }
         }
         int32_t il = src[2 * f], ir = src[2 * f + 1];
@@ -1273,105 +1453,38 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
             double tl = dl * 32768.0, tr = dr * 32768.0;
             ol = tl >= 32767.0 ? 32767 : tl <= -32768.0 ? -32768 : (int32_t)tl;
             orr = tr >= 32767.0 ? 32767 : tr <= -32768.0 ? -32768 : (int32_t)tr;
+            /* the seat delay keeps its history, for a later change */
+            c->xbuf[0][c->dpos] = xl;
+            c->xbuf[1][c->dpos] = xr;
             if (transparent) {
-                /* the seat delay keeps its history, for a later change */
                 c->dbuf[0][c->dpos] = xl;
                 c->dbuf[1][c->dpos] = xr;
-                c->dpos = (c->dpos + 1) & (DMAX - 1);
-            } else if (c->w_tgt > 0.0) {
-                /* EQ turned on: start the processing path; the crossfade begins at w = 0. */
-                c->processing = 1;
             }
+            c->dpos = (c->dpos + 1) & (DMAX - 1);
         } else {
-            double yl, yr;
-            if (blk) {
-                /* preamp and filters done for the whole chunk (bands_block) */
-                yl = c->yb[2 * (f - cbase)];
-                yr = c->yb[2 * (f - cbase) + 1];
-            } else {
-                /* preamp */
-                if (c->pre_cur != c->pre_tgt) {
-                    c->pre_cur += (c->pre_tgt - c->pre_cur) * c->pre_k;
-                    if (fabs(c->pre_tgt - c->pre_cur) < 1e-12) c->pre_cur = c->pre_tgt;
-                }
-                yl = xl * c->pre_cur;
-                yr = xr * c->pre_cur;
-                if (c->ms) {
-                    /* 0x326: mid and side, each lane with its own coefficients, the width, back */
-                    double m = (yl + yr) * 0.5, s = (yl - yr) * 0.5;
-                    for (int n = 0; n < nb; n++) {
-                        band_t *b = act[n];
-                        double ym = b->cur.b0 * m + b->z1[0];
-                        b->z1[0] = b->cur.b1 * m - b->cur.a1 * ym + b->z2[0];
-                        b->z2[0] = b->cur.b2 * m - b->cur.a2 * ym;
-                        double ys = b->cur1.b0 * s + b->z1[1];
-                        b->z1[1] = b->cur1.b1 * s - b->cur1.a1 * ys + b->z2[1];
-                        b->z2[1] = b->cur1.b2 * s - b->cur1.a2 * ys;
-                        m = ym;
-                        s = ys;
-                    }
-                    if (c->ramp_left > 0) {
-                        for (int n = 0; n < nb; n++) {
-                            band_t *b = act[n];
-                            b->cur.b0 += b->inc.b0; b->cur.b1 += b->inc.b1; b->cur.b2 += b->inc.b2;
-                            b->cur.a1 += b->inc.a1; b->cur.a2 += b->inc.a2;
-                            b->cur1.b0 += b->inc1.b0; b->cur1.b1 += b->inc1.b1; b->cur1.b2 += b->inc1.b2;
-                            b->cur1.a1 += b->inc1.a1; b->cur1.a2 += b->inc1.a2;
-                        }
-                        if (--c->ramp_left == 0)
-                            for (int j = 0; j < EQE_NFILT; j++) {
-                                c->band[j].cur = c->band[j].tgt;
-                                c->band[j].cur1 = c->band[j].tgt1;
-                            }
-                    }
-                    if (c->wd_left > 0) {
-                        c->wd_cur += c->wd_inc;
-                        if (--c->wd_left == 0) c->wd_cur = c->wd_tgt;
-                    }
-                    s *= c->wd_cur;
-                    yl = m + s;
-                    yr = m - s;
-                } else {
-                /* filters */
-                for (int n = 0; n < nb; n++) {
-                    band_t *b = act[n];
-                    yl = biquad(b, 0, yl);
-                    yr = biquad(b, 1, yr);
-                }
-                if (c->ramp_left > 0) {
-                    for (int n = 0; n < nb; n++) {
-                        band_t *b = act[n];
-                        b->cur.b0 += b->inc.b0;
-                        b->cur.b1 += b->inc.b1;
-                        b->cur.b2 += b->inc.b2;
-                        b->cur.a1 += b->inc.a1;
-                        b->cur.a2 += b->inc.a2;
-                    }
-                    if (--c->ramp_left == 0)
-                        for (int j = 0; j < EQE_NBAND; j++) c->band[j].cur = c->band[j].tgt;
-                }
-                }
-            }
-            /* listening position: per-channel delay, crossfading between taps when it changes */
+            double yl = yb[2 * (f - cbase)], yr = yb[2 * (f - cbase) + 1];
+            /* listening position: per-channel delay, gliding when it changes */
             {
                 int wp = c->dpos;
                 c->dbuf[0][wp] = yl;
                 c->dbuf[1][wp] = yr;
+                c->xbuf[0][wp] = xl;
+                c->xbuf[1][wp] = xr;
                 for (int ch = 0; ch < 2; ch++) {
-                    if (c->dcur[ch] == 0 && c->dfade[ch] == 0) continue; /* tap 0 is the sample itself */
-                    double a = c->dbuf[ch][(unsigned)(wp - c->dcur[ch]) & (DMAX - 1)];
-                    if (c->dfade[ch] > 0) {
-                        double b = c->dbuf[ch][(unsigned)(wp - c->dnew[ch]) & (DMAX - 1)];
-                        double t = 1.0 - (double)c->dfade[ch] / DFADE_LEN;
-                        a += (b - a) * t;
-                        if (--c->dfade[ch] == 0) c->dcur[ch] = c->dnew[ch];
-                    }
+                    if (c->dcur[ch] == 0 && c->dtgt[ch] == 0) continue; /* tap 0 is the sample itself */
+                    if (c->dcur[ch] != c->dtgt[ch]) c->dcur[ch] += c->dtgt[ch] > c->dcur[ch] ? 1 : -1;
+                    double a = delay_tap(c->dbuf[ch], wp, c->dcur[ch]);
                     if (ch == 0) yl = a;
                     else yr = a;
+                    if (c->w != 1.0 || c->w_tgt != 1.0) {
+                        a = delay_tap(c->xbuf[ch], wp, c->dcur[ch]);
+                        if (ch == 0) xl = a;
+                        else xr = a;
+                    }
                 }
                 c->dpos = (wp + 1) & (DMAX - 1);
             }
-            /* EQ on/off crossfade (the dry signal has no preamp) */
+            /* EQ on/off crossfade (the dry signal has no preamp; 0x329: it has the seat delay) */
             if (c->w != c->w_tgt) {
                 if (c->w < c->w_tgt) { c->w += c->w_step; if (c->w > c->w_tgt) c->w = c->w_tgt; }
                 else { c->w -= c->w_step; if (c->w < c->w_tgt) c->w = c->w_tgt; }
@@ -1406,9 +1519,9 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
             }
             ol = quantise(c, dl * gl, c->set.guard_on);
             orr = quantise(c, dr * gl, c->set.guard_on);
-            /* Back to the bit-exact path once fully off and settled. */
-            if (c->w == 0.0 && c->w_tgt == 0.0 && c->gq_n == 0 && c->g2 >= 0.99999 &&
-                c->boxsum >= LA - 1e-9) {
+            /* Back to the bit-exact path once fully off and settled (0x329: and the seat delay gone). */
+            if (c->w == 0.0 && c->w_tgt == 0.0 && c->dcur[0] == 0 && c->dcur[1] == 0 && c->gq_n == 0 &&
+                c->g2 >= 0.99999 && c->boxsum >= LA - 1e-9) {
                 c->processing = 0;
                 c->g2 = 1.0;
                 reset_states(c);
@@ -1448,16 +1561,17 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
     c->in_clip_sr += clip;
     c->in_clip_total += clip;
     /* keep the filter states out of the denormal range, and the running sum exact */
-    for (int j = 0; j < EQE_NFILT; j++) {
-        band_t *b = &c->band[j];
-        for (int ch = 0; ch < 2; ch++) {
-            if (fabs(b->z1[ch]) < 1e-25) b->z1[ch] = 0.0;
-            if (fabs(b->z2[ch]) < 1e-25) b->z2[ch] = 0.0;
+    for (int i = 0; i < nk; i++)
+        for (int j = 0; j < EQE_NFILT; j++) {
+            band_t *b = &ck[i]->band[j];
+            for (int ch = 0; ch < 2; ch++) {
+                if (fabs(b->z1[ch]) < 1e-25) b->z1[ch] = 0.0;
+                if (fabs(b->z2[ch]) < 1e-25) b->z2[ch] = 0.0;
+            }
+            if (b->active && ck[i]->ramp_left == 0 && band_identity(ck[i], b) &&
+                b->z1[0] == 0.0 && b->z1[1] == 0.0 && b->z2[0] == 0.0 && b->z2[1] == 0.0)
+                b->active = 0;
         }
-        if (b->active && c->ramp_left == 0 && band_identity(c, b) &&
-            b->z1[0] == 0.0 && b->z1[1] == 0.0 && b->z2[0] == 0.0 && b->z2[1] == 0.0)
-            b->active = 0;
-    }
     double s = 0.0;
     for (int i = 0; i < LA; i++) s += c->box[i];
     c->boxsum = s;
@@ -1709,6 +1823,27 @@ static int out_layout_same(const effect_config_t *k) {
     return (of == 0 || of == k->inputCfg.format) && (oc == 0 || oc == k->inputCfg.channels);
 }
 
+/* 0x32A: one buffer while Android has just turned the filter on (edge_to EDGE_LEN) or off (0): a crossfade between the
+ * input as it came and the filter's output. Without it there was a click: the output is 63 samples later than the
+ * input, and starts with as many of nothing. */
+static void process_edge(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t frames, spec_t *sp) {
+    int16_t in[2 * EQE_CHUNK];
+    for (size_t f = 0; f < frames;) {
+        size_t n = frames - f < EQE_CHUNK ? frames - f : EQE_CHUNK;
+        memcpy(in, src + 2 * f, n * 2 * sizeof(int16_t));
+        process_frames(c, in, dst + 2 * f, n, 0, sp);
+        for (size_t i = 0; i < n; i++) {
+            if (c->edge != c->edge_to) c->edge += c->edge < c->edge_to ? 1 : -1;
+            for (int ch = 0; ch < 2 && c->edge < EDGE_LEN; ch++) {
+                int16_t *o = &dst[2 * (f + i) + ch];
+                double x = in[2 * i + ch];
+                *o = (int16_t)lrint(x + (*o - x) * (c->edge > 0 ? c->edge * (1.0 / EDGE_LEN) : 0.0));
+            }
+        }
+        f += n;
+    }
+}
+
 static int32_t eqe_process(effect_handle_t self, audio_buffer_t *in, audio_buffer_t *out) {
     eqe_ctx *c = ctx_of(self);
     if (c == NULL) return -EINVAL;
@@ -1727,6 +1862,13 @@ static int32_t eqe_process(effect_handle_t self, audio_buffer_t *in, audio_buffe
     if (gap) {
         reset_states(c);
         reset_guard(c);
+        c->edge = c->edge_to;
+    }
+    if (c->stopping && c->edge == 0) {
+        /* faded out (0x32A): from here on the input is what plays */
+        c->stopping = 0;
+        c->enabled = 0;
+        return -ENODATA;
     }
     /* the live view runs while the app reads it; it starts again from empty after a pause */
     spec_t *sp = c->spec != NULL && t0 - c->spec_wanted_ns < SPEC_KEEP_NS ? c->spec : NULL;
@@ -1761,7 +1903,9 @@ static int32_t eqe_process(effect_handle_t self, audio_buffer_t *in, audio_buffe
             }
         }
     } else if (frames > 0) {
-        process_frames(c, in->s16, out->s16, frames, accumulate, sp);
+        if (accumulate) c->edge = c->edge_to; /* (the output holds more than this filter's) */
+        if (c->edge != c->edge_to) process_edge(c, in->s16, out->s16, frames, sp);
+        else process_frames(c, in->s16, out->s16, frames, accumulate, sp);
         if (sp != NULL) spec_run(sp, c->rate, t0, (int)frames);
     }
 
@@ -1818,7 +1962,7 @@ static void eqe_get_stats(eqe_ctx *c, int32_t *s) {
         int64_t age = (now - c->last_call_ns) / 1000000LL;
         s[13] = age > 0x7fffffff ? 0x7fffffff : (int32_t)age;
     }
-    s[14] = c->enabled;
+    s[14] = c->enabled && !c->stopping;
     s[15] = c->set.eq_on;
     s[16] = c->out_peak;
     s[17] = (int32_t)(c->min_gain * 10000.0 + 0.5);
@@ -1902,6 +2046,8 @@ static int32_t eqe_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize,
             return -EINVAL;
         memcpy(&c->config, pCmd, sizeof(effect_config_t));
         c->configs++;
+        /* (0x32A: turned off to be moved to another output: what is in it belongs to the old one; "on" starts afresh) */
+        if (c->stopping) c->enabled = c->stopping = 0;
         /* Only 16-bit stereo, in and out (what Android 4.4's mixer gives an effect). Anything
          * else is refused; process() then hands the audio on unchanged, sized by this layout. */
         c->cfg_ok = c->config.inputCfg.format == AUDIO_FORMAT_PCM_16_BIT &&
@@ -1934,27 +2080,47 @@ static int32_t eqe_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize,
         return 0;
 
     case EFFECT_CMD_RESET:
-        reset_states(c);
-        reset_guard(c);
-        c->processing = c->w_tgt > 0.0;
-        c->w = 0.0;
+        /* (0x32A: not in the middle of the fade out, where it comes before an "on again") */
+        if (!c->stopping) {
+            reset_states(c);
+            reset_guard(c);
+            c->processing = c->w_tgt > 0.0;
+            c->w = 0.0;
+        }
         if (reply_int_ok(replySize, pReply)) reply_int(replySize, pReply, 0);
         return 0;
 
     case EFFECT_CMD_ENABLE:
-    case EFFECT_CMD_DISABLE:
         if (!reply_int_ok(replySize, pReply)) return -EINVAL;
-        c->enabled = cmd == EFFECT_CMD_ENABLE;
-        if (c->enabled) {
-            /* fresh start: fade the EQ in from the untouched signal */
+        if (c->enabled && c->stopping) {
+            /* on again in the middle of its fade out */
+            c->stopping = 0;
+        } else {
+            /* fresh start: fade the EQ in from the untouched signal (0x32A: from the input as it came, which the
+             * look-ahead's 63 samples of nothing used to interrupt) */
             c->logged_first = 0;
             reset_states(c);
             reset_guard(c);
             c->w = 0.0;
-            c->pre_cur = c->pre_tgt;
             c->processing = c->w_tgt > 0.0;
+            c->edge = EDGE_FROM;
+            c->last_call_ns = 0;
         }
-        LOGI("%s (session %d, io %d)", c->enabled ? "enabled" : "disabled", c->session, c->io);
+        c->edge_to = EDGE_LEN;
+        c->enabled = 1;
+        LOGI("enabled (session %d, io %d)", c->session, c->io);
+        return reply_int(replySize, pReply, 0);
+
+    case EFFECT_CMD_DISABLE:
+        if (!reply_int_ok(replySize, pReply)) return -EINVAL;
+        if (c->enabled) {
+            /* 0x32A: while it plays, a fade to the input first (Android 4.4 goes on calling process() until it
+             * answers -ENODATA) */
+            c->stopping = c->last_call_ns != 0 && now_ns() - c->last_call_ns < 500000000LL;
+            c->edge_to = 0;
+            if (!c->stopping) c->enabled = 0;
+        }
+        LOGI("disabled (session %d, io %d)", c->session, c->io);
         return reply_int(replySize, pReply, 0);
 
     case EFFECT_CMD_SET_PARAM: {
@@ -2025,7 +2191,7 @@ static int32_t eqe_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize,
                 coefs_t eb[EQE_NBAND];
                 for (int j = 0; j < EQE_NBAND; j++) {
                     int ch = EQE_CH_LR;
-                    eb[j] = (!c->bands_on || c->swap) && c->rate > 0.0 ? eq_band(c, j, &ch) : c->band[j].tgt;
+                    eb[j] = c->rate > 0.0 ? eq_band(c, j, &ch) : kIdentity;
                     if (ch == EQE_CH_SIDE) eb[j] = kIdentity;
                 }
                 for (int k = 0; k < EQE_NRESP; k++) {
@@ -2162,7 +2328,6 @@ static int32_t lib_create(const effect_uuid_t *uuid, int32_t sessionId, int32_t 
     c->session = sessionId;
     c->io = ioId;
     filters_init(c);
-    c->pre_cur = c->pre_tgt = 1.0;
     c->w_step = 1.0 / XFADE_LEN;
     c->min_gain = 1.0;
     c->rng = 0x9e3779b9u ^ (uint32_t)(uintptr_t)c;

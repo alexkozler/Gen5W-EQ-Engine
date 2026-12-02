@@ -59,6 +59,9 @@ final class EqPanel extends View implements LiveLayer.Geometry {
     // geometry
     private float pad, gap, colW, kw, x1, preW, trackTop, trackBottom, valueY, labelY, sub2Y, thumbH, trackW, preCx;
     private float textSize;
+    // the texts in the shown language, and the size each is drawn at
+    private final String sPreamp, sAuto, sPeak, sShelf;
+    private float preSize, autoSize, endSize;
     // touch
     private int activeCol = -1;
     private int chipCol = -1;
@@ -69,6 +72,10 @@ final class EqPanel extends View implements LiveLayer.Geometry {
 
     EqPanel(Context c) {
         super(c);
+        sPreamp = L.s(R.string.eqp_preamp);
+        sAuto = L.s(R.string.eqp_auto);
+        sPeak = L.s(R.string.eqp_peak);
+        sShelf = L.s(R.string.eqp_shelf);
         pTrack.setColor(Ui.SURFACE_TOP);
         pFill.setColor(Ui.PRIMARY);
         pThumb.setColor(Ui.ON_SURFACE);
@@ -131,10 +138,14 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         pCurve.setStrokeWidth(Math.max(3f, 2.5f * d));
         // the preamp column is only as wide as its widest item; the band columns, the dB scale
         // PRE_GAP after it, and the meter share the rest
-        preW = preampW(pText, pChipText, kw, d);
+        preSize = preampSize(pText, sPreamp, kw);
+        autoSize = autoSize(pChipText, sAuto, kw, d);
+        preW = preampW(pText, sPreamp, preSize, pChipText, sAuto, autoSize, kw, d);
         preCx = pad + preW / 2f;
         x1 = pad + preW + PRE_GAP * d + scaleW(pSub) + gap * 0.15f;
         colW = (w - pad - gap - x1) / (COLS - 1);
+        float chip = pChipText.getTextSize(), room = colW * 0.92f - 12 * d;
+        endSize = Math.min(Ui.fitSize(pChipText, sPeak, chip, room), Ui.fitSize(pChipText, sShelf, chip, room));
     }
 
     /** The space between the preamp column and the dB scale (dp), on both EQ pages. */
@@ -145,9 +156,28 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         return Math.max(sub.measureText("+12"), sub.measureText("-12"));
     }
 
+    /** The size "Preamp" is drawn at: the paint's own, smaller when the column would grow wider than a band's. */
+    static float preampSize(Paint text, String preamp, float kw) {
+        return Ui.fitSize(text, preamp, text.getTextSize(), kw);
+    }
+
+    /** The size "Auto" is drawn at in its chip, which is at most 0.92 of a band's column wide. */
+    static float autoSize(Paint chip, String auto, float kw, float d) {
+        return Ui.fitSize(chip, auto, chip.getTextSize(), kw * 0.92f - 16 * d);
+    }
+
     /** The preamp column's width: its widest item, "Preamp" or the Auto chip. Starts at the padding. */
-    static float preampW(Paint text, Paint chip, float kw, float d) {
-        return Math.max(text.measureText("Preamp"), Math.min(kw * 0.92f, chip.measureText("Auto") + 28 * d));
+    static float preampW(Paint text, String preamp, float preSize, Paint chip, String auto, float autoSize, float kw, float d) {
+        return Math.max(width(text, preamp, preSize), Math.min(kw * 0.92f, width(chip, auto, autoSize) + 28 * d));
+    }
+
+    /** A text's width at that size (p keeps its own). */
+    private static float width(Paint p, String s, float size) {
+        float was = p.getTextSize();
+        p.setTextSize(size);
+        float w = p.measureText(s);
+        p.setTextSize(was);
+        return w;
     }
 
     private float cxOf(int col) {
@@ -268,12 +298,13 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         for (int col = 0; col <= 10; col++) {
             int v = col == 0 ? preamp : bands[col - 1];
             drawSlider(c, col, v);
-            String label = col == 0 ? "Preamp" : EqSettings.LABELS[col - 1];
-            c.drawText(label, cxOf(col), labelY + textSize, pText);
+            if (col == 0) pText.setTextSize(preSize);
+            c.drawText(col == 0 ? sPreamp : EqSettings.LABELS[col - 1], cxOf(col), labelY + textSize, pText);
+            if (col == 0) pText.setTextSize(textSize);
             if (col == 1) drawChip(c, col, lowShelf);
             else if (col == 10) drawChip(c, col, highShelf);
             else if (col > 0) c.drawText("Hz", colCx(col), sub2Y, pSub);
-            else drawAuto(c, preCx, chipCol == 0, autoWarn(), kw, sub2Y, pSub.getTextSize(), pChip, pChipText, r, getResources().getDisplayMetrics().density);
+            else drawAuto(c, sAuto, autoSize, preCx, chipCol == 0, autoWarn(), kw, sub2Y, pSub.getTextSize(), pChip, pChipText, r, getResources().getDisplayMetrics().density);
         }
     }
 
@@ -290,11 +321,12 @@ final class EqPanel extends View implements LiveLayer.Geometry {
     }
 
     /** warn: amber, filled (the preamp leaves boost to the clip guard; tapping Auto takes it away). */
-    static void drawAuto(Canvas c, float cx, boolean pressed, boolean warn, float colW, float sub2Y, float subSize, Paint pChip,
-                         Paint pChipText, RectF r, float d) {
-        String label = "Auto";
+    static void drawAuto(Canvas c, String label, float size, float cx, boolean pressed, boolean warn, float colW, float sub2Y,
+                         float subSize, Paint pChip, Paint pChipText, RectF r, float d) {
+        float was = pChipText.getTextSize();
+        pChipText.setTextSize(size);
         float w = Math.min(colW * 0.92f, pChipText.measureText(label) + 28 * d);
-        float h = pChipText.getTextSize() * 1.55f;
+        float h = was * 1.55f;
         float cy = sub2Y - subSize * 0.33f;
         r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
         if (pressed || warn) {
@@ -307,16 +339,19 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         pChip.setColor(warn ? Ui.SECONDARY : Ui.OUTLINE);
         c.drawRoundRect(r, h / 2, h / 2, pChip);
         pChipText.setColor(warn ? Ui.SECONDARY : Ui.PRIMARY);
-        c.drawText(label, cx, cy + pChipText.getTextSize() * 0.36f, pChipText);
+        c.drawText(label, cx, cy + size * 0.36f, pChipText);
+        pChipText.setTextSize(was);
     }
 
     /** "Peak" (outlined) or "Shelf" (filled) on the Hz line. */
     private void drawChip(Canvas c, int col, boolean shelf) {
         float d = getResources().getDisplayMetrics().density;
-        String label = shelf ? "Shelf" : "Peak";
+        String label = shelf ? sShelf : sPeak;
         float cx = colCx(col);
+        float was = pChipText.getTextSize();
+        pChipText.setTextSize(endSize);
         float w = Math.min(colW * 0.92f, pChipText.measureText(label) + 20 * d);
-        float h = pChipText.getTextSize() * 1.55f;
+        float h = was * 1.55f;
         float cy = sub2Y - pSub.getTextSize() * 0.33f;
         r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
         boolean pressed = chipCol == col;
@@ -337,7 +372,8 @@ final class EqPanel extends View implements LiveLayer.Geometry {
             c.drawRoundRect(r, h / 2, h / 2, pChip);
             pChipText.setColor(Ui.ON_SURFACE);
         }
-        c.drawText(label, cx, cy + pChipText.getTextSize() * 0.36f, pChipText);
+        c.drawText(label, cx, cy + endSize * 0.36f, pChipText);
+        pChipText.setTextSize(was);
     }
 
     private void drawSlider(Canvas c, int col, int v) {
@@ -365,7 +401,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         c.drawLine(cx - tw * 0.22f, y, cx + tw * 0.22f, y, pGrid);
         pValue.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
         pValue.setAlpha(dim ? 120 : 255);
-        c.drawText(EqSettings.db(v), cx, valueY, pValue);
+        c.drawText(L.num(EqSettings.db(v)), cx, valueY, pValue);
     }
 
     private void drawCurve(Canvas c) {

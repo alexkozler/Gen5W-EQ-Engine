@@ -49,7 +49,7 @@
 # Toolbox only: no awk, sed, grep, head or busybox.
 
 umask 022
-VER=0.8.2
+VER=0.8.4
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf

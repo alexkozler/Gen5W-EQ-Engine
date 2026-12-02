@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What the scripts (pkg/bin/act.sh, boot.sh) and the engine's classes say, for L.say: an English text that
+  matches one of these as a whole is shown in the language's version of it. So:
+  - the English must stay exactly as the script or the class says it (tests/lang/check_lang.py looks each fixed
+    part up in them), punctuation and all, and a text that changes there must change here;
+  - %1$s, %2$s stand for any text (a number, a path, or another text that has an entry here, which is then
+    shown in the language too); a translation may put them in another order, each of them once;
+  - texts start with a small letter where the script's do: the app makes the first letter a capital where the
+    text stands alone.
+  Places, with the room they have (the screen is 1280 x 480 dp):
+  - "Status tile": the small lines of a tile on the Status page, 280 dp wide, 14.5 sp, two lines (about 37
+    English letters each), the rest is cut off with dots;
+  - "Settings line": the grey line under a switch on the Settings page, about 440 dp, 15 sp, it wraps;
+  - "message": the card at the bottom right, at most 600 dp, 18 sp, four lines;
+  - "question": the text of a question card, 560 dp, 18 sp, as many lines as it takes;
+  - "Diagnostics line": the CarPlay card on the Diagnostics page, about 330 dp, 15 sp, it wraps.
+  "Parked" is for the driver: the car stands still. "Car start" is the head unit's start with the car.
+-->
+<resources>
+
+    <!-- ==== The EQ filter's connection to Android's audio (Engine.java, "state"): Status tile "EQ Filter" while it is
+         not connected; the ones marked (message) pop up too. ==== -->
+    <!-- nothing tried yet -->
+    <string name="said_engine_notstarted">not started</string>
+    <!-- EQ Engine's service ended; %1$s is one of the two below or "EQ Engine is off" -->
+    <string name="said_engine_stopped">stopped (%1$s)</string>
+    <!-- inside the one above: Android ended EQ Engine's service -->
+    <string name="said_engine_destroyed">service destroyed</string>
+    <!-- EQ Engine is turned off (%1$s: "off", "crashed", "refused" or "error", below) -->
+    <string name="said_engine_off">EQ Engine is off (%1$s)</string>
+    <!-- EQ Engine's start-up script has not finished; %1$s is its state ("starting", "no status yet") -->
+    <string name="said_engine_waiting">waiting for the boot step (%1$s)</string>
+    <!-- inside the one above -->
+    <string name="said_engine_nostatus">no status yet</string>
+    <!-- Android's audio server was restarted -->
+    <string name="said_engine_reattach">re-attaching after an audio restart</string>
+    <!-- AudioEffect is the name of a part of Android; keep it -->
+    <string name="said_engine_noapi">this Android has no usable AudioEffect API</string>
+    <!-- (message) Settings is the page's name (rail_settings) -->
+    <string name="said_engine_notlisted">Android doesn\'t list the EQ Engine filter: restart Android audio once (Settings, parked)</string>
+    <!-- (message) %1$s is Android's own English error text -->
+    <string name="said_engine_failed">attaching failed: %1$s</string>
+    <!-- an old version's filter; Settings is the page's name (rail_settings) -->
+    <string name="said_engine_old">an earlier EQ Engine filter is still loaded: restart the car (or Android audio in Settings, parked)</string>
+    <!-- (message) %1$s is a version number -->
+    <string name="said_engine_version">unexpected filter version %1$s</string>
+    <string name="said_engine_on">EQ attached to all music</string>
+    <!-- %1$s and %2$s are error numbers -->
+    <string name="said_engine_on_rc">EQ attached, but enable returned %1$s, settings %2$s</string>
+
+    <!-- ==== EQ Engine's start-up script's state (boot.sh, act.sh "on"): one word, in the big line of the Status tile
+         "Boot Step" (280 dp, 21 sp bold, one line, "Applied, confirmed" at the longest) and inside other texts. ==== -->
+    <!-- the script still works -->
+    <string name="said_state_starting">starting</string>
+    <!-- EQ Engine's list of effects is in place: all is well -->
+    <string name="said_state_applied">applied</string>
+    <!-- the script found something it does not know and changed nothing -->
+    <string name="said_state_refused">refused</string>
+    <!-- turned off -->
+    <string name="said_state_off">off</string>
+    <!-- it took itself out after crashes -->
+    <string name="said_state_crashed">crashed</string>
+    <string name="said_state_error">error</string>
+    <!-- no state at all -->
+    <string name="said_state_none">none</string>
+
+    <!-- ==== Why EQ Engine is not in place (boot.sh, "reason"): Status tile "Boot Step" (two lines, the rest is cut off:
+         the important words first). ==== -->
+    <!-- %1$s: one of the reasons below -->
+    <string name="said_boot_off">turned off (%1$s). Turn it back on in the EQ Engine app.</string>
+    <string name="said_boot_twostarts">two starts in a row ended before EQ Engine was confirmed good. Turn it back on in the app.</string>
+    <!-- %1$s is a path -->
+    <string name="said_boot_vendor">this unit has %1$s, which Android reads instead; not applying</string>
+    <string name="said_boot_foreign">another package\'s file is laid over Android\'s effects list: EQ Engine does not apply itself while it is there, and leaves it alone</string>
+    <!-- %1$s is a path -->
+    <string name="said_boot_nofilter">the filter library is missing (%1$s)</string>
+    <!-- %1$s is a path -->
+    <string name="said_boot_nolist">EQ Engine\'s effects list is missing (%1$s)</string>
+    <!-- %1$s is a checksum -->
+    <string name="said_boot_otherlist">Android\'s effects list is not the one this package was built for (md5 %1$s); not applying</string>
+    <!-- %1$s is a checksum -->
+    <string name="said_boot_damaged">EQ Engine\'s copy of the effects list is damaged (md5 %1$s); not applying</string>
+    <string name="said_boot_nomount">the in-memory overlay could not be mounted</string>
+    <string name="said_boot_badmount">the overlay did not check out after mounting; removed it</string>
+    <!-- %1$s: one of the reasons below -->
+    <string name="said_boot_removed">turned off (%1$s); overlay removed</string>
+    <!-- %1$s: one of the reasons below -->
+    <string name="said_boot_left">turned off (%1$s), but the overlay could not be removed; it goes away at the next start</string>
+    <string name="said_boot_restarting">Android\'s audio server kept restarting; EQ Engine removed itself and is off until you turn it back on</string>
+    <!-- inside the ones above: the user turned it off -->
+    <string name="said_why_app">turned off in the app</string>
+    <!-- inside the ones above: the rescue stick (a USB stick that turns EQ Engine off) did it -->
+    <string name="said_why_rescue">rescue stick</string>
+    <!-- inside the ones above -->
+    <string name="said_why_twostarts">two starts in a row ended before EQ Engine was confirmed good</string>
+    <!-- inside the ones above -->
+    <string name="said_why_restarting">Android\'s audio server kept restarting</string>
+
+    <!-- ==== Why the converter was stepped down or 48 kHz output turned off (boot.sh: state/conv_cut, conv_fallback,
+         rate48_cut): inside a Settings line, after a colon or in brackets. ==== -->
+    <!-- "Stepped down to ...: ..." -->
+    <string name="said_cut_restart">the audio server restarted unexpectedly</string>
+    <!-- "Very high quality is not available this start (...)" -->
+    <string name="said_cut_tables">EQ Engine\'s converter tables failed their check</string>
+    <!-- "Turned off: ..." -->
+    <string name="said_cut_rate48">the audio server restarted right after a switch to 48 kHz</string>
+
+    <!-- ==== What the 48 kHz keeper found (act.sh keep, the note in state/output): Settings line "48 kHz output", Status
+         tile "Output"; the ones with "Restart Android audio (parked)" are messages too. A "link" is the digital
+         connection to the car's amplifier; "held" is keeping Android's playing apps safe during the switch. ==== -->
+    <string name="said_out_waiting">Waiting for music</string>
+    <!-- %1$s is 48000 or 44100 -->
+    <string name="said_out_switched">Switched to %1$s Hz; checked when music plays</string>
+    <string name="said_out_again">The tracks could not be held for the switch; trying again</string>
+    <!-- %1$s is a link's name (pcm2p), %2$s and %3$s numbers -->
+    <string name="said_out_putting">Link %1$s runs at %2$s frames/s at %3$s Hz: putting 44.1 kHz back</string>
+    <string name="said_out_nofilter">48 kHz not used: EQ Engine\'s filter is not loaded in this audio server. Restart Android audio once (parked)</string>
+    <string name="said_out_nohold">48 kHz not used: the tracks could not be held for the switch (see the logs)</string>
+    <string name="said_out_nohold44">44.1 kHz not put back: the tracks could not be held (see the logs); 48 kHz until the next audio restart</string>
+    <!-- music plays too fast or too slow; %1$s and %2$s are numbers -->
+    <string name="said_out_mismatch">Android at %1$s Hz, link at %2$s Hz: wrong speed. Restart Android audio (parked)</string>
+    <!-- %1$s is a link's name, %2$s and %3$s numbers -->
+    <string name="said_out_mismatch_link">Link %1$s runs at %2$s frames/s at %3$s Hz: wrong speed. Restart Android audio (parked)</string>
+    <string name="said_out_unsafe">After a rate change some tracks play into a freed buffer. Restart Android audio (parked)</string>
+    <!-- 48 kHz is not used; %1$s: one of the reasons below -->
+    <string name="said_out_held">%1$s; 44.1 kHz</string>
+    <!-- %1$s: one of the reasons below -->
+    <string name="said_out_back">%1$s; back at 44.1 kHz</string>
+    <!-- %1$s: one of the reasons below, %2$s a number -->
+    <string name="said_out_stays">%1$s; stays at %2$s Hz until the next audio restart or car start</string>
+    <!-- %1$s: one of the reasons below -->
+    <string name="said_out_stays48">%1$s; stays at 48 kHz until the next audio restart or car start</string>
+    <!-- a reason: %1$s is a number (3) -->
+    <string name="said_out_switches">%1$s switches already made in this audio server</string>
+    <!-- a reason: %1$s is a number (3) -->
+    <string name="said_out_changes">%1$s changes already made in this audio server</string>
+    <!-- a reason -->
+    <string name="said_out_stopped">the audio server stopped right after a switch to 48 kHz</string>
+    <!-- a reason: two rates -->
+    <string name="said_out_disagreed">Android and the link disagreed (%1$s and %2$s Hz)</string>
+    <!-- a reason: two numbers -->
+    <string name="said_out_took">the link took %1$s frames/s at %2$s Hz</string>
+    <!-- a reason -->
+    <string name="said_out_notback">44.1 kHz did not come back at the first try</string>
+    <!-- a reason; in these five %1$s is only the colon between the two parts -->
+    <string name="said_out_nt_driver">48 kHz did not take%1$s the driver kept 44.1 kHz</string>
+    <!-- a reason -->
+    <string name="said_out_nt_link">48 kHz did not take%1$s Android went to 48 kHz but the link stayed at 44.1 kHz</string>
+    <!-- a reason -->
+    <string name="said_out_nt_mixer">48 kHz did not take%1$s the link went to 48 kHz but Android\'s mixer stayed at 44.1 kHz</string>
+    <!-- a reason; %2$s is a number -->
+    <string name="said_out_nt_frames">48 kHz did not take%1$s the link took %2$s frames/s instead of 48000</string>
+    <!-- a reason; %2$s is a technical English text -->
+    <string name="said_out_nt_other">48 kHz did not take%1$s unexpected result (%2$s)</string>
+
+    <!-- ==== Why EQ on CarPlay is off (act.sh: the refusals of cpwatch 1, state/cpw_failed): in a question ("EQ on CarPlay
+         turned itself off"), in a message after "EQ on CarPlay could not be turned on: ", and in the Diagnostics line.
+         "It" is EQ on CarPlay. The "CarPlay watch" is EQ Engine's part inside the factory CarPlay app. ==== -->
+    <string name="said_cpw_twice">the CarPlay app started again twice within 2 minutes with it</string>
+    <string name="said_cpw_noload">it could not load the factory CarPlay library</string>
+    <string name="said_cpw_files">its files failed their check (installing EQ Engine again fixes that)</string>
+    <string name="said_cpw_nolay">it could not be laid over the CarPlay app\'s library</string>
+    <!-- %1$s: another of these texts -->
+    <string name="said_cpw_noprep">it could not be prepared: %1$s</string>
+    <!-- %1$s is a path -->
+    <string name="said_cpw_foreign">another package has a file laid over %1$s, so EQ on CarPlay stays off and does not undo that</string>
+    <!-- %1$s is a path -->
+    <string name="said_cpw_foreign2">another package has a file laid over %1$s; EQ on CarPlay stays off so it does not undo that</string>
+    <!-- %1$s is a path -->
+    <string name="said_cpw_none">this unit has no %1$s</string>
+    <string name="said_cpw_nocopy">the copy of the factory CarPlay library could not be made</string>
+    <!-- %1$s is a technical English text -->
+    <string name="said_cpw_changed">the factory CarPlay library changed (a software update?) and the new one did not pass the check before use (%1$s)</string>
+    <!-- %1$s is a technical English text -->
+    <string name="said_cpw_nocheck">the CarPlay watch did not pass its check before use (%1$s)</string>
+    <string name="said_cpw_nofile">the CarPlay watch is not installed or failed its check</string>
+    <!-- eqe_lab is the name of a program of EQ Engine's; keep it -->
+    <string name="said_cpw_nolab">eqe_lab is not installed</string>
+
+    <!-- ==== The same, as the script keeps it for the Diagnostics line (act.sh: the note in state/cpwatch, shown only when
+         state/cpw_failed has no text). ==== -->
+    <!-- %1$s: one of the texts above or below -->
+    <string name="said_cpw_n_stays">%1$s; it stays off until it is turned on again</string>
+    <!-- %1$s: one of the texts below -->
+    <string name="said_cpw_n_mount">%1$s; turned off, but its mount could not be removed now (it is gone at the next car start); restart the car (parked)</string>
+    <!-- %1$s: one of the texts below -->
+    <string name="said_cpw_n_off">%1$s; taken off (the CarPlay app\'s next start and the next car start are without it)</string>
+    <!-- %1$s: one of the texts below, %2$s a number -->
+    <string name="said_cpw_n_again">%1$s; taken off, and the CarPlay app restarted without it (pid %2$s)</string>
+    <!-- %1$s: one of the texts below -->
+    <string name="said_cpw_n_notagain">%1$s; taken off, but the CarPlay app did not start again without it; restart the car (parked)</string>
+    <!-- %1$s: one of the texts below, %2$s: "3 established connections" or the one after it -->
+    <string name="said_cpw_n_conn">%1$s; taken off; the CarPlay app was not restarted (%2$s); restart the car (parked) to bring CarPlay back</string>
+    <!-- %1$s is a number -->
+    <string name="said_cpw_w_noload">the watch could not load the factory library (pid %1$s)</string>
+    <string name="said_cpw_w_twice">the factory CarPlay app started again twice within 2 minutes with the watch</string>
+    <string name="said_cpw_w_files">the CarPlay watch failed its check</string>
+    <!-- %1$s is a path -->
+    <string name="said_cpw_w_nolay">the CarPlay watch could not be laid over %1$s</string>
+    <!-- %1$s is a number -->
+    <string name="said_cpw_w_conn">%1$s established connections</string>
+    <string name="said_cpw_w_noconn">connections could not be read</string>
+
+    <!-- ==== Why CarPlay's music plays without the EQ now (CarPlayEq.whyText): Diagnostics line, after "Untouched now: ". ==== -->
+    <string name="said_cpe_switch">switched off here</string>
+    <string name="said_cpe_noset">no settings sent yet</string>
+    <!-- also the 48 kHz keeper's note and inside "stopped (...)" -->
+    <string name="said_eqe_off">EQ Engine is off</string>
+    <string name="said_cpe_format">not the music stream (Siri, a call)</string>
+    <!-- "dry": the plain sound, without the EQ -->
+    <string name="said_cpe_mic">dry during Siri or a call</string>
+    <string name="said_cpe_started">gets the EQ from the next track or resume</string>
+
+    <!-- ==== Why the car's volume cannot be read (VolumeWatch.java, "problem"): Loudness page, the line over the graph, after
+         "Car volume not read: "; one line of about 590 dp at 16 sp in all. ==== -->
+    <string name="said_vol_list">Android\'s service list cannot be read</string>
+    <string name="said_vol_notfound">the factory audio service was not found</string>
+    <string name="said_vol_getter">the factory audio service has no volume getter here</string>
+    <string name="said_vol_classpath">the factory audio service\'s interface is not in Android\'s class path</string>
+    <string name="said_vol_failed">reading the volume failed</string>
+
+    <!-- ==== NEMESIS's root access (Root.java): messages. NEMESIS is the name of the mod EQ Engine is installed with. ==== -->
+    <string name="said_root_down">EQ Engine could not reach NEMESIS\'s root access, or its own files on the unit are missing. Install EQ Engine again (or update NEMESIS), then restart the head unit.</string>
+    <!-- %1$s is a number -->
+    <string name="said_root_long">internal error: command too long for NEMESIS (%1$s bytes)</string>
+
+    <!-- ==== What went wrong in an action (act.sh's error lines): messages, most after "That didn't work: ". ==== -->
+    <!-- All logs, Report, Curves on USB, Screenshot; %1$s is a path -->
+    <string name="said_usb_none">no USB stick at %1$s</string>
+    <!-- All logs, Curves on USB, Screenshot; %1$s is a path -->
+    <string name="said_usb_nowrite">cannot write to %1$s</string>
+    <!-- Report -->
+    <string name="said_usb_nowrite_stick">cannot write to the stick</string>
+    <!-- All logs; %1$s is a path -->
+    <string name="said_save_full">could not save everything to the stick (it may be full): %1$s</string>
+    <!-- Report -->
+    <string name="said_report_full">the report could not be written to the stick (it may be full)</string>
+    <!-- Restart Android audio, the converter -->
+    <string name="said_restart_busy">Android\'s audio is already restarting. Try again in a minute.</string>
+    <!-- %1$s and %2$s are numbers (seconds) -->
+    <string name="said_restart_soon">Android\'s audio was restarted %1$s s ago. Wait %2$s s so the car\'s audio can finish reconnecting.</string>
+    <string name="said_restart_noserver">Android\'s audio server was not found</string>
+    <!-- %1$s is a process number, %2$s seconds -->
+    <string name="said_restart_gone">the audio server (%1$s) was stopped but has not come back after %2$s s</string>
+    <!-- choosing the converter "Very high" -->
+    <string name="said_conv_tables">EQ Engine\'s converter tables failed their check; not switching to very high quality</string>
+    <!-- turning EQ Engine on; %1$s: one of the states above ("refused", "off" ...) -->
+    <string name="said_on_state">boot step state: %1$s</string>
+    <!-- turning EQ Engine off -->
+    <string name="said_off_left">the overlay could not be removed; it goes away at the next start</string>
+    <!-- Record an audio trace; %1$s is a path -->
+    <string name="said_trace_create">cannot create %1$s</string>
+    <!-- Screenshot (a system toast, in brackets); screencap is a program's name -->
+    <string name="said_shot_notool">this head unit has no screencap tool</string>
+    <string name="said_shot_removed">the USB stick was removed</string>
+    <string name="said_shot_failed">the screenshot failed</string>
+    <!-- Curves on USB, saving; %1$s is a path -->
+    <string name="said_curves_full">cannot write %1$s (the stick may be full)</string>
+    <!-- Curves on USB, loading; %1$s is a folder's name; "Save to stick" is the button's name -->
+    <string name="said_curves_nofolder">the stick has no %1$s folder (Save to stick makes one)</string>
+    <string name="said_curves_nosettings">cannot write the settings folder</string>
+
+    <!-- ==== How Curves on USB went (act.sh curves, "EQE_CURVES"): messages. A user slot is one of User 1 to 4, where one's
+         own EQ is kept. ==== -->
+    <string name="said_curves_empty">No user slot is saved yet, so there was nothing to copy (press and hold User 1 to 4 to save one).</string>
+    <!-- %1$s is a number from 1 to 4, %2$s a folder's name -->
+    <string name="said_curves_saved">Saved %1$s of the 4 user slots to the stick (%2$s).</string>
+    <!-- %1$s is a number from 0 to 4 -->
+    <string name="said_curves_loaded">Loaded %1$s curve(s) from the stick into the user slots.</string>
+    <!-- %1$s is the one above, %2$s "User 1" or "User 1, User 3" -->
+    <string name="said_curves_bad">%1$s Left alone, not a curve file: %2$s.</string>
+    <!-- %1$s is a folder's name -->
+    <string name="said_curves_nofiles">The stick\'s %1$s folder has no user1..user4.txt.</string>
+
+    <!-- ==== Names the app keeps in English inside (EqSettings, Loudness) and shows. ==== -->
+    <!-- EQ page: no equalizer; the chip at the bottom left (17 sp) and the page's headline -->
+    <string name="said_preset_flat">Flat</string>
+    <!-- EQ page's headline: changed since it was loaded; Loudness page: the fourth preset's chip (the four share 455 dp
+         at 17 sp, 32 dp of it padding in each) -->
+    <string name="said_custom">Custom</string>
+    <!-- EQ page: the four chips User 1 to 4 at the bottom (17 sp, as short as it can be), the headline, messages; %1$s is
+         the number -->
+    <string name="said_user">User %1$s</string>
+    <!-- several of them after one another -->
+    <string name="said_users">%1$s, User %2$s</string>
+    <!-- Expert's band card: the band's type; four chips in one row of 344 dp, 16 sp and down to 12 sp when they do not fit:
+         a bell around its frequency -->
+    <string name="said_type_peak">Peak</string>
+    <!-- everything below its frequency -->
+    <string name="said_type_lowshelf">Low shelf</string>
+    <!-- everything above its frequency -->
+    <string name="said_type_highshelf">High shelf</string>
+    <!-- takes away everything below its frequency (a high-pass filter) -->
+    <string name="said_type_lowcut">Low cut</string>
+    <!-- Expert's band card: the chip in the title row (17 sp, about 90 dp): what the band works on: left and right -->
+    <string name="said_ch_lr">L+R</string>
+    <!-- what left and right have in common (Mid of Mid/Side) -->
+    <string name="said_ch_mid">Mid</string>
+    <!-- the difference between left and right (Side of Mid/Side) -->
+    <string name="said_ch_side">Side</string>
+    <!-- Loudness page: how strong the lift is; chips, as said_custom -->
+    <string name="said_lift_gentle">Gentle</string>
+    <string name="said_lift_moderate">Moderate</string>
+    <string name="said_lift_strong">Strong</string>
+    <!-- Position page, the big title at the right (480 dp, 26 sp bold): where the sound is moved -->
+    <string name="said_move_none">Not Moved</string>
+    <string name="said_move_driver">Centered for the Driver</string>
+    <string name="said_move_passenger">Centered for the Passenger</string>
+    <string name="said_move_right">Moved Right</string>
+    <string name="said_move_left">Moved Left</string>
+    <!-- Position page, under "Sound" (one line, 285 dp, 15 sp): the sound is not moved -->
+    <string name="said_moved_off">off (as recorded)</string>
+    <!-- the same: %1$s is a number like 1.3 -->
+    <string name="said_moved_left">%1$s ms to the left</string>
+    <string name="said_moved_right">%1$s ms to the right</string>
+    <!-- Status tile "Level": no sound, in place of a number ("Peaks: in silent, out silent dBFS") -->
+    <string name="said_silent">silent</string>
+</resources>

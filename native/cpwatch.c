@@ -463,7 +463,8 @@ static void thread_name(int tid, char *b, size_t n) {
  * Untouched (the original buffer is handed on): every other stream (Siri and calls at 24, 16 and
  * 8 kHz, the microphone), and the music too when the app's switch is off, no settings have come
  * from it, or EQ Engine is turned off. While a microphone stream is open (Siri or a call), the
- * music being processed goes dry (bit-exact, still with the 63-sample delay) until it closes. A
+ * music being processed goes dry (bit-exact, still with the 63-sample delay; with the sound moved
+ * on the Positional Sound page, once that delay has glided away, 0.7 s at most) until it closes. A
  * change while a stream plays crossfades (the filter's own ramps); a stream that opened untouched
  * stays so until its next open (a pause, the next track).
  *
@@ -654,7 +655,6 @@ static void eq_apply(int jump) {
 static void eq_init(void) {
     eqe_ctx *c = &g_eq;
     filters_init(c);
-    c->pre_cur = c->pre_tgt = 1.0;
     c->w_step = 1.0 / XFADE_LEN;
     c->min_gain = 1.0;
     c->rng = 0x9e3779b9u ^ (uint32_t)(uintptr_t)c;
@@ -681,7 +681,6 @@ static void eq_start(unsigned int rate) {
     reset_states(c);
     reset_guard(c);
     c->w = c->w_tgt;
-    c->pre_cur = c->pre_tgt;
     c->processing = c->w_tgt > 0.0;
     c->spec_running = 0;
     g_sec_t0 = 0;

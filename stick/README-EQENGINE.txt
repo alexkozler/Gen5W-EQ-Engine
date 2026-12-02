@@ -1,8 +1,8 @@
-EQ Engine 0.8.2 (NEMESIS package "eqengine")
+EQ Engine 0.8.4 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
-Positional Sound (seat, stereo width, mono bass) and Loudness for Android
+Positional Sound (left/right, stereo width, mono bass) and Loudness for Android
 Auto, CarPlay (wired and wireless) and Bluetooth audio. Android's main output
 runs at 48 kHz, so Android Auto's 48 kHz music is not converted at all; CarPlay
 plays at the rate the phone sends (44.1 or 48 kHz), also unconverted.
@@ -112,15 +112,18 @@ Pages (rail on the left)
   (save User 1-4 to the stick's EQENGINE_CURVES folder, to keep or share
   them, or load them from it) and Undo (steps back through up to 30 EQ
   changes; the list is lost when Android closes the app's screen).
-- Position (the Positional Sound page): pick your seat, Driver or Passenger
-  (Driver is the left seat, Passenger the right), or Off. In a front seat the
-  nearer speakers are heard first, which pulls voices to that side; they wait
-  a little so both sides arrive together (1.3 ms puts the voices about in the
-  middle). The slider and the marker on the dashboard are where the voices
-  come from: drag them left and the voices move left. Do it by ear from that
-  seat with a centered voice (the arrows move one step, 0.1 ms; double-tap
-  the slider for the middle). Volumes stay with the car's balance and fader.
-  A delay set for one seat is wrong for the other: use Off with passengers.
+- Position (the Positional Sound page): drag the sound left or right and it
+  moves that way (the slider, sideways on the car, or the arrows, one step,
+  0.1 ms). It moves because the speakers on the other side wait, up to 2.6 ms.
+  In a front seat the nearer speakers are heard first, which pulls voices to
+  that side; moved to the middle, they are in front of you. From the driver's
+  seat that is to the right (the sound is on the left already, so moving it
+  left changes little there). "Center for" Driver (the left seat) or
+  Passenger starts at 1.3 ms, estimated from the size of a cabin, not
+  measured in your car: do the rest by ear from that seat with a centered
+  voice, and that chip brings it back later. Off (or a double tap on the
+  slider) is as recorded. Volumes stay with the car's balance and fader. A
+  sound centered for one seat is off for the other: use Off with passengers.
   - Stereo width, 0 % (mono) to 150 % in 10 % steps (Off = 100 %, as
     recorded): turns only what differs between the speakers up or down; a
     centered voice and the bass stay as they are. On the car picture it is
@@ -153,6 +156,12 @@ Pages (rail on the left)
     1-4 or Undo; Android Auto, CarPlay and Bluetooth audio; it plays with the
     EQ switch off too.
 - Settings:
+  - Language (top right): English, Korean, French or Spanish. Automatic follows
+    the head unit's language; when that is another one, EQ Engine asks once.
+    The choice is kept by updates. The logs and the car report stay in
+    English; French writes numbers with a decimal comma. The Korean, French and Spanish texts were
+    written by an AI and have not been checked by native speakers: if one
+    reads badly, please say which.
   - Equalizer, Clip guard.
   - 48 kHz output (on by default), for what plays through Android (Android
     Auto, Bluetooth audio). On a stock car Android converts Android Auto's
@@ -221,7 +230,7 @@ the install and again after a factory software update.
 - CarPlay plays at the rate the phone sends, usually 44.1 kHz and sometimes
   48 kHz, so nothing is converted, and 48 kHz output and the converter do
   not apply to it. Added delay: 1.4 ms (the clip guard's look-ahead), plus
-  the seat delay if you set one. The meter, live view and Status show
+  the wait on one side if the sound is moved. The meter, live view and Status show
   CarPlay's music while it plays.
 - Siri, calls and the microphone are never processed: while the microphone
   is open the music goes untouched until it closes.

@@ -32,15 +32,40 @@ final class LoudGraph extends View {
     private float downX;
     private int downLow, downNormal;
     private boolean moved;
+    private final String sVolume, sTreble, sBass;
+    /** The two points' labels, for low and normal as they are now. */
+    private String lowText, normalText;
+    private float noteSize, legendSize;
 
     LoudGraph(Context c) {
         super(c);
+        sVolume = L.s(R.string.lgraph_volume);
+        sTreble = L.s(R.string.lgraph_treble);
+        sBass = L.s(R.string.lgraph_bass);
+        pointTexts();
         float d = c.getResources().getDisplayMetrics().density;
         dash = new DashPathEffect(new float[] {6 * d, 4 * d}, 0);
     }
 
     void setListener(Listener l) {
         listener = l;
+    }
+
+    private void pointTexts() {
+        lowText = L.s(R.string.lgraph_low, String.valueOf(low));
+        normalText = L.s(R.string.lgraph_normal, String.valueOf(normal));
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        float d = d(), gw = px1() - px0();
+        t.setFakeBoldText(true); // (all of these are drawn so)
+        String max = String.valueOf(Loudness.VOL_MAX);
+        // (the low point's label is centred on it, 44 dp from the view's left end at volume 0)
+        noteSize = Math.min(Ui.fitSize(t, sVolume, 14 * d, gw * 0.5f), Math.min(Ui.fitSize(t, L.s(R.string.lgraph_low, max), 14 * d,
+                2 * px0() - 4 * d), Ui.fitSize(t, L.s(R.string.lgraph_normal, max), 14 * d, gw * 0.4f)));
+        legendSize = Math.min(Ui.fitSize(t, sTreble, 15 * d, gw * 0.25f), Ui.fitSize(t, sBass, 15 * d, gw * 0.25f));
+        t.setFakeBoldText(false);
     }
 
     void setValues(boolean on, int bassCdb, int trebleCdb, int low, int normal, int vol) {
@@ -55,6 +80,7 @@ final class LoudGraph extends View {
         this.low = low;
         this.normal = normal;
         this.vol = vol;
+        pointTexts();
         invalidate();
     }
 
@@ -131,22 +157,23 @@ final class LoudGraph extends View {
         // the volume axis's name inside the graph, above its right end (not a label of the steppers below)
         t.setTextAlign(Paint.Align.RIGHT);
         t.setFakeBoldText(true);
+        t.setTextSize(noteSize);
         // (one line higher where the normal volume's own label reaches it)
-        boolean meet = x(normal) + 25 * d + t.measureText("normal ≥ " + normal) > x1 - 6 * d - t.measureText("Car volume →");
-        c.drawText("Car volume →", x1 - 6 * d, y1 - (meet ? 36 : 8) * d, t);
+        boolean meet = x(normal) + 25 * d + t.measureText(normalText) > x1 - 6 * d - t.measureText(sVolume);
+        c.drawText(sVolume, x1 - 6 * d, y1 - (meet ? 36 : 8) * d, t);
         // the two lift curves
         int cb = on ? Ui.CURVE : 0xff6e5a3c, ct = on ? Ui.PRIMARY : 0xff3c5a6e;
         p.setStrokeWidth(2.5f * d);
         drawCurve(c, bass, cb);
         drawCurve(c, treble, ct);
         // legend
-        t.setTextSize(15 * d);
+        t.setTextSize(legendSize);
         float lx = x1 - 6 * d;
         t.setColor(ct);
-        c.drawText("Treble", lx, y0 + 18 * d, t);
-        lx -= t.measureText("Treble") + 16 * d;
+        c.drawText(sTreble, lx, y0 + 18 * d, t);
+        lx -= t.measureText(sTreble) + 16 * d;
         t.setColor(cb);
-        c.drawText("Bass", lx, y0 + 18 * d, t);
+        c.drawText(sBass, lx, y0 + 18 * d, t);
         // the volume now
         if (vol >= 0) {
             float xv = x(Math.min(vol, Loudness.VOL_MAX));
@@ -167,10 +194,10 @@ final class LoudGraph extends View {
             c.drawCircle(xv, y(treble * a), 6 * d, p);
         }
         // the points to drag: the low volume (on the bass line) and the normal one
-        t.setTextSize(14 * d);
+        t.setTextSize(noteSize);
         t.setColor(Ui.ON_SURFACE);
-        dot(c, x(low), y(bass), drag == 1, "low ≤ " + low, true);
-        dot(c, x(normal), y(0), drag == 2, "normal ≥ " + normal, false);
+        dot(c, x(low), y(bass), drag == 1, lowText, true);
+        dot(c, x(normal), y(0), drag == 2, normalText, false);
         t.setFakeBoldText(false);
     }
 
@@ -236,6 +263,7 @@ final class LoudGraph extends View {
             if (f != low || n != normal) {
                 low = f;
                 normal = n;
+                pointTexts();
                 moved = true;
                 invalidate();
                 if (listener != null) listener.onLoudRange(low, normal, false);

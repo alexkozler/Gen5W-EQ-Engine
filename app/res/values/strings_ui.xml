@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Texts the app's own views draw or build themselves (the rail, the EQ faces, the car, the loudness graph,
+  the meter, the dialogs). The screen is 1280 x 480 dp. "Room" is the space the text has in dp and the size
+  it is drawn at in sp (about 0.55 of the size per letter in English). Where it says "shrinks", a longer text
+  is drawn smaller, down to 0.6 of the size, and is then cut or runs into its neighbours.
+  Units (Hz, dB, ms) and the numbers put in for %1$s stay as they are.
+-->
+<resources>
+    <!-- The rail on the left, 100 dp wide: the label under each page's icon. Room 94 dp at 15.5 sp (the selected
+         one is bold); shrinks. One line. -->
+    <!-- rail: the equalizer's page -->
+    <string name="rail_eq">EQ</string>
+    <!-- rail: the Positional Sound page (where the sound is moved) -->
+    <string name="rail_position">Position</string>
+    <!-- rail: the Loudness page (bass and treble lifted at low volume) -->
+    <string name="rail_loudness">Loudness</string>
+    <!-- rail: the Settings page -->
+    <string name="rail_settings">Settings</string>
+    <!-- rail: the Status page -->
+    <string name="rail_status">Status</string>
+
+    <!-- EQ page, Easy and Expert: under the preamp slider. Room 89 dp at 17 sp (English takes 58); shrinks. A
+         wider word also makes the graph beside it narrower: best under 70 dp. -->
+    <string name="eqp_preamp">Preamp</string>
+    <!-- EQ page, Easy and Expert: the chip (button) under "Preamp" that sets the preamp automatically. Room 66 dp
+         at 13 sp bold; shrinks. -->
+    <string name="eqp_auto">Auto</string>
+    <!-- EQ page, Easy: the chip under the 31 Hz and 16 kHz sliders: this band is a peak (a bell around its
+         frequency). Room 70 dp at 13 sp bold; shrinks together with the next one. -->
+    <string name="eqp_peak">Peak</string>
+    <!-- EQ page, Easy: the same chip when the band is a shelf (everything below 31 Hz, or above 16 kHz). Room 70 dp
+         at 13 sp bold; shrinks. -->
+    <string name="eqp_shelf">Shelf</string>
+
+    <!-- EQ page, Expert: the legend in the graph's top right corner, the orange line: the mid channel (what left and
+         right have in common), in mixing terms "Mid" of Mid/Side. Room 185 dp at 13 sp bold; shrinks. As said_ch_mid. -->
+    <string name="xpanel_mid">Mid</string>
+    <!-- EQ page, Expert: the same legend, the dashed green line: the side channel (the difference between left and
+         right). Room 185 dp at 13 sp bold; shrinks. As said_ch_side. -->
+    <string name="xpanel_side">Side</string>
+
+    <!-- Position page, the car from above: the stereo width, over the windshield; %1$s is a number from 0 to 150.
+         Room 155 dp at 14 sp bold, centred; shrinks. -->
+    <string name="car_width">Width %1$s%%</string>
+    <!-- Position page, left of the car: the car's left side. Room 180 dp at 15 sp; shrinks. -->
+    <string name="car_left">LEFT</string>
+    <!-- Position page, right of the car: the car's right side. Room 180 dp at 15 sp; shrinks. -->
+    <string name="car_right">RIGHT</string>
+    <!-- Position page, beside the car's rear door: this side's speakers wait (play later) by %1$s milliseconds, a number
+         like 1.3. Room 180 dp at 15 sp; shrinks. -->
+    <string name="car_waits">waits %1$s ms</string>
+
+    <!-- Position page, the slider under the car: its left end (the sound is moved to the left). Room 76 dp at 16 sp,
+         centred under the end; shrinks (all three labels get the same size). -->
+    <string name="hslider_left">Left</string>
+    <!-- the same slider's middle: the sound is not moved. Room 330 dp at 16 sp. -->
+    <string name="hslider_off">Off</string>
+    <!-- the same slider's right end. Room 76 dp at 16 sp; shrinks. -->
+    <string name="hslider_right">Right</string>
+
+    <!-- Loudness page, in the graph above its right end: the name of the horizontal axis (the car's volume, 0 to 45),
+         with an arrow the way it grows. Room 270 dp at 14 sp bold; shrinks together with the two below. -->
+    <string name="lgraph_volume">Car volume →</string>
+    <!-- Loudness page, the graph's legend, top right: the line of the treble's lift. Room 135 dp at 15 sp bold; shrinks. -->
+    <string name="lgraph_treble">Treble</string>
+    <!-- Loudness page, the graph's legend: the line of the bass's lift. Room 135 dp at 15 sp bold; shrinks. -->
+    <string name="lgraph_bass">Bass</string>
+    <!-- Loudness page, in the graph over the point to drag: the low volume, up to which all of the lift plays; %1$s is a
+         number from 0 to 45. Room 84 dp at 14 sp bold (English takes about 55); shrinks. The page's "Low" setting. -->
+    <string name="lgraph_low">low ≤ %1$s</string>
+    <!-- Loudness page, in the graph beside the other point: the normal volume, from which there is no lift. Room 215 dp
+         at 14 sp bold; shrinks. The page's "Normal" setting. -->
+    <string name="lgraph_normal">normal ≥ %1$s</string>
+
+    <!-- EQ page, Easy, over the output meter at the right: no sound (instead of the level's number). Room 105 dp at
+         18.5 sp bold; shrinks. -->
+    <string name="live_silent">silent</string>
+    <!-- EQ page, Easy: under the output meter, its name. Room 105 dp at 17 sp; shrinks. -->
+    <string name="live_output">Output</string>
+    <!-- EQ page, Easy: under "Output", what the number over the meter is: the average level in dBFS (a unit). Room 105 dp
+         at 14 sp; shrinks together with the next one. -->
+    <string name="live_avg">avg dBFS</string>
+    <!-- EQ page, Easy: in the same place while the clip guard turns the sound down; %1$s is a number like -3.2. Room 105 dp
+         at 14 sp (English takes about 90); shrinks. -->
+    <string name="live_guard">guard %1$s dB</string>
+
+    <!-- Every question card: the button that closes it without doing anything. 18 sp bold, in a row of two or three
+         buttons on a card 600 dp wide: best under 120 dp. -->
+    <string name="dlg_common_cancel">Cancel</string>
+</resources>

@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.8.4
+
+All the changes from 0.8.2. Tested on the Ioniq 5 (260903) with Android Auto: an update over 0.8.2, Loudness,
+Positional Sound and the Korean screens. CarPlay was not part of that test.
+
+### Languages (new)
+
+- The app is in English, Korean, French and Spanish. It uses the head unit's language; when that is another
+  one, it asks once at the first start.
+- Settings > Language (top right): Automatic or one of the four. It changes at once, with no restart (Undo's list
+  is emptied and Live goes off, because the screen is built again). Updates keep the choice.
+- The logs and the car report stay in English. French writes numbers with a decimal comma.
+- The Korean, French and Spanish texts were written by an AI and checked by a second one, not by native
+  speakers. If one reads badly or does not fit, please say which.
+- All the app's texts are now in `app/res/values*/` (English and one folder per language); the build checks
+  that every language has every text with the same placeholders.
+
+### Positional Sound
+
+- One move of the sound: drag left and it moves left, drag right and it moves right. The speakers on the side
+  it moves away from wait (up to 2.6 ms, in 0.1 ms steps); the slider reads Left, Off and Right, an arrow on the
+  dashboard shows the move, and the speakers that wait are dimmed, with how long.
+- "Center for" Driver or Passenger moves the sound about 1.3 ms toward the other side (estimated from a cabin's
+  size; 1.2 ms suited the test car's driver). While the sound is about that far, that seat is lit. A setting
+  near there that stood for two seconds is remembered for its seat's chip.
+- A change of the wait now glides (one 0.1 ms step in about 0.03 s, the whole range in about 0.7 s) instead of
+  crossfading two delays, which combed the sound and was heard as a stutter while dragging or tapping the arrows.
+- Settings from 0.8.2 keep the delay they had.
+
+### Smoother changes
+
+- A large change of the EQ (another curve, a band added or deleted, a type changed, a frequency typed far away,
+  or the EQ switch while Loudness or Positional Sound plays) now crossfades from the old filters to the new ones
+  over 2048 samples (43 ms at 48 kHz). Before, the filters' settings moved in a straight line, and half way
+  between two very different filters is a third one: in PC measurements loading one 20-band curve after another
+  boosted 31 Hz by up to 12.7 dB for a moment. Now no octave goes more than 0.3 dB above the louder of the two
+  settings (PC measurements). Small changes glide as before.
+- The EQ switch with Loudness or Positional Sound on no longer dips (0.8.2 went through the untouched sound).
+- Turning EQ Engine off or on while music plays fades instead of clicking.
+
+### Messages that wait
+
+- Saving logs, the car report, curves on USB, the audio trace, an audio restart, and turning EQ Engine or EQ on
+  CarPlay on or off: the message stays, with a turning circle, until the work is done, and then becomes the
+  result. A tap or a swipe hides it; the work goes on and the result still comes.
+
+### Other
+
+- The output meter's guard figure and Loudness's clip guard line follow CarPlay while it plays.
+- Texts corrected: "Restart the head unit" (was "Restart the car"), "CarPlay, no EQ now", where Restart Android
+  audio is (Settings), the converter's figures.
+- The car report lists the head unit's language settings.
+- The filter is 0x32A.
+
 ## 0.8.2
 
 All the changes from 0.8.0 (0.8.1 was a test build). Tested on a PC; the test build, with the new live view

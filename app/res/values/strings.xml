@@ -1,4 +1,660 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts. What the scripts and the engine say is in said.xml. Run tests/lang/check_lang.py after a change. -->
 <resources>
-    <string name="app_name">EQ Engine</string>
+    <!-- ==== Names and words used in several places. Not translated anywhere: EQ Engine, CarPlay, Android Auto, Bluetooth,
+         NEMESIS, HMG-API, USB, Siri, Wi-Fi, EQENGINE, EQENGINE_CURVES, and the units dB, dBFS, Hz,
+         kHz, ms, cm, Q. %1$s, %2$s ... are filled in (numbers, names); they may change places. A % that is shown is
+         written %% in a text that has %1$s, and % in a text that has none. The screen is 1280 x 480 dp; the room given
+         with a text is counted in English letters (a Korean letter takes about the room of two). Other texts are in
+         strings_ui.xml (what the views draw, the rail) and said.xml (what the scripts say): the same thing has the same
+         word there. -->
+    <string name="app_name" translatable="false">EQ Engine</string>
+    <string name="common_carplay" translatable="false">CarPlay</string>
+    <string name="common_android_auto" translatable="false">Android Auto</string>
+    <!-- a program we have no name for; filled into eq_src_no_eq, set_rate48_other and status_out_has_link (always at
+         their start) -->
+    <string name="common_another_app">Another app</string>
+
+    <!-- ==== EQ page: header. Title 24 sp bold with the line below it (eq_sub_...); on its right, in one row: Easy | Expert,
+         then the labelled switches Live, Clip guard and EQ. Their labels (18 sp bold) take room from the line under the
+         title: keep each within about 12 letters (Easy and Expert within 8). -->
+    <string name="eq_title">Equalizer</string>
+    <!-- the two modes: Easy has ten sliders, Expert is a parametric EQ; named in many texts below, translate them the
+         same there -->
+    <string name="eq_easy">Easy</string>
+    <string name="eq_expert">Expert</string>
+    <!-- switch: the live view of the music (a moving spectrum) behind the EQ curve -->
+    <string name="eq_live">Live</string>
+    <!-- switch: keeps peaks that boosts push past full scale from clipping; the same name in Settings (set_guard) and on
+         the Loudness page (loud_head_guard_chip); live_guard and status_lev_guard are about it -->
+    <string name="eq_guard">Clip guard</string>
+    <!-- switch: the equalizer on or off -->
+    <string name="eq_switch">EQ</string>
+    <!-- the line under the title: parts joined by a dot, all in one line of about 55 letters together, e.g. Flat · 7
+         bands · EQ off · CarPlay · Loudness +2.0 / +1.0 dB -->
+    <string name="eq_sub_off">EQ off</string>
+    <string name="eq_sub_bands_one">%1$s band</string>
+    <string name="eq_sub_bands_many">%1$s bands</string>
+    <!-- the lift playing now: bass / treble in dB -->
+    <string name="eq_sub_loudness">Loudness +%1$s / +%2$s dB</string>
+    <!-- the music is CarPlay's and does not go through the EQ at this moment -->
+    <string name="eq_src_carplay_no_eq">CarPlay, no EQ now</string>
+    <!-- %1$s: the app that plays (CarPlay, Android Auto, or common_another_app) -->
+    <string name="eq_src_no_eq">%1$s, no EQ</string>
+
+    <!-- ==== EQ page: bottom row, one line of chips (17 sp): Flat | User 1 to 4 | Curves on USB | + Add band, Delete band
+         (Expert only) and Undo. In Expert the whole row is full but for about 14 letters, for all of them together. -->
+    <!-- chip: all sliders to 0, or no bands; also the name of that EQ in the headline (said_ has the same word:
+         translate both alike) -->
+    <string name="eq_flat">Flat</string>
+    <!-- chips: the four user slots (the same word as said_user, and in the messages that name a slot) -->
+    <string name="eq_user">User %1$s</string>
+    <!-- chip, and the title of its dialog: the user slots saved to or loaded from a USB stick -->
+    <string name="eq_curves">Curves on USB</string>
+    <string name="eq_add_band">+ Add band</string>
+    <string name="eq_delete_band">Delete band</string>
+    <string name="eq_undo">Undo</string>
+
+    <!-- ==== EQ page, Expert: the band card on the right, 344 dp wide inside. -->
+    <!-- title of the card between two arrow buttons, one line of about 16 letters -->
+    <string name="xp_band_of">Band %1$s of %2$s</string>
+    <string name="xp_no_bands">No bands</string>
+    <!-- in place of the rows while there are no bands; wraps (17 sp); + Add band is the button eq_add_band -->
+    <string name="xp_empty">No bands yet. Add one with + Add band below; each band is a dot on the curve to drag.</string>
+    <!-- row label (15 sp), up to about 25 letters; also the title of the dialog in which it is typed -->
+    <string name="xp_frequency">Frequency</string>
+    <!-- small hint (13 sp) after the value (for example 12.50 kHz), about 14 letters -->
+    <string name="xp_frequency_hint">tap to type</string>
+    <string name="xp_gain">Gain</string>
+    <!-- in place of the gain of a Low cut band, which has none; large (22 sp bold), about 17 letters -->
+    <string name="xp_gain_none">none (a cut)</string>
+    <!-- row label: the band's width -->
+    <string name="xp_width">Width</string>
+    <!-- small note (13 sp) after the width's Q, about 16 letters -->
+    <string name="xp_width_octave">%1$s octave</string>
+    <!-- small note (13 sp) at a Low cut's flattest Q, about 14 letters -->
+    <string name="xp_width_flattest">flattest</string>
+    <!-- a shelf: its width cannot be set. Large (22 sp bold), about 14 letters, then the small note (13 sp), about 22
+         letters, on one line -->
+    <string name="xp_width_fixed">Fixed slope</string>
+    <string name="xp_width_fixed_note">as on the Easy page</string>
+    <!-- at the two ends under the width slider (12 dp letters, 150 dp together): a peak from wide to narrow, a Low cut
+         from gentle to peaked; about 9 letters each -->
+    <string name="xp_wide">wide</string>
+    <string name="xp_narrow">narrow</string>
+    <string name="xp_gentle">gentle</string>
+    <string name="xp_peaked">peaked</string>
+
+    <!-- ==== Positional Sound page (rail: Position). The card on the right is 487 dp wide inside and full in height: each
+         text one line. -->
+    <!-- page title (24 sp bold), then its description on the same line (16 sp), about 100 letters together (the rail
+         says rail_position) -->
+    <string name="pos_title">Positional Sound</string>
+    <string name="pos_sub">Drag the sound left or right until voices are in front of you</string>
+    <!-- row: label (18 sp), then the chips pos_driver and pos_passenger; about 35 letters for the three together -->
+    <string name="pos_center_for">Center for</string>
+    <string name="pos_driver">Driver</string>
+    <string name="pos_passenger">Passenger</string>
+    <!-- row label (18 sp, about 28 letters): how far the sound is moved; its value below it is in said_ -->
+    <string name="pos_sound">Sound moved</string>
+    <!-- chip, about 5 letters: the sound not moved, the width as recorded, or the mono bass off -->
+    <string name="pos_off">Off</string>
+    <!-- line under the page's headline (17 sp), about 52 letters -->
+    <string name="pos_later">With the EQ off, this plays from the next car start</string>
+    <string name="pos_same_time">All speakers play at the same time</string>
+    <!-- %1$s milliseconds, %2$s centimetres (the way sound goes in that time) -->
+    <string name="pos_left_waits">Left speakers wait %1$s ms (%2$s cm)</string>
+    <string name="pos_right_waits">Right speakers wait %1$s ms (%2$s cm)</string>
+    <!-- row label (18 sp, about 28 letters) -->
+    <string name="pos_width">Stereo width</string>
+    <!-- its value below it (15 sp, one line of about 35 letters): pos_width_off, or a percentage and one of the three
+         notes; then, after a dot, pos_next_start when it applies -->
+    <string name="pos_width_off">off (as recorded)</string>
+    <string name="pos_width_pct">%1$s%%</string>
+    <string name="pos_width_mono">(mono)</string>
+    <string name="pos_width_wider">(wider)</string>
+    <string name="pos_width_narrower">(narrower)</string>
+    <string name="pos_next_start">next car start</string>
+    <!-- row label (18 sp, about 20 letters): the bass below a frequency played alike on both sides -->
+    <string name="pos_mono">Mono bass</string>
+    <!-- its value below it (15 sp, about 24 letters) -->
+    <string name="pos_mono_below">below %1$s Hz</string>
+    <string name="pos_mono_off">off</string>
+
+    <!-- ==== Loudness page: more bass and treble at low car volume. -->
+    <!-- page title (24 sp bold; as rail_loudness), then its description on the same line (16 sp), about 90 letters
+         together; a switch on the right with loud_on or loud_off as its label (18 sp bold, about 8 letters) -->
+    <string name="loud_title">Loudness</string>
+    <string name="loud_sub">Keeps the music\'s balance when you turn it down</string>
+    <string name="loud_on">On</string>
+    <string name="loud_off">Off</string>
+    <!-- the line over the graph: one of the next two, or parts joined by dots, for example Now: volume 8 (CarPlay) ·
+         bass +2.3 dB · treble +1.0 dB · off. One line of about 70 letters for all of it -->
+    <string name="loud_reading">Reading the car volume…</string>
+    <!-- %1$s: the reason (said_) -->
+    <string name="loud_not_read">Car volume not read: %1$s (no lift)</string>
+    <string name="loud_now">Now: volume %1$s</string>
+    <string name="loud_now_carplay">Now: volume %1$s (CarPlay)</string>
+    <string name="loud_now_bass">bass %1$s</string>
+    <string name="loud_now_treble">treble %1$s</string>
+    <!-- loudness is switched off / it plays only from the next car start on -->
+    <string name="loud_now_off">off</string>
+    <string name="loud_next_start">from the next car start</string>
+    <!-- two labels (17 sp) under the graph, about 9 letters each: the volume at and below which all of the lift plays,
+         and the one from which none of it plays (the words of lgraph_low and lgraph_normal, drawn in the graph) -->
+    <string name="loud_low">Low</string>
+    <string name="loud_normal">Normal</string>
+    <!-- card title (19 sp bold), about 35 letters; below it a row of four chips (Gentle, Moderate, Strong, Custom: in
+         said_) -->
+    <string name="loud_strength">Lift Strength</string>
+    <!-- row labels (18 sp) before the value (for example +3.5 dB), about 12 letters each (as lgraph_bass, lgraph_treble) -->
+    <string name="loud_bass">Bass</string>
+    <string name="loud_treble">Treble</string>
+    <!-- under them (15 sp), one line of about 28 letters; %1$s: a frequency, for example 200 Hz -->
+    <string name="loud_shelf_below">shelf below %1$s</string>
+    <string name="loud_shelf_above">shelf above %1$s</string>
+    <!-- row: label (18 sp), then the two chips loud_head_guard_chip and loud_head_preamp_chip; about 38 letters for the
+         three together: how the lift gets room below full scale -->
+    <string name="loud_headroom">Headroom</string>
+    <!-- the chip for the clip guard (eq_guard) -->
+    <string name="loud_head_guard_chip">Clip guard</string>
+    <string name="loud_head_preamp_chip">Lower preamp</string>
+    <!-- the line under it (15 sp), one line of about 58 letters; %1$s in dB -->
+    <string name="loud_head_preamp">While on, everything plays %1$s dB lower at every volume</string>
+    <string name="loud_head_guard">The clip guard turns loud peaks down (now %1$s dB)</string>
+    <string name="loud_head_guard_idle">The clip guard turns loud peaks down (idle now)</string>
+    <string name="loud_head_guard_off">The clip guard is off (EQ page): loud peaks can clip</string>
+
+    <!-- ==== Settings page. Title (as rail_settings) and description on one line (about 85 letters together), on the right
+         the language button with its label (16 sp). Two cards: Sound on the left, EQ Engine on the right. The page is
+         full: a line that wraps more than in English makes it scroll. -->
+    <string name="set_title">Settings</string>
+    <string name="set_sub">Sound processing and EQ Engine itself</string>
+    <string name="set_language">Language</string>
+    <!-- in the list of languages: the head unit's own; %1$s: a language's name in that language -->
+    <string name="set_language_auto">Automatic (%1$s)</string>
+    <!-- left card: its title (19 sp bold); then rows with a switch on the right: title (18 sp) and a line under it (15
+         sp) of about 60 letters -->
+    <string name="set_sound">Sound</string>
+    <string name="set_eq">Equalizer</string>
+    <string name="set_eq_sub">Off: Loudness and Positional Sound keep playing</string>
+    <string name="set_guard">Clip guard</string>
+    <string name="set_guard_sub">Catches peaks that boosts push past full scale</string>
+    <string name="set_rate48">48 kHz output</string>
+    <!-- shown for a moment before one of the next texts replaces it -->
+    <string name="set_rate48_sub">Android Auto\'s music without conversion. Checked every time; falls back to 44.1 kHz</string>
+    <string name="set_rate48_for">For Android Auto and Bluetooth. CarPlay keeps its own rate</string>
+    <!-- %1$s: frames per second, for example 48000 -->
+    <string name="set_rate48_measured">Measured %1$s frames/s. CarPlay keeps its own rate</string>
+    <string name="set_rate48_unmeasured">48 kHz; measured when music plays. CarPlay keeps its own rate</string>
+    <!-- the state of the 48 kHz output; also shown on the Status page after status_out_48 -->
+    <string name="set_rate48_engine_off">EQ Engine is off: 44.1 kHz</string>
+    <!-- %1$s: the reason (said_) -->
+    <string name="set_rate48_cut">Turned off: %1$s</string>
+    <string name="set_rate48_switches">On: switches within a few seconds</string>
+    <string name="set_rate48_off_conv">Off: 44.1 kHz with the converter</string>
+    <!-- %1$s: the app that plays (CarPlay, Android Auto, or common_another_app) -->
+    <string name="set_rate48_other">%1$s has the speaker link at its own rate; the switch waits</string>
+    <!-- %1$s: the link's name (pcm2p), %2$s: frames per second -->
+    <string name="set_rate48_at48">48 kHz: link %1$s, measured %2$s frames/s</string>
+    <string name="set_rate48_at48_later">48 kHz: link %1$s, its speed is measured when music plays</string>
+    <string name="set_rate48_44k_switches">44.1 kHz for now: switches within a few seconds</string>
+    <string name="set_rate48_off">Off</string>
+
+    <!-- ==== Settings page: the audio converter. A title, three chips beside it (about 22 letters for the three together; the
+         title about 25), and a status line under them (15 sp, at most 3 lines of about 65 letters, with set_conv_carplay
+         at its end after a dot). -->
+    <string name="set_conv">Audio converter</string>
+    <!-- the chips: the car's own converter, Android's high quality one, the very high quality one with EQ Engine's
+         tables -->
+    <string name="set_conv_stock">Stock</string>
+    <string name="set_conv_high">High</string>
+    <string name="set_conv_vhq">Very high</string>
+    <!-- the converters' names, filled into other texts: set_conv_next, set_conv_next_at, status_out_44_other,
+         status_out_other_rates, status_out_next_restart -->
+    <string name="conv_name_vhq">very high quality</string>
+    <string name="conv_name_high">high quality</string>
+    <string name="conv_name_stock">Android default</string>
+    <string name="conv_name_unset">not set</string>
+    <!-- %1$s: a number -->
+    <string name="conv_name_other">quality %1$s</string>
+    <!-- EQ Engine chose a lower converter by itself; %1$s: the reason (said_) -->
+    <string name="set_conv_stepped_vhq">Stepped down to very high quality: %1$s</string>
+    <string name="set_conv_stepped_high">Stepped down to high quality: %1$s</string>
+    <string name="set_conv_stepped_stock">Stepped down to Android default: %1$s</string>
+    <!-- %1$s: the reason (said_) -->
+    <string name="set_conv_fallback">Very high quality is not available this start (%1$s): high quality</string>
+    <!-- %1$s: the converter in use, %2$s: the chosen one (names above) -->
+    <string name="set_conv_next">Now %1$s; %2$s from the next audio restart or car start</string>
+    <!-- the same with the time the audio server said so: %1$s: the converter in use, %2$s: a time (19:16:43), %3$s: the
+         chosen one -->
+    <string name="set_conv_next_at">Now %1$s (audio server, %2$s); %3$s from the next audio restart or car start</string>
+    <!-- each of these with and without the time the audio server said so (%1$s, for example 19:16:43) -->
+    <string name="set_conv_using_high">Using high quality: Android\'s own tables</string>
+    <string name="set_conv_using_high_at">Using high quality (audio server, %1$s): Android\'s own tables</string>
+    <string name="set_conv_using_stock">Using Android\'s default converter</string>
+    <string name="set_conv_using_stock_at">Using Android\'s default converter (audio server, %1$s)</string>
+    <string name="set_conv_not_set">Converter not set yet</string>
+    <!-- %1$s: the tables' length, a number; %2$s: the time -->
+    <string name="set_conv_in_use">In use: EQ Engine\'s tables, %1$s taps a side</string>
+    <string name="set_conv_in_use_at">In use: EQ Engine\'s tables, %1$s taps a side (audio server, %2$s)</string>
+    <string name="set_conv_missed">Android set up its converter before EQ Engine\'s tables loaded: high quality\'s tables until the next audio restart</string>
+    <string name="set_conv_load_failed">EQ Engine\'s tables did not load: high quality\'s tables</string>
+    <string name="set_conv_not_loaded">This audio server started without EQ Engine\'s tables: high quality\'s tables</string>
+    <!-- begins with a small letter in English (it is about the converter chosen above it) -->
+    <string name="set_conv_waiting">starts when Android first converts audio</string>
+    <string name="set_conv_waiting_loaded">Tables loaded; starts when Android first converts audio</string>
+    <string name="set_conv_ready">Tables ready; no audio converted with them yet</string>
+    <string name="set_conv_ready_at">Tables ready (audio server, %1$s); no audio converted with them yet</string>
+    <string name="set_conv_no_eq">Very high quality; table use shows once the EQ is connected</string>
+    <string name="set_conv_no_eq_at">Very high quality (audio server, %1$s); table use shows once the EQ is connected</string>
+    <string name="set_conv_unconfirmed">Very high quality; Android\'s use of the tables is not confirmed</string>
+    <string name="set_conv_unconfirmed_at">Very high quality (audio server, %1$s); Android\'s use of the tables is not confirmed</string>
+    <!-- after the status line, always -->
+    <string name="set_conv_carplay">CarPlay is never converted</string>
+    <!-- while Android's audio restarts -->
+    <string name="set_conv_switching_vhq">Switching to very high quality: audio is restarting</string>
+    <string name="set_conv_switching_high">Switching to high quality: audio is restarting</string>
+    <string name="set_conv_switching_stock">Switching to Android default: audio is restarting</string>
+    <string name="set_conv_restarting">Android\'s audio is restarting</string>
+
+    <!-- ==== Settings page: the right card (its title is the app's name). Rows with a switch: the line under the title about
+         54 letters, wraps. Rows with a button on the right (18 sp bold, about 12 letters): the line about 45 letters,
+         wraps. -->
+    <string name="set_master_sub">Loads at every start. Off = stock audio</string>
+    <string name="set_cp">EQ on CarPlay</string>
+    <!-- what EQ on CarPlay does now (the line under set_cp) -->
+    <string name="set_cp_engine_off">EQ Engine is off</string>
+    <!-- also on the Diagnostics page -->
+    <string name="set_cp_absent">This unit has no factory CarPlay app</string>
+    <string name="set_cp_turning_on">Turning on...</string>
+    <string name="set_cp_turning_off">Turning off...</string>
+    <string name="set_cp_off_leaving">Off: CarPlay is flat now; EQ Engine leaves the CarPlay app at the next car start</string>
+    <string name="set_cp_failed">Turned itself off at this start; turn it on to try again from the next car start</string>
+    <string name="set_cp_off">Off: CarPlay plays without EQ Engine</string>
+    <!-- %1$s: a sample rate, 44.1 kHz or 48 kHz -->
+    <string name="set_cp_playing">On: CarPlay\'s music goes through EQ Engine, %1$s, unconverted</string>
+    <!-- Siri and calls never: they are never processed -->
+    <string name="set_cp_on">On: CarPlay\'s music, at its own rate, unconverted. Siri and calls never</string>
+    <string name="set_cp_waiting">On: waiting for the CarPlay app to start</string>
+    <string name="set_cp_next">On from the next car start (restart the car, parked)</string>
+    <string name="set_restart">Restart Android audio</string>
+    <string name="set_restart_sub">A few seconds of silence. Parked only</string>
+    <!-- button; also the dialog's button -->
+    <string name="set_restart_button">Restart</string>
+    <!-- the car maker's own sound settings (factory, never a car maker's name) -->
+    <string name="set_factory">Factory sound settings</string>
+    <string name="set_factory_sub">The car\'s own tone, fader and balance. Set Bass, Midrange and Treble to Center so EQ Engine is the only tone control</string>
+    <!-- button -->
+    <string name="set_factory_open">Open</string>
+
+    <!-- ==== Status page. Title (as rail_status) and description on one line; on the right the button that opens Diagnostics
+         (about 14 letters). Six tiles, each 280 dp wide: a name (15 sp), a value (21 sp bold, one line of about 24
+         letters), and two lines of details (14.5 sp, about 36 letters each). Parts of a details line are joined by dots. -->
+    <string name="status_title">Status</string>
+    <string name="status_sub">What the boot step and the filter report</string>
+    <!-- button, and the title of the page it opens -->
+    <string name="diag_title">Diagnostics</string>
+    <!-- the six tiles' names; the boot step is EQ Engine's part that runs when the head unit starts -->
+    <string name="status_tile_boot">Boot Step</string>
+    <string name="status_tile_filter">EQ Filter</string>
+    <string name="status_tile_output">Output</string>
+    <string name="status_tile_processing">Processing</string>
+    <string name="status_tile_levels">Levels</string>
+    <string name="status_tile_app">App</string>
+    <!-- Boot Step, value (other states: said_) -->
+    <string name="status_boot_none">No status yet</string>
+    <string name="status_boot_good">Applied, confirmed</string>
+    <!-- first details line, joined by a dot. A strike: a start that did not end well (two in a row turn EQ Engine off) -->
+    <string name="status_boot_in_place">Effects list in place</string>
+    <string name="status_boot_strikes">strikes %1$s</string>
+    <!-- second details line, joined by a dot -->
+    <string name="status_boot_restarts">Unexpected restarts %1$s</string>
+    <string name="status_boot_service_on">service started</string>
+    <string name="status_boot_service_off">service not started yet</string>
+    <!-- EQ Filter, value -->
+    <string name="status_eq_carplay">On CarPlay\'s music</string>
+    <string name="status_eq_carplay_off_now">CarPlay, no EQ now</string>
+    <string name="status_eq_carplay_rest">CarPlay, EQ switch off</string>
+    <string name="status_eq_all">On all music</string>
+    <string name="status_eq_all_rest">On all music, EQ off</string>
+    <string name="status_eq_off">Connected, EQ off</string>
+    <string name="status_eq_restart_car">Restart the head unit</string>
+    <string name="status_eq_not_connected">Not connected</string>
+    <!-- first details line; %1$s: a time -->
+    <string name="status_eq_since">Since %1$s</string>
+    <string name="status_eq_just_installed">Just installed: Android\'s audio loads EQ Engine at the next start</string>
+    <!-- second details line; %1$s: the EQ's name (Flat, User 1, Custom), %2$s: dB. Then, after a dot, status_eq_previous
+         when it applies -->
+    <string name="status_eq_easy_line">%1$s, preamp %2$s dB</string>
+    <string name="status_eq_expert_line">Expert, %1$s, preamp %2$s dB</string>
+    <string name="status_eq_previous">previous filter until the next car start</string>
+    <!-- Output, value. %1$s: a sample rate, 44.1 kHz or 48 kHz -->
+    <string name="status_out_carplay">CarPlay, %1$s</string>
+    <string name="status_out_carplay_link">CarPlay has the link</string>
+    <!-- %1$s: the app that plays (Android Auto or common_another_app) -->
+    <string name="status_out_has_link">%1$s has the link</string>
+    <string name="status_out_switching">Switching</string>
+    <string name="status_out_48">48 kHz, unconverted</string>
+    <string name="status_out_48_checking">48 kHz, checking</string>
+    <!-- 44.1 kHz and the converter in use: very high, high, stock, or (%1$s) another name (conv_name_...) -->
+    <string name="status_out_44_vhq">44.1 kHz, very high</string>
+    <string name="status_out_44_high">44.1 kHz, high</string>
+    <string name="status_out_44_stock">44.1 kHz, stock</string>
+    <string name="status_out_44_other">44.1 kHz, %1$s</string>
+    <!-- details, two lines with the break at \n -->
+    <string name="status_out_through">Through EQ Engine in the CarPlay app,\nunconverted</string>
+    <string name="status_out_cannot">It plays to the speakers itself,\nso EQ Engine can\'t process it</string>
+    <string name="status_out_cp_off">Without EQ Engine:\nEQ on CarPlay is off (Settings)</string>
+    <string name="status_out_cp_for_now">Without EQ Engine for now</string>
+    <string name="status_out_cp_until">Without EQ Engine until\nthe next car start</string>
+    <!-- first details line; %1$s: the link's name (pcm2p), %2$s: frames per second -->
+    <string name="status_out_link_measured">Link %1$s measured %2$s frames/s</string>
+    <string name="status_out_link_later">Link %1$s: speed checked when music plays</string>
+    <string name="status_out_tables">Confirmed: EQ Engine\'s tables are converting</string>
+    <!-- %1$s: a time -->
+    <string name="status_out_confirmed">Audio server confirmed at %1$s</string>
+    <string name="status_out_not_used">Not used yet by this audio server</string>
+    <!-- second details line; %1$s: a converter's name (conv_name_...) -->
+    <string name="status_out_other_rates">Other rates: %1$s</string>
+    <string name="status_out_next_restart">Next audio restart: %1$s</string>
+    <!-- %1$s: the state of the 48 kHz output (set_rate48_...) -->
+    <string name="status_out_48_line">48 kHz: %1$s</string>
+    <string name="status_out_converts">Converts Android Auto\'s 48 kHz audio</string>
+    <!-- second details line, about the converter (the Settings page has the long texts) -->
+    <string name="status_conv_stepped_vhq">Stepped down to very high quality</string>
+    <string name="status_conv_stepped_high">Stepped down to high quality</string>
+    <string name="status_conv_stepped_stock">Stepped down to Android default</string>
+    <string name="status_conv_fallback">High quality this start</string>
+    <string name="status_conv_in_use">EQ Engine\'s tables in use</string>
+    <string name="status_conv_missed">Tables missed: high quality\'s in use</string>
+    <string name="status_conv_load_failed">Tables did not load</string>
+    <string name="status_conv_not_loaded">Tables not loaded</string>
+    <string name="status_conv_waiting">Waiting for audio</string>
+    <string name="status_conv_ready">Tables ready, nothing converted yet</string>
+    <string name="status_conv_no_eq">Table use shows with the EQ</string>
+    <string name="status_conv_unconfirmed">Table use not confirmed</string>
+    <!-- Processing, value; how much of the time is needed, 0.5 % for example -->
+    <string name="status_proc">%1$s%% of real time</string>
+    <!-- first details line: average, buffer length, maximum -->
+    <string name="status_proc_ms">%1$s ms per %2$s ms buffer (max %3$s ms)</string>
+    <!-- second details line, joined by commas: (CarPlay,) the rate and channels, and whether audio comes. %2$s: a
+         channel code -->
+    <string name="status_proc_stereo">%1$s Hz stereo</string>
+    <string name="status_proc_channels">%1$s Hz ch 0x%2$s</string>
+    <string name="status_proc_no_audio_yet">no audio yet</string>
+    <!-- %1$s: seconds -->
+    <string name="status_proc_no_audio_for">no audio for %1$s s</string>
+    <string name="status_proc_flowing">audio flowing</string>
+    <!-- details while the EQ is not connected -->
+    <string name="status_proc_none">No numbers while the EQ is not connected</string>
+    <!-- Levels, value -->
+    <string name="status_lev_silent">Silent</string>
+    <string name="status_lev_average">Average %1$s dBFS</string>
+    <!-- first details line; %1$s, %2$s: a level, or the word silent (said_) -->
+    <string name="status_lev_peak_carplay">Peak out %1$s dBFS (CarPlay)</string>
+    <string name="status_lev_peaks">Peaks: in %1$s, out %2$s dBFS</string>
+    <!-- second details line, joined by a dot: samples that were clipped before EQ Engine, and what the clip guard does
+         now -->
+    <string name="status_lev_clipped">Arrived clipped %1$s</string>
+    <string name="status_lev_guard_idle">guard idle</string>
+    <string name="status_lev_guard">guard %1$s dB</string>
+    <!-- App, value -->
+    <string name="status_app_running">Service running</string>
+    <string name="status_app_stopped">Service stopped</string>
+    <!-- first details line, after the app's name and version and a dot -->
+    <string name="status_app_log_detailed">log detailed</string>
+    <string name="status_app_log_normal">log normal</string>
+    <!-- second details line, joined by a dot; %1$s: the filter's version -->
+    <string name="status_app_filter">Filter %1$s</string>
+    <string name="status_app_processing">processing</string>
+    <!-- the sound goes through unchanged, bit for bit -->
+    <string name="status_app_bit_exact">bit-exact path</string>
+    <!-- the log card: its title, and on its right (15 sp) how much is logged -->
+    <string name="status_log">Log</string>
+    <string name="status_log_detailed">Detailed</string>
+    <string name="status_log_normal">Normal</string>
+
+    <!-- ==== Diagnostics page (its title is diag_title). Description on the title's line; on the right the button diag_back
+         (about 18 letters). Three cards: Logs (420 dp wide inside), Audio Trace and CarPlay (290 dp each). -->
+    <string name="diag_sub">Logs and reports for troubleshooting</string>
+    <string name="diag_back">Back to Status</string>
+    <!-- card title -->
+    <string name="diag_logs">Logs</string>
+    <!-- row with a switch; the line under it about 44 letters, wraps to two -->
+    <string name="diag_detailed">Detailed logging</string>
+    <string name="diag_detailed_sub">Every change, and an audio summary every 30 s. Off again after each update</string>
+    <!-- row with two buttons (diag_report and diag_all_logs, 18 sp bold, about 18 letters together); its title about 20
+         letters, the line under it about 25 letters, wraps to two -->
+    <string name="diag_save">Save to USB</string>
+    <string name="diag_save_sub">Report: for sharing. All logs: private</string>
+    <string name="diag_report">Report</string>
+    <!-- named in many texts below: translate it the same there -->
+    <string name="diag_all_logs">All logs</string>
+    <!-- row with a button (diag_shot_in, about 8 letters; %1$s: seconds); the line about 38 letters, wraps to two -->
+    <string name="diag_shot">Screenshot to USB</string>
+    <string name="diag_shot_sub">Of whatever is on screen %1$s s after the tap; saved to the stick only</string>
+    <string name="diag_shot_in">In %1$s s</string>
+    <!-- note under the rows (14 sp), about 55 letters a line, wraps to three -->
+    <string name="diag_logs_note">All logs hold the phone\'s name, Bluetooth addresses and song titles; share them only with someone you trust. The report leaves those out.</string>
+    <!-- card title; the text under it about 36 letters a line, wraps. %1$s: seconds -->
+    <string name="diag_trace">Audio Trace</string>
+    <string name="diag_trace_text">Records %1$s s of Android\'s system log, with snapshots of the audio system before and after. All logs copies it to the stick.</string>
+    <!-- button, about 20 letters -->
+    <string name="diag_trace_record">Record %1$s s</string>
+    <!-- status lines under the button, about 34 letters a line; %1$s: seconds -->
+    <string name="diag_trace_left">Recording... %1$s s left</string>
+    <string name="diag_trace_none">No trace recorded yet.</string>
+    <!-- %1$s: a time and date -->
+    <string name="diag_trace_last">Last trace: %1$s</string>
+    <!-- %1$s: what the driver answered (English) -->
+    <string name="diag_alsa">ALSA mixer: %1$s</string>
+    <!-- the CarPlay card: four items, each a name (17 sp) and a value under it (15 sp, about 36 letters a line, wraps) -->
+    <string name="diag_cp_app">In the CarPlay app</string>
+    <string name="diag_cp_music">Music</string>
+    <string name="diag_cp_eq">EQ</string>
+    <string name="diag_cp_siri">Siri and calls</string>
+    <string name="diag_cp_never">Never processed</string>
+    <!-- under the items (14 sp); EQ on CarPlay is set_cp -->
+    <string name="diag_cp_note">The switch is in Settings (EQ on CarPlay).</string>
+    <!-- values of diag_cp_app: EQ Engine's part in the factory CarPlay app -->
+    <string name="diag_cp_no_audio">Loaded at the car start, but it found no audio to work on (All logs say why)</string>
+    <string name="diag_cp_loaded">Loaded at the car start</string>
+    <string name="diag_cp_loaded_hmg">Loaded at the car start; HMG-API\'s hooks are in the app too</string>
+    <string name="diag_cp_waiting">Laid over at the car start; the CarPlay app has not loaded it yet</string>
+    <string name="diag_cp_pending">Not loaded yet: from the next car start</string>
+    <string name="diag_cp_ending">Loaded until the next car start (the switch is off)</string>
+    <string name="diag_cp_failed">It failed; All logs say why</string>
+    <string name="diag_cp_not_loaded">Not loaded</string>
+    <!-- values of diag_cp_music: parts joined by commas, for example: Main link 44100 Hz, measured 44098 frames/s, peak
+         -3.1 dBFS (closed). The first letter is made a capital -->
+    <string name="diag_cp_not_played">CarPlay has not played yet</string>
+    <string name="diag_cp_main_link">main link %1$s Hz</string>
+    <!-- %1$s, %2$s: numbers of the sound card and device, %3$s: the rate -->
+    <string name="diag_cp_other_link">card %1$s device %2$s %3$s Hz</string>
+    <string name="diag_cp_measured">measured %1$s frames/s</string>
+    <string name="diag_cp_peak">peak %1$s dBFS</string>
+    <string name="diag_cp_closed">(closed)</string>
+    <!-- values of diag_cp_eq: what happens to CarPlay's music now -->
+    <string name="diag_cp_eq_off">Off: CarPlay\'s music plays untouched</string>
+    <string name="diag_cp_eq_mic">Dry for now: Siri or a call has the microphone</string>
+    <!-- %1$s: the reason (said_) -->
+    <string name="diag_cp_eq_untouched">Untouched now: %1$s</string>
+    <!-- %1$s: a sample rate, %2$s: the time taken, %3$s: the length of one write of sound -->
+    <string name="diag_cp_eq_on">On, %1$s: %2$s ms per %3$s ms write</string>
+    <string name="diag_cp_eq_when">On; CarPlay\'s music gets it when it plays</string>
+
+    <!-- ==== Dialogs: a title (24 sp bold, one line of about 40 letters), a text (18 sp, about 58 letters a line, 12 lines at
+         most) and, in one row, Cancel and one or two buttons (18 sp bold, about 35 letters for the two together). -->
+    <!-- the list of languages; the same in every language -->
+    <string name="dlg_language_title" translatable="false">Language · 언어 · Langue · Idioma</string>
+    <string name="dlg_expert_title">Switch to Expert mode?</string>
+    <string name="dlg_expert_body">Expert mode is a parametric EQ: up to 20 bands, each with its own frequency, gain and width, for curves the 10 sliders cannot follow. Copy your Easy EQ to start from it: its 10 bands become 10 bands here, with the same sound. The Easy EQ keeps its own settings; switch back at any time.</string>
+    <string name="dlg_expert_flat">Start flat</string>
+    <string name="dlg_expert_copy">Copy Easy EQ</string>
+    <!-- the dialog's title is xp_frequency; then a field for the number -->
+    <string name="dlg_frequency_body">In Hz, 20 to 20000.</string>
+    <string name="dlg_frequency_set">Set</string>
+    <!-- the dialog's title is eq_curves; its buttons are dlg_curves_load and dlg_curves_save -->
+    <string name="dlg_curves_body">Save copies User 1 to 4 to the stick\'s EQENGINE_CURVES folder, to keep them or to share them with other owners. Load puts the stick\'s curves into User 1 to 4, replacing what is there; a slot the stick has no curve for is left as it is.</string>
+    <string name="dlg_curves_load">Load from stick</string>
+    <string name="dlg_curves_save">Save to stick</string>
+    <!-- a converter chosen in Settings -->
+    <string name="dlg_conv_title_vhq">Switch to very high quality?</string>
+    <string name="dlg_conv_title_high">Switch to high quality?</string>
+    <string name="dlg_conv_title_stock">Switch to Android default?</string>
+    <!-- the text: one of the first three, then dlg_conv_body_all. Together they fill the dialog: not longer than in
+         English -->
+    <string name="dlg_conv_body_vhq">Android\'s very high quality converter with EQ Engine\'s own filter tables: flat to about 19 kHz, where Android\'s own tables are already 6 dB down or more. Converted audio plays 1.6 dB quieter (room so the conversion cannot overflow), and it costs about 1.6% of one processor core (measured on the test car).</string>
+    <string name="dlg_conv_body_high">Android\'s high-quality converter with its own tables: the treble is 4 dB down or more at 18 kHz and about 10 dB or more at 20 kHz.</string>
+    <string name="dlg_conv_body_stock">Android\'s default converter, the one the car uses without EQ Engine (lower quality), for comparisons.</string>
+    <string name="dlg_conv_body_all">With 48 kHz output on, Android Auto\'s music is not converted at all; this converter handles Bluetooth audio and anything else at 44.1 kHz (voice prompts always get Android\'s simple converter). The choice stays for later car starts. If Android\'s audio restarts unexpectedly, EQ Engine steps it down one level (very high, high, stock). Restarting gives a few seconds of silence: parked only.</string>
+    <string name="dlg_conv_later">Later</string>
+    <string name="dlg_conv_now">Restart audio now</string>
+    <!-- EQ Engine took itself out; the buttons are dlg_open_settings and dlg_save_logs -->
+    <string name="dlg_crash_title">EQ Engine turned itself off</string>
+    <string name="dlg_crash_body">Android\'s audio server kept restarting during this start, so EQ Engine took itself out: the sound is stock now, and it stays off until you turn it back on (Settings). Please save the logs to a USB stick (Diagnostics, All logs) and send them so this can be fixed. They hold your phone\'s name, Bluetooth addresses and song titles, so share them privately.</string>
+    <string name="dlg_cpfail_title">EQ on CarPlay turned itself off</string>
+    <!-- %1$s: the reason (said_, or dlg_cpfail_unknown), with the date and time in brackets after it -->
+    <string name="dlg_cpfail_body">%1$s. CarPlay plays as it does without EQ Engine; nothing else changed. You can turn it on again in Settings: it starts at the next car start. Please save the logs to a USB stick (Diagnostics, All logs) and send them so this can be fixed. They hold your phone\'s name, Bluetooth addresses and song titles, so share them privately.</string>
+    <string name="dlg_cpfail_unknown">It did not work this time</string>
+    <!-- opens the Settings page (set_title) -->
+    <string name="dlg_open_settings">Settings</string>
+    <string name="dlg_save_logs">Save logs</string>
+    <string name="dlg_restart_title">Restart Android audio?</string>
+    <string name="dlg_restart_body">A few seconds of silence. Parked only, never while reversing (the camera service restarts too). Android Auto\'s music sometimes stays silent afterwards; EQ Engine checks and tells you.</string>
+    <string name="dlg_off_title">Turn EQ Engine off?</string>
+    <string name="dlg_off_body">The EQ (on CarPlay too), Loudness, Positional Sound and 48 kHz output stop now, the converter at the next audio restart or car start. Later starts are completely stock until you turn it back on here.</string>
+    <string name="dlg_off_button">Turn off</string>
+    <string name="dlg_report_title">Make a car report?</string>
+    <!-- %1$s: seconds. A long one: not longer than in English -->
+    <string name="dlg_report_body">Play some music first (Android Auto, CarPlay, Bluetooth or USB). The report records %1$s s of the audio system\'s log and measures the hardware link, then writes one text file to the EQENGINE folder on the stick: what this car is, what EQ Engine finds on it, and the audio log. Lines that could hold personal data (Bluetooth names and addresses, song details, location, serial numbers, VIN) are left out, and the car maker\'s own files are not copied. Read it through before you post it anywhere public.</string>
+    <string name="dlg_report_button">Make report</string>
+    <!-- EQ Engine was turned back on while the running audio has not loaded it -->
+    <string name="dlg_on_title">EQ Engine is on from the next car start</string>
+    <string name="dlg_on_body">Android\'s audio was started while EQ Engine was off and has the factory effects list. EQ Engine loads at the next car start, or restart Android audio now to load it: a few seconds of silence. Parked only, never while reversing (the camera service restarts too).</string>
+    <string name="dlg_late_title">EQ Engine is not active this start</string>
+    <string name="dlg_late_body">Android\'s audio started a moment before EQ Engine and read the factory effects list, so the EQ, EQ Engine\'s converter and 48 kHz output are not in it. Restart Android audio once to load them: a few seconds of silence. Parked only, never while reversing (the camera service restarts too).</string>
+    <string name="dlg_restart_audio">Restart audio</string>
+
+    <!-- ==== Cards at the bottom right while something is being done (18 sp, about 60 letters a line, 4 lines at most). Each
+         turns into its result (msg_...). -->
+    <string name="op_curves_save">Saving the curves to the stick…</string>
+    <string name="op_curves_load">Loading the curves from the stick…</string>
+    <string name="op_cp_on">Turning EQ on CarPlay on…</string>
+    <string name="op_cp_off">Turning EQ on CarPlay off…</string>
+    <string name="op_restart">Restarting Android\'s audio…</string>
+    <string name="op_on">Turning EQ Engine on…</string>
+    <string name="op_off">Turning EQ Engine off…</string>
+    <!-- %1$s: seconds -->
+    <string name="op_trace">Recording %1$s seconds. Change sound settings, volume or sources now.</string>
+    <string name="op_report">Making the car report (about %1$s s). Keep the music playing and leave the stick in.</string>
+    <string name="op_logs">Saving logs to USB (about 15 seconds). Leave the stick in.</string>
+
+    <!-- ==== Messages at the bottom right for a few seconds (18 sp, about 60 letters a line, 4 lines at most; two lines are
+         best). -->
+    <string name="msg_just_installed">EQ Engine was just installed. Restart the head unit (parked: turn the car off and on again) and Android\'s audio loads it; until then the EQ is not applied.</string>
+    <string name="msg_connected">EQ connected to all music.</string>
+    <string name="msg_busy">Still working on the last action.</string>
+    <string name="msg_busy_retry">Still working on the last action. Try again when it has finished.</string>
+    <string name="msg_not_saved">The setting could not be saved.</string>
+    <string name="msg_engine_off">EQ Engine is off. Turn it on first.</string>
+    <!-- %1$s: what went wrong (said_) -->
+    <string name="msg_failed">That didn\'t work: %1$s</string>
+    <string name="msg_open_failed">Couldn\'t open sound settings: %1$s</string>
+    <string name="msg_no_stick">No USB stick is mounted. Plug one in (not the rescue stick) and tap again.</string>
+    <!-- the same, naming the button: eq_curves, diag_report; Save stands for saving the logs -->
+    <string name="msg_no_stick_curves">No USB stick is mounted. Plug one in (not the rescue stick) and tap Curves on USB again.</string>
+    <string name="msg_no_stick_report">No USB stick is mounted. Plug one in (not the rescue stick) and tap Report again.</string>
+    <string name="msg_no_stick_save">No USB stick is mounted. Plug one in (not the rescue stick) and save the logs again.</string>
+    <!-- EQ page. %1$s: EQ Engine's version -->
+    <string name="msg_shelf_needs_filter">Peak or shelf needs EQ Engine %1$s\'s filter. Android\'s audio loads it at the next car start, or restart Android audio once (Settings, parked).</string>
+    <string name="msg_live_needs_filter">The live view needs EQ Engine %1$s\'s filter. Android\'s audio loads it at the next car start, or restart Android audio once (Settings, parked).</string>
+    <string name="msg_expert_needs_filter">Expert mode needs EQ Engine %1$s\'s filter. Android\'s audio loads it at the next car start, or restart Android audio once (Settings, parked).</string>
+    <!-- %1$s: the slot's number, %2$s: EQ Engine's version -->
+    <string name="msg_user_needs_filter">User %1$s holds an Expert EQ, which needs EQ Engine %2$s\'s filter. Android\'s audio loads it at the next car start, or restart Android audio once (Settings, parked).</string>
+    <string name="msg_live_needs_eq">The live view needs the EQ connected to the music (Status shows why it is not).</string>
+    <!-- the end sliders changed between a shelf and a peak filter -->
+    <string name="msg_31_shelf">31 Hz shelf: the slider also lifts or cuts everything below 31 Hz.</string>
+    <string name="msg_31_peak">31 Hz peak: the slider sets the octave around 31 Hz.</string>
+    <string name="msg_16k_shelf">16 kHz shelf: the slider also lifts or cuts everything above 16 kHz.</string>
+    <string name="msg_16k_peak">16 kHz peak: the slider sets the octave around 16 kHz.</string>
+    <!-- the Auto button under the preamp slider. %1$s: the preamp, %2$s: the largest boost, both in dB -->
+    <string name="msg_auto_none">No boost in this EQ: preamp set to 0 dB.</string>
+    <string name="msg_auto">Preamp %1$s dB makes room for the largest boost (%2$s dB). Turn the volume up a little to make up the level.</string>
+    <string name="msg_auto_below">Preamp %1$s dB makes room for the largest boost (%2$s dB, below 20 Hz). Turn the volume up a little to make up the level.</string>
+    <string name="msg_auto_above">Preamp %1$s dB makes room for the largest boost (%2$s dB, above 20 kHz). Turn the volume up a little to make up the level.</string>
+    <!-- user slots; %1$s: the slot's number -->
+    <string name="msg_user_empty">User %1$s is empty. Press and hold it to save the current EQ there.</string>
+    <string name="msg_user_saved_easy">Saved the current Easy EQ as User %1$s.</string>
+    <string name="msg_user_saved_expert">Saved the current Expert EQ as User %1$s.</string>
+    <string name="msg_user_save_failed">Saving User %1$s failed.</string>
+    <string name="msg_nothing_to_undo">Nothing to undo.</string>
+    <!-- the Easy EQ copied to Expert; %1$s: how many bands -->
+    <string name="msg_copied_clamped_one">%1$s band of the Easy EQ went past 15 dB and was set to 15 dB, the most a band takes here.</string>
+    <string name="msg_copied_clamped_many">%1$s bands of the Easy EQ went past 15 dB and were set to 15 dB, the most a band takes here.</string>
+    <string name="msg_expert_flat">Expert mode: add bands with + Add band.</string>
+    <string name="msg_expert_copied">Expert mode: your Easy EQ as 10 bands, with the same sound.</string>
+    <string name="msg_expert_copied_close">Expert mode: your Easy EQ\'s sliders as 10 bands. The EQ was not reachable to copy its exact curve, so it can sound a little different; check it on the graph.</string>
+    <!-- Mid and side: what both sides of the stereo sound share, and what differs -->
+    <string name="msg_band_ms_later">Bands on the mid or the side play from the next car start (the filter running now is the previous version\'s); until then this band plays on both sides.</string>
+    <!-- %1$s: what was typed -->
+    <string name="msg_not_a_frequency">\"%1$s\" is not a frequency.</string>
+    <string name="msg_frequency_range">The frequency must be between 20 and 20000 Hz.</string>
+    <!-- %1$s: 20 -->
+    <string name="msg_bands_full">Expert mode has %1$s bands at most. Delete one to add another.</string>
+    <string name="msg_curves_saved">Curves saved to the stick.</string>
+    <string name="msg_curves_loaded">Curves loaded from the stick.</string>
+    <!-- Position and Loudness pages -->
+    <string name="msg_stereo_later">Stereo width and mono bass play from the next car start (the filter running now is the previous version\'s).</string>
+    <string name="msg_loud_later">Loudness plays from the next car start (the filter running now is the previous version\'s).</string>
+    <!-- Settings page: the converter -->
+    <string name="msg_conv_engine_off">EQ Engine is off. Turn it on first; the converter is set by EQ Engine\'s boot step.</string>
+    <string name="msg_conv_now_vhq">Now using very high quality.</string>
+    <string name="msg_conv_now_high">Now using high quality.</string>
+    <string name="msg_conv_now_stock">Now using Android default.</string>
+    <string name="msg_conv_later_vhq">Very high quality from the next audio restart or car start.</string>
+    <string name="msg_conv_later_high">High quality from the next audio restart or car start.</string>
+    <string name="msg_conv_later_stock">Android default from the next audio restart or car start.</string>
+    <!-- EQ on CarPlay -->
+    <string name="msg_cp_busy">Still working on the last change.</string>
+    <string name="msg_cp_wait">EQ on CarPlay is already being changed. Try again in a minute.</string>
+    <!-- %1$s: what went wrong (said_) -->
+    <string name="msg_cp_not_changed">EQ on CarPlay could not be changed: %1$s</string>
+    <string name="msg_cp_absent">This unit has no factory CarPlay app.</string>
+    <!-- %1$s: the reason (said_) -->
+    <string name="msg_cp_refused">EQ on CarPlay could not be turned on: %1$s. If it keeps happening, save All logs (Diagnostics) and send them.</string>
+    <string name="msg_cp_on">EQ on CarPlay is on.</string>
+    <string name="msg_cp_on_next">EQ on CarPlay is on from the next car start. Nothing restarts now.</string>
+    <string name="msg_cp_off_next">EQ on CarPlay is off: CarPlay is flat now, and EQ Engine leaves the CarPlay app at the next car start.</string>
+    <string name="msg_cp_off">EQ on CarPlay is off.</string>
+    <!-- 48 kHz output -->
+    <string name="msg_rate48_on">48 kHz output on. The main output switches within a few seconds; while music plays that is a short gap in the sound.</string>
+    <string name="msg_rate48_off">48 kHz output off. The main output goes back to 44.1 kHz within a few seconds.</string>
+    <!-- audio restarts; %1$s: seconds -->
+    <string name="msg_restart_wait">Android\'s audio was restarted moments ago. Wait %1$s s so the car\'s audio can finish reconnecting.</string>
+    <string name="msg_restart_done">Android audio restarted. The EQ reconnects by itself.</string>
+    <!-- %1$s: one or more of the three names below, joined by commas -->
+    <string name="msg_restart_stuck">%1$s did not resume after the audio restart (an Android 4.4 issue). Try pause and play, or switch to Radio and back; if it stays silent, reconnect the phone.</string>
+    <string name="msg_stuck_android_auto">Android Auto\'s audio</string>
+    <string name="msg_stuck_bluetooth">Bluetooth audio</string>
+    <string name="msg_stuck_navigation">Navigation voice</string>
+    <string name="msg_restart_missed">Android set up its converter before EQ Engine\'s tables loaded, so it still uses high quality\'s tables. Another audio restart (parked) may catch it.</string>
+    <string name="msg_restart_not_loaded">EQ Engine\'s tables did not load into Android\'s audio server, so it uses high quality\'s tables. Saved logs would show why.</string>
+    <!-- EQ Engine's own switch -->
+    <string name="msg_on">EQ Engine is on. It loads at every start.</string>
+    <string name="msg_off">EQ Engine is off. The next start is completely stock.</string>
+    <!-- Diagnostics page -->
+    <string name="msg_trace_saved">Audio trace saved. Save to USB &gt; All logs copies it to the stick.</string>
+    <!-- %1$s: what went wrong (said_) -->
+    <string name="msg_trace_failed">The audio trace failed: %1$s</string>
+    <!-- %1$s: seconds -->
+    <string name="msg_shot_in">Screenshot in %1$s s: switch to the screen you want now.</string>
+    <!-- a pop-up of the system, over any app. %1$s: the file's name -->
+    <string name="msg_shot_saved">EQ Engine: screenshot saved to the USB stick, %1$s</string>
+    <!-- %1$s: what went wrong (said_) -->
+    <string name="msg_shot_failed">EQ Engine: the screenshot failed (%1$s)</string>
+    <!-- %1$s: the file's name in the folder EQENGINE -->
+    <string name="msg_report_saved">Car report saved to the stick: EQENGINE/%1$s</string>
+    <string name="msg_logs_saved">Logs saved to the USB stick, in the EQENGINE folder.</string>
 </resources>

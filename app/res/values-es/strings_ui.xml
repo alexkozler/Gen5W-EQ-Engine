@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spanish (neutral Latin American). The notes about each text's place and room are in values/strings_ui.xml. -->
+<resources>
+    <!-- The rail -->
+    <string name="rail_eq">EQ</string>
+    <string name="rail_position">Posición</string>
+    <string name="rail_loudness">Loudness</string>
+    <string name="rail_settings">Ajustes</string>
+    <string name="rail_status">Estado</string>
+
+    <!-- EQ page -->
+    <string name="eqp_preamp">Preamp</string>
+    <string name="eqp_auto">Auto</string>
+    <string name="eqp_peak">Pico</string>
+    <string name="eqp_shelf">Shelf</string>
+
+    <!-- EQ page, Expert: the legend -->
+    <string name="xpanel_mid">Mid</string>
+    <string name="xpanel_side">Side</string>
+
+    <!-- Position page -->
+    <string name="car_width">Ancho %1$s%%</string>
+    <string name="car_left">IZQUIERDA</string>
+    <string name="car_right">DERECHA</string>
+    <string name="car_waits">espera %1$s ms</string>
+
+    <string name="hslider_left">Izquierda</string>
+    <string name="hslider_off">Sin mover</string>
+    <string name="hslider_right">Derecha</string>
+
+    <!-- Loudness page: the graph -->
+    <string name="lgraph_volume">Volumen del vehículo →</string>
+    <string name="lgraph_treble">Agudos</string>
+    <string name="lgraph_bass">Graves</string>
+    <string name="lgraph_low">bajo ≤ %1$s</string>
+    <string name="lgraph_normal">normal ≥ %1$s</string>
+
+    <!-- EQ page, Easy: the output meter -->
+    <string name="live_silent">silencio</string>
+    <string name="live_output">Salida</string>
+    <string name="live_avg">prom. dBFS</string>
+    <string name="live_guard">anticlip %1$s dB</string>
+
+    <!-- Question cards -->
+    <string name="dlg_common_cancel">Cancelar</string>
+</resources>
