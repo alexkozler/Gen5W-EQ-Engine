@@ -5,18 +5,25 @@
 
 > [!NOTE]
 > **English** · The app is in English, Korean, French and Spanish. It uses the head unit's language; to change
-> it: **Settings > Language** ([more](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language)). This page and the manual are in English.
+> it: **Settings > Language** ([more](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language)). This page and the manual are in English;
+> short install instructions: [한국어](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/%EC%84%A4%EC%B9%98-%28%ED%95%9C%EA%B5%AD%EC%96%B4%29) · [Français](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Installation-%28fran%C3%A7ais%29) · [Español](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Instalaci%C3%B3n-%28espa%C3%B1ol%29).
 >
 > **한국어** · 앱을 한국어로 사용할 수 있습니다. 헤드유닛의 언어를 따르며, **설정 > 언어**에서 바꿀 수 있습니다. 이 페이지와
 > 설명서(위키)는 영어로 되어 있습니다. 앱의 번역은 AI가 했고 원어민이 확인하지 않았으니, 어색한 곳이 있으면 [알려 주세요](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
+>
+> **[한국어 설치 안내](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/%EC%84%A4%EC%B9%98-%28%ED%95%9C%EA%B5%AD%EC%96%B4%29)**
 >
 > **Français** · L'app est disponible en français. Elle utilise la langue de l'unité centrale; pour en choisir une autre :
 > **Réglages > Langue**. Cette page et le manuel (wiki) sont en anglais. La traduction de l'app a été faite par une IA et n'a pas été
 > vérifiée par un francophone : si un texte est maladroit, [dites-le-nous](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
 >
+> **[Installation en français](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Installation-%28fran%C3%A7ais%29)**
+>
 > **Español** · La app está disponible en español. Usa el idioma de la unidad principal; para elegir otro:
 > **Ajustes > Idioma**. Esta página y el manual (wiki) están en inglés. La traducción de la app la hizo una IA y no la ha
 > revisado un hablante nativo: si algún texto suena mal, [avísenos](https://github.com/alexkozler/Gen5W-EQ-Engine/issues).
+>
+> **[Instalación en español](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Instalaci%C3%B3n-%28espa%C3%B1ol%29)**
 
 > [!WARNING]
 > **Mostly written by AI. Use at your own risk.** The code, the measurements and this README were

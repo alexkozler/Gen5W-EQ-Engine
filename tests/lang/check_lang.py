@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """The app's texts (app/res/values*/): every language has every text, with the same placeholders; every text
 the code names exists and every text is used; no text is left in the code where texts are shown; said.xml's
-texts are ones the scripts or the code say. Run by the build: python3 tests/lang/check_lang.py [repository]"""
+texts are ones the scripts or the code say; and no English text changed since its translations were last brought up
+to date (tests/lang/english.txt). Run by the build: python3 tests/lang/check_lang.py [repository]
+
+After changing an English text, change it in every language too, then record that with
+    python3 tests/lang/check_lang.py --accept [repository]
+(it writes tests/lang/english.txt; the build fails until then)."""
 import glob
+import hashlib
 import os
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+ACCEPT = "--accept" in sys.argv[1:]
+ARGS = [a for a in sys.argv[1:] if a != "--accept"]
+ROOT = ARGS[0] if ARGS else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+LOCK = os.path.join(ROOT, "tests", "lang", "english.txt")
 RES = os.path.join(ROOT, "app", "res")
 SRC = os.path.join(ROOT, "app", "src", "com", "eqengine", "app")
 LANGS = ["ko", "fr", "es"]
@@ -94,8 +103,9 @@ for n, (t, _) in en.items():
         bad.append("values: %s: placeholders %s" % (n, h))
     elif not h and "%%" in t:
         bad.append("values: %s: %%%% in a text without placeholders (it is shown as it is)" % n)
+trs = {}
 for k in LANGS:
-    tr = load("values-" + k)
+    tr = trs[k] = load("values-" + k)
     if not tr:
         continue
     for n, (t, must) in en.items():
@@ -199,6 +209,44 @@ for n, (t, _) in en.items():
             p = re.sub(r"\s+", " ", p).strip()
             if len(p) > 3 and p not in src:
                 bad.append('values: %s: "%s" is said nowhere' % (n, p))
+
+
+
+def sha(t):
+    return hashlib.sha1(t.encode("utf-8")).hexdigest()[:10]
+
+
+# The English each translation was made from: a text whose English changed since then (or a new one) fails the build
+# until every language has been brought up to date and --accept has recorded it. A translation still the same as when
+# the English was recorded is named, so a forgotten one shows.
+now = {n: [sha(t)] + [sha(trs[k][n][0]) if n in trs.get(k, {}) else "-" for k in LANGS]
+       for n, (t, must) in sorted(en.items()) if must}
+was = {}
+if os.path.exists(LOCK):
+    for line in open(LOCK, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 2 + len(LANGS) and not line.startswith("#"):
+            was[f[0]] = f[1:]
+stale = []
+for n, h in now.items():
+    if n not in was:
+        stale.append("%s: new (check it in %s)" % (n, ", ".join(LANGS)))
+    elif h[0] != was[n][0]:
+        same = [k for i, k in enumerate(LANGS) if h[i + 1] == was[n][i + 1]]
+        stale.append("%s: the English changed%s" % (n, "; not changed since in " + ", ".join(same) if same else ""))
+stale += ["%s: no longer in English" % n for n in was if n not in now]
+if stale and not ACCEPT:
+    bad.append("%d texts changed in English since their translations were last brought up to date:" % len(stale))
+    bad += ["  " + s for s in stale]
+    bad.append("Change them in every language (app/res/values-ko, -fr, -es), then run: python3 tests/lang/check_lang.py --accept")
+if ACCEPT and not bad:
+    with open(LOCK, "w", encoding="utf-8", newline="\n") as o:
+        o.write("# The English each translation was made from (sha1 of each text, en %s). Written by check_lang.py --accept\n"
+                "# after the translations were brought up to date; the build fails when the English changes again.\n" % " ".join(LANGS))
+        for n, h in now.items():
+            o.write("\t".join([n] + h) + "\n")
+    print("\n".join("  " + s for s in stale))
+    print("recorded %d texts in %s (%d had changed, listed above)" % (len(now), os.path.relpath(LOCK, ROOT), len(stale)))
 
 if bad:
     print("\n".join(bad[:400]))
