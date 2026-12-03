@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.8.5
+
+All the changes from 0.8.4. Tested on the Ioniq 5 (260903): an update over 0.8.4; Android Auto and CarPlay (wired and
+wireless) with Loudness and its new preamp cut; on Android Auto, the new volume reading and, by ear, the clip guard
+with a large bass boost.
+
+### Clip guard: distortion and pumping while it limits
+
+- The problem, up to 0.8.4: after turning a peak down, the guard brought its gain back up with an 80 ms time
+  constant and no hold. Much music arrives with its peaks at full scale, so any boost with the preamp at 0 keeps the guard
+  limiting, often on every beat. At that speed the gain moved within each bass cycle, which adds distortion, and the
+  whole sound went down and up with every kick drum.
+  - PC measurements with synthetic signals (nothing was listened to): a 50 Hz and a 1 kHz tone boosted into the
+    guard got sidebands on the 1 kHz tone at -42 to -56 dB and harmonics on the 50 Hz tone at -41 to -54 dB. On a
+    stand-in for a loud master, the 500 Hz-4 kHz level moved 2.5 dB with a +3.5 dB bass lift, 3.9 dB with +5.5 dB
+    and 2.7 dB with Easy's 31/63/125 Hz at +6/+4/+2 dB (in 20 ms frames, 5th to 95th percentile).
+- The fix: after a peak, the guard now holds its gain for 20 ms, then brings it back with a 300 ms time constant.
+  Its 64-sample look-ahead (a ramp of 1.3 ms at 48 kHz that ends at the peak), its delay and the untouched sound
+  with everything off are unchanged. CarPlay's EQ has the same guard.
+  - The same measurements: sidebands -95 dB and harmonics -110 dB (the noise floor); the 500 Hz-4 kHz level moves
+    1.6, 2.3 and 1.8 dB.
+  - The cost: while limiting, the sound is 0.5 to 1.7 dB lower on average than before. After heavy limiting,
+    turning everything off gives the untouched input again after up to about 3.5 s (before: about 1 s); until then
+    the guard's gain is still coming back.
+
+### Loudness: Headroom setting removed
+
+- The problem, in 0.8.4: Headroom's default, Clip guard, left no room for the lift, so on loud recordings the clip
+  guard limited most of the time, with the problems above (on the test car with 0.8.4, Loudness set to at most
+  +3.5 / +2.0 dB, with +0.7 to +2.8 dB of bass playing at volumes 7 to 10: 60 % of almost three minutes). The other setting, Lower preamp, lowered everything by the largest
+  lift at every volume, also at volumes where none of it plays.
+- Removed: the Headroom setting (Clip guard / Lower preamp) and its texts in every language. A saved Headroom setting
+  is ignored.
+- Changed: the preamp is always lowered by the larger of the two lifts playing at the current volume, and follows
+  them as the volume changes: all of the lift at and below the Low volume, none from the Normal volume. The preamp
+  slider and the saved preamp do not change; the Loudness page's Headroom row shows the current cut, with one new
+  line of text.
+
+### Loudness: the wrong car volume during navigation prompts and with no source playing
+
+- The problem, up to 0.8.4: Loudness used the volume of whatever the factory audio service named as playing. During
+  a navigation prompt that was the prompt's volume (17 against the music's 10 on the test car), so the lift followed
+  the prompt's volume until it ended. With no source playing (at the start of a drive and between sources) it was
+  -1, so music that started then played without the lift until the next reading: in the test car's logs about 3 s
+  at the start of a drive and about half a second when CarPlay's music started.
+- The fix: a reading counts only when it is the music's own (Android Auto's or CarPlay's stream, or a volume equal to
+  the music volume groups the service keeps). Otherwise Loudness takes the music volume groups' volume when they
+  agree, or keeps the last one.
+
+### Other
+
+- The filter is 0x32B.
+
 ## 0.8.4
 
 All the changes from 0.8.2. Tested on the Ioniq 5 (260903) with Android Auto: an update over 0.8.2, Loudness,
