@@ -65,7 +65,7 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.5**: 0.8.4 plus a clip guard that, in PC tests, distorts the bass far less and pumps less while it limits,
+**Current version: 0.8.5**: 0.8.4 plus a clip guard that distorts the bass far less and pumps less while it limits,
 [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) that lowers the preamp by the lift playing now instead of
 leaving the room to the clip guard, and Loudness keeping the music's volume during navigation prompts and while nothing
 plays. 0.8.5 was tested on the Ioniq 5 below with Android Auto and CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
