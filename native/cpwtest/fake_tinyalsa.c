@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 struct pcm_config {
@@ -19,6 +20,7 @@ struct pcm {
     int ready;
     unsigned int flags;
     struct pcm_config c;
+    unsigned long long due_ns; /* when the link has played everything written so far */
     char error[128];
 };
 
@@ -73,9 +75,25 @@ unsigned int pcm_get_buffer_size(struct pcm *pcm) {
     return pcm->c.period_size * pcm->c.period_count;
 }
 
+static unsigned long long mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long long)ts.tv_sec * 1000000000ull + (unsigned long long)ts.tv_nsec;
+}
+
+/* (after 0.8.5, from lemoyneiv's fork) Each write returns when the link would have played it, by
+   a deadline kept per stream, so a sleep that wakes late does not add up over a test's 30 s
+   windows as one sleep per write did. A writer that left the link idle (over 100 ms past the
+   deadline) starts again from now. */
 static void play_time(struct pcm *pcm, unsigned int count) {
     unsigned int bpf = pcm->c.channels * 2;
-    if (bpf && pcm->c.rate) usleep((useconds_t)((unsigned long long)(count / bpf) * 1000000ull / pcm->c.rate));
+    if (!bpf || !pcm->c.rate) return;
+    unsigned long long now = mono_ns();
+    if (pcm->due_ns == 0 || now > pcm->due_ns + 100000000ull) pcm->due_ns = now;
+    pcm->due_ns += (unsigned long long)(count / bpf) * 1000000000ull / pcm->c.rate;
+    struct timespec due = {(time_t)(pcm->due_ns / 1000000000ull), (long)(pcm->due_ns % 1000000000ull)};
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL) == EINTR) {
+    }
 }
 
 /* everything written while capturing (the CarPlay EQ test), 16-bit samples */

@@ -1163,10 +1163,10 @@ hold_end() {
 # running before this returns. 0 = ready for a rate change (HOLD_N sessions held, HOLD_SILENT the
 # silent track's session); 1 = not (HOLD_WHY; HOLD_NOFX when EQ Engine's filter is not in this
 # audio server, so trying again cannot help; HOLD_OTHER when another process took the main link
-# while the silent track was starting)
+# while the silent track was starting; HOLD_NOLINK when the silent track did not start the link)
 hold_begin() {
     _wake=$1
-    HOLD_N=0; HOLD_SESS=""; HOLD_SILENT=""; HOLD_WHY=""; HOLD_NOFX=""; HOLD_OTHER=""
+    HOLD_N=0; HOLD_SESS=""; HOLD_SILENT=""; HOLD_WHY=""; HOLD_NOFX=""; HOLD_OTHER=""; HOLD_NOLINK=""
     hold_end
     # the hold is made of EQ Engine filters: none if the audio server read its effects list
     # before the boot step's overlay
@@ -1231,6 +1231,7 @@ hold_begin() {
                     HOLD_WHY="the main link was taken by $LO_NAME"
                 else
                     HOLD_WHY="the main output's link did not start with the silent track"
+                    HOLD_NOLINK=1
                 fi
                 hold_end
                 return 1
@@ -1397,6 +1398,10 @@ keep_change() {
 # ignores a rate sent to a stream in standby), so that the music starts at the rate wanted with
 # no gap. Once per audio server and setting, IDLE_AFTER s after the audio server appeared, and
 # OTHER_QUIET s after another process last had the main link (it may take it back: a pause).
+# (after 0.8.5, from lemoyneiv's fork) When the silent track did not start the link (on their unit
+# the factory software still held media back at a cold start), one more silent try IDLE_AFTER s
+# later, once per audio server; it spends a try like the first. Any other failure, or a second
+# one: the change is made when music plays, as before.
 keep_idle() {
     [ -n "$K_PID" ] && [ -n "$K_IO" ] || return 0
     [ "$K_IDLED" = "$K_PID $K_WANT" ] && return 0
@@ -1409,7 +1414,7 @@ keep_idle() {
     [ "$2" = "$K_TID" ] || return 0
     K_OUT=$3
     K_IDLED="$K_PID $K_WANT"
-    HOLD_OTHER=""
+    HOLD_OTHER=""; HOLD_NOLINK=""
     if [ $K_WANT = 1 ] && [ "$K_OUT" = 44100 ]; then
         out_log "nothing plays: switching the main output to 48 kHz now, so the music starts at it"
         keep_change 48000 "48 kHz did not take" 1 wake
@@ -1418,7 +1423,15 @@ keep_idle() {
         keep_change 44100 "44.1 kHz did not come back at the first try" "" wake
     fi
     # another process took the main link meanwhile: tried again once it has been free for a while
-    [ -n "$HOLD_OTHER" ] && K_IDLED=""
+    if [ -n "$HOLD_OTHER" ]; then
+        K_IDLED=""
+    elif [ -n "$HOLD_NOLINK" ] && [ "$K_IRETRY" != "$K_PID" ] && [ $K_TRIES -lt $KEEP_TRIES ]; then
+        K_IRETRY=$K_PID
+        K_IDLED=""
+        up_now
+        K_SINCE=$UPNOW
+        out_log "the silent track did not start the main link: one more silent try in $IDLE_AFTER s"
+    fi
     return 0
 }
 
@@ -1525,7 +1538,22 @@ keep_check() {
     return 0
 }
 
+# (after 0.8.5, from lemoyneiv's fork) The keeper stopped (preun, the rescue stick): a track hold
+# under way ends with it, so Android points the held sessions' tracks at the current mix buffer
+# at once instead of when Hold.java reaches its time limit. The shell runs this once the command
+# it is in finishes. The pid file goes only while it is still this keeper's: a new keeper may
+# already have written its own.
+keep_stop() {
+    trap - TERM INT
+    hold_end
+    _kp=""
+    [ -f $KEEP_PID ] && read _kp < $KEEP_PID
+    [ "$_kp" = $$ ] && rm -f $KEEP_PID
+    exit 0
+}
+
 keep_loop() {
+    trap keep_stop TERM INT
     echo $$ > $KEEP_PID
     chmod 644 $KEEP_PID
     if [ -f $OUTLOG ]; then
@@ -1534,7 +1562,7 @@ keep_loop() {
     fi
     K_PID=""; K_IO=""; K_TID=""; K_OUT=""; K_LINK=""; K_LR=""; K_FPS=""; K_STATE=""; K_NOTED=""
     K_TRIES=0; K_HELD=""; K_LAST=""; K_MEASURED=""; K_WANT=""; K_NO48=""; K_MTRY=0
-    K_SINCE=0; K_IDLED=""; K_IDLESW=""; K_UNSAFE=""; K_MISSAID=""; K_HOLDFAIL=""
+    K_SINCE=0; K_IDLED=""; K_IDLESW=""; K_UNSAFE=""; K_MISSAID=""; K_HOLDFAIL=""; K_IRETRY=""
     K_NOTE=""; K_OTHER=""; K_OTHER_NAME=""; K_OTHER_AT=""; K_PREV_STATE=""; K_PREV_NOTE=""
     LO_TID=""; LO_NTID=""; LO_PID=""; LO_NAME=""; LO_STATE=""; LO_RATE=""; O_FPS=""; HOLD_OTHER=""
     SR1=""; LR=""

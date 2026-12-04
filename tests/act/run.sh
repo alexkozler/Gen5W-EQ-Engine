@@ -347,7 +347,8 @@ labsetup() {  # a unit with Hyundai's driver, EQ Engine's watch layer and Lab he
     mkdir -p $T/proc/5056/task/4258 $T/proc/4258 $T/data/app
     printf 'Name:\tmediaserver\nTgid:\t5056\n' > $T/proc/4258/status
     echo "b6c00000-b6c06000 r-xp 00000000 b3:19 4243   /data/eqengine/lib/libeqengine.so" > $T/proc/5056/maps
-    rm -f $T/waking $T/wake_fail $T/newtrack $T/hold_fail_once $T/hold_fail_after $T/start_in $T/rate_none
+    rm -f $T/waking $T/wake_fail $T/wake_fail_once $T/newtrack $T/hold_fail_once $T/hold_fail_after $T/start_in $T/rate_none
+    rm -f $T/set_wait $T/set_waiting
     rm -f $T/other $T/other_at $T/other_stops_music $T/other_then_play $T/other_on_wake $T/imports.log
     # the factory CarPlay app (pid 2290; thread 2291 plays to the main link when "other" is set),
     # with the libraries it has mapped
@@ -476,6 +477,8 @@ strings)
         */DiPO.odex) printf 'string /system/etc/dipo_audio.conf\nstring-limit 3 more not printed\n' ;;
     esac ;;
 set)
+    # set_wait: the call takes until the test removes it (set_waiting says it is under way)
+    if [ -f $T/set_wait ]; then touch $T/set_waiting; while [ -f $T/set_wait ]; do /bin/sleep 0.01; done; fi
     echo "set $2 $3" >> $T/lab_calls.log
     echo "$(cut -d. -f1 $T/proc/uptime) $3" >> $T/set_times.log
     m=$(cat $T/driver48)
@@ -635,7 +638,9 @@ n=$#; sess="$*"
 if [ -n "$w" ]; then
     sess="$sess 990"
     echo "9 0 990 $(cat $A/mix)" >> $A/tracks
-    [ -f $T/wake_fail ] || touch $T/waking
+    # wake_fail: the silent track never starts the link; wake_fail_once: only the first time
+    if [ -f $T/wake_fail_once ]; then rm -f $T/wake_fail_once
+    elif [ ! -f $T/wake_fail ]; then touch $T/waking; fi
     # the factory CarPlay app takes the main link just as the silent track starts
     [ -f $T/other_on_wake ] && { rm -f $T/other_on_wake; echo 2291 > $T/other; }
 fi
@@ -821,6 +826,34 @@ ok "idle: not before the audio server has settled (8 s)" "[ $(nsets) = 0 ] && [ 
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 6 > $T/start_in
 keepi 12
 ok "idle: the silent track does not start the link: nothing is sent while idle; switched once the music plays" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && [ ! -f $T/standby_sets.log ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
+# (after 0.8.5, from lemoyneiv's fork) one more silent try when the silent track did not start the link
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail_once
+keepi 14
+ok "idle: the silent track does not start the link once: one more silent try IDLE_AFTER s later; switched before any music" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && grep -q 'the silent track did not start the main link: one more silent try in 2 s' $LS/output.log && [ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ ! -f $T/standby_sets.log ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail
+keepi 30
+ok "idle: it does not start the second time either: no third silent try, nothing sent" "[ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ \$(grep -c 'one more silent try' $LS/output.log) = 1 ] && [ $(nsets) = 0 ]"
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 2 > $T/hold_fail_after; echo 16 > $T/start_in
+keepi 30
+ok "idle: the extra silent try spends a try: two silent tries and one with the music, then 44.1 kHz with the reason" "[ \$(wc -l < $T/hold.log) = 3 ] && [ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ $(nsets) = 0 ] && [ \"\$(ost state)\" = held ] && grep -q 'note=48 kHz not used: the tracks could not be held for the switch' $LS/output"
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/hold_fail_once
+keepi 30
+ok "idle: a hold that fails another way (Hold.java): no silent try again; the change waits for the music, as before" "[ \$(wc -l < $T/hold.log) = 1 ] && grep -q 'Cannot initialize effect engine' $LS/output.log && ! grep -q 'one more silent try' $LS/output.log && [ $(nsets) = 0 ]"
+# (after 0.8.5, from lemoyneiv's fork) the keeper stopped (TERM) during a track hold: here while the
+# switch's call is under way (set_wait)
+keepbg() {
+    ( cd /; EQE_TEST_ROOT=$T EQE_KEEP_ROUNDS=60 EQE_IDLE_AFTER=2 EQE_OTHER_QUIET=60 EQE_KEEP_MTRIES=5 EQE_APP_PROCESS=$T/stubs/app_process PATH=$T/stubs:/usr/bin:/bin exec $SH $ACT keep > $T/out.txt 2>&1 ) &
+    KB=$!
+    i=0; while [ ! -f $T/set_waiting ] && [ $i -lt 1000 ]; do /bin/sleep 0.01; i=$((i + 1)); done
+    HELD_MID=""; [ -f $T/set_waiting ] && [ -d $LS/hold ] && [ -s $T/af/chains ] && HELD_MID=1
+}
+keepstop() { kill $KB 2>/dev/null; /bin/sleep 0.2; rm -f $T/set_wait; wait $KB; echo $? > $T/rc; }
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/set_wait
+keepbg; keepstop
+ok "keeper stopped during a track hold: the hold ends with it (no chain left), nothing more done, its pid file gone, exit 0" "[ -n \"$HELD_MID\" ] && [ \$(cat $T/rc) = 0 ] && [ ! -d $LS/hold ] && [ ! -s $T/af/chains ] && [ ! -f $LS/keep.pid ] && ! grep -q 'switched to 48000' $LS/output.log"
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/set_wait
+keepbg; echo 99999 > $LS/keep.pid; keepstop
+ok "keeper stopped after a new keeper wrote its pid: that pid file stays" "[ -n \"$HELD_MID\" ] && [ \$(cat $T/rc) = 0 ] && [ \"\$(cat $LS/keep.pid)\" = 99999 ] && [ ! -d $LS/hold ]"
 # the link's frames counted when the music starts after a switch made while nothing played
 labsetup; rm -f $T/playing; $T/stubs/asound
 keepi 7

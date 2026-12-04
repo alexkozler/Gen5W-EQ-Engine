@@ -748,3 +748,4 @@ rununtilstop
 ok "the farm shows another list: left alone, and said" "grep -q 'it is not the factory list: left alone' $VS/events.log && ! grep -q 'laid again' $VS/events.log && grep -qx 'another package list' $T/root/system/etc/audio_effects.conf"
 
 echo "$SH: $pass passed, $fail failed"
+[ $fail = 0 ]
