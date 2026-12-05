@@ -93,7 +93,8 @@ cp "$HERE/pkg/conf/audio_effects.conf" "$P/conf/"
 cp "$HERE/pkg/favicon.png" "$P/"
 [ $(stat -c %s "$P/favicon.png") -le 262144 ] || { echo "pkg/favicon.png is over 256 KiB"; exit 1; }
 [ "$(head -c 8 "$P/favicon.png" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || { echo "pkg/favicon.png is not a PNG"; exit 1; }
-cp "$HERE/pkg/bin/boot.sh" "$HERE/pkg/bin/act.sh" "$HERE/native/out/alsactl_dump" "$HERE/native/out/eqe_lab" "$P/bin/"
+cp "$HERE/pkg/bin/boot.sh" "$HERE/pkg/bin/act.sh" "$HERE/native/out/alsactl_dump" "$HERE/native/out/eqe_lab" \
+    "$HERE/native/out/eqe_shot" "$P/bin/"
 cp "$HERE/pkg/scripts/"*.sh "$P/scripts/"
 # modes set here, not taken from the checkout (a Windows mount shows every file as 777)
 find "$P" -type d -exec chmod 755 {} +

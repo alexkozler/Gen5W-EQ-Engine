@@ -958,8 +958,14 @@ S
 chmod +x $T/stubs/*
 echo 4 > $T/prop
 printf 'b6a00000-b6a2a000 r-xp 00000000 b3:19 4242   /data/eqengine/lib/libeqengine.so\nb6b00000-b6b2a000 r-xp 00000000 b3:19 4243   /data/eqengine/lib/libaudio-resampler.so\n' > $T/proc/5056/maps
+# eqe_shot's checks on a kernel build it was not tested on (after 0.8.5)
+mkdir -p $T/data/eqengine/bin
+printf '#!/bin/sh\n[ "$1" = --check ] || exit 1\necho "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"\nexit 2\n' > $T/data/eqengine/bin/eqe_shot
+chmod 755 $T/data/eqengine/bin/eqe_shot
 run report $T/usb $T/app 1
 RF=$(ls $T/usb/EQENGINE/report_*.txt 2>/dev/null | head -n1)
+ok "report: the screenshot check names the kernel build's hash" "grep -q 'screenshots by screencap (Android Auto.s picture squeezed): refused: this kernel build (0123456789abcdef)' \"$RF\""
+rm -f $T/data/eqengine/bin/eqe_shot
 ok "report: one text file on the stick, named after the car's software" "[ $(rc) = 0 ] && [ -n \"$RF\" ] && echo \"$RF\" | grep -q 'report_NEEV.USA.0000.V015.012.260507_' && grep -q 'EQE_REPORT report_NEEV' $T/out.txt"
 ok "report: the checks are there (Android, driver, 48 kHz switch, main output)" "grep -q 'ok    Android 4.4.2 (API 19)' \"$RF\" && grep -q 'audio driver: the same one as on the tested car' \"$RF\" && grep -q 'the 48 kHz switch can reach' \"$RF\" && grep -q 'main output: io 101 at 44100 Hz; link pcm2p set to 44100 Hz' \"$RF\""
 ok "report: the audio lines and the kernel's audio line are kept" "grep -q 'keyvalue sampling_rate=48000' \"$RF\" && grep -q 'samplerate(48000)' \"$RF\" && grep -q 'tcc_i2s_hw_params - sample_rate : 48000' \"$RF\" && grep -q 'tcc.audio.sampling_rate' \"$RF\""
@@ -1089,6 +1095,49 @@ ok "shot: screencap failing leaves no empty file and says so" "[ $(rc) = 1 ] && 
 rm -f $T/system/bin/screencap
 run shot $T/usb5 0
 ok "shot: no screencap on the unit: says so" "[ $(rc) = 1 ] && grep -q 'no screencap' $T/out.txt"
+
+# the display write-back first (eqe_shot), screencap when it does not save a picture (after 0.8.5)
+shotsetup() {  # <eqe_shot stand-in's mode>: ok, kernel, nowrite, empty, partial, hang
+    rm -rf $T/usb5/EQENGINE $T/shot_calls.log $T/screencap_calls.log $T/shot_pid $T/data/eqengine/state/shot_wb_off
+    printf '#!/bin/sh\necho call >> /tmp/eqeact/screencap_calls.log\n[ "$1" = -p ] && printf "PNGDATA" > "$2"\n' > $T/system/bin/screencap
+    chmod 755 $T/system/bin/screencap
+    echo $1 > $T/shot_mode
+    cat > $T/data/eqengine/bin/eqe_shot <<'S'
+#!/bin/sh
+echo "$*" >> /tmp/eqeact/shot_calls.log
+case "$(cat /tmp/eqeact/shot_mode)" in
+    ok) printf WBPNG > "$1"; echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "write-back: frame in 30.1 ms (panel 1920x720), saved $1"; exit 0 ;;
+    kernel) echo "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"; exit 2 ;;
+    camera) echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "refused: pid 166 (mediaserver) has a camera video device open: /dev/video1"; exit 2 ;;
+    nowrite) echo "write-back: no frame came (panel 1920x720): not used again on this unit"; exit 3 ;;
+    empty) exit 0 ;;
+    partial) printf PART > "$1"; echo "cannot write $1 (the stick may be full or gone)"; exit 1 ;;
+    hang) echo $$ > /tmp/eqeact/shot_pid; exec /bin/sleep 20 ;;
+esac
+S
+    chmod 755 $T/data/eqengine/bin/eqe_shot
+}
+shotfile() { ls $T/usb5/EQENGINE/screen_*.png 2>/dev/null | head -n1; }
+shotsetup ok; run shot $T/usb5 0
+ok "shot: the write-back's picture saved, screencap not run, the way said before the name" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = WBPNG ] && [ ! -f $T/screencap_calls.log ] && grep -q '^EQE_SHOT_HOW write-back\$' $T/out.txt && [ \"\$(grep -n 'EQE_SHOT_HOW' $T/out.txt | cut -d: -f1)\" -lt \"\$(grep -n '^EQE_SHOT ' $T/out.txt | cut -d: -f1)\" ] && grep -q '^EQE_SHOT EQENGINE/screen_[0-9_]*\.png\$' $T/out.txt"
+ok "shot: eqe_shot is given the stick's file, once" "[ \"\$(cat $T/shot_calls.log)\" = \"$T/usb5/EQENGINE/\$(basename \$(shotfile))\" ]"
+shotsetup kernel; run shot $T/usb5 0
+ok "shot: another kernel build: screencap, its reason in the way, nothing turned off" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q '^EQE_SHOT_HOW screencap (write-back refused: this kernel build (0123456789abcdef) has not been tested' $T/out.txt && [ ! -f $T/data/eqengine/state/shot_wb_off ]"
+shotsetup camera; run shot $T/usb5 0
+ok "shot: a camera device open: screencap, the refusal (not the kernel line) in the way" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q '^EQE_SHOT_HOW screencap (write-back refused: pid 166 (mediaserver) has a camera video device open' $T/out.txt"
+shotsetup nowrite; run shot $T/usb5 0
+ok "shot: no frame came: screencap, and the write-back is off on this unit from now on" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q 'no frame came' $T/data/eqengine/state/shot_wb_off && grep -q '^EQE_SHOT_HOW screencap (write-back: no frame came' $T/out.txt"
+rm -rf $T/usb5/EQENGINE $T/shot_calls.log; echo ok > $T/shot_mode
+run shot $T/usb5 0
+ok "shot: off on this unit: eqe_shot not run again, screencap, said" "[ $(rc) = 0 ] && [ ! -f $T/shot_calls.log ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q '^EQE_SHOT_HOW screencap (the write-back is off on this unit)' $T/out.txt"
+shotsetup empty; run shot $T/usb5 0
+ok "shot: eqe_shot says 0 but saved nothing: screencap" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q 'write-back saved nothing' $T/out.txt"
+shotsetup partial; run shot $T/usb5 0
+ok "shot: eqe_shot failing midway: its part removed, screencap's picture instead" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q 'write-back exit 1: cannot write' $T/out.txt"
+shotsetup hang; export EQE_SHOT_MAX=2; run shot $T/usb5 0; unset EQE_SHOT_MAX
+ok "shot: eqe_shot hanging: stopped after the limit, screencap's picture, the process gone" "[ $(rc) = 0 ] && [ \"\$(cat \$(shotfile))\" = PNGDATA ] && grep -q '^EQE_SHOT_HOW screencap (write-back exit [0-9]*: no output)' $T/out.txt && [ ! -d /proc/\$(cat $T/shot_pid) ]"
+shotsetup kernel; printf '#!/bin/sh\nexit 1\n' > $T/system/bin/screencap; run shot $T/usb5 0
+ok "shot: both fail: the last line is still the one the app shows, the way before it" "[ $(rc) = 1 ] && [ \"\$(tail -n 1 $T/out.txt)\" = 'the screenshot failed' ] && grep -q '^EQE_SHOT_HOW screencap (write-back refused' $T/out.txt && [ -z \"\$(ls $T/usb5/EQENGINE 2>/dev/null)\" ]"
 
 echo "== curves on USB (curves) under $SH"
 labsetup

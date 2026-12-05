@@ -74,3 +74,12 @@ echo "built $OUT/eqe_cpwatch.so"
     -Wl,--hash-style=both -Wl,-z,noexecstack -Wl,-z,relro -Wl,--no-rosegment -Wl,--fatal-warnings -ldl
 "$BIN/llvm-strip" --strip-unneeded "$OUT/eqe_lab"
 echo "built $OUT/eqe_lab"
+# Screenshot to USB from the display's own write-back (act.sh shot; screencap when it refuses):
+# only on the kernel builds it was tested on, never while a camera video device is open.
+"$BIN/armv7a-linux-androideabi19-clang" \
+    -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
+    -march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3-d16 -mthumb \
+    -o "$OUT/eqe_shot" "$HERE/eqe_shot.c" \
+    -Wl,--hash-style=both -Wl,-z,noexecstack -Wl,-z,relro -Wl,--no-rosegment -Wl,--fatal-warnings
+"$BIN/llvm-strip" --strip-unneeded "$OUT/eqe_shot"
+echo "built $OUT/eqe_shot"

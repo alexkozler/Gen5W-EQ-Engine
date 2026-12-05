@@ -98,6 +98,7 @@ setup() {
     echo "EQ Engine 0.7.x" > $T/mnt/media_rw/usb0/README-EQENGINE.txt
     cp $R/pkg/bin/act.sh $T/pkg/bin/act.sh
     printf '#!/bin/sh\nexit 0\n' > $T/pkg/bin/alsactl_dump
+    printf '#!/bin/sh\nexit 2\n' > $T/pkg/bin/eqe_shot
     # eqe_lab umount <path>: as umount (the detach); cpcheck: the layer checks out
     printf '#!/bin/sh\n[ "$1" = umount ] && exec /tmp/eqeinst/stubs/umount "$2"\n[ "$1" = cpcheck ] && { echo "cpcheck ok (stand-in)"; exit 0; }\n[ "$1" = ns ] && { n=$2; shift 2; EQEINST_NS=$n exec "$@"; }\nexit 1\n' > $T/pkg/bin/eqe_lab
     chmod +x $T/pkg/bin/*

@@ -20,10 +20,11 @@ mkdir -p $D/lib $D/conf $D/state $D/bin $SET
 cp bin/act.sh $D/bin/act.sh.new && mv $D/bin/act.sh.new $D/bin/act.sh
 cp bin/alsactl_dump $D/bin/alsactl_dump.new && mv $D/bin/alsactl_dump.new $D/bin/alsactl_dump
 cp bin/eqe_lab $D/bin/eqe_lab.new && mv $D/bin/eqe_lab.new $D/bin/eqe_lab
+cp bin/eqe_shot $D/bin/eqe_shot.new && mv $D/bin/eqe_shot.new $D/bin/eqe_shot
 # 0.6.0 had a policy-copy 48 kHz test; its files are not used any more
 rm -f $D/bin/eqe_patch $D/conf/audio_policy_48k.conf
-chown root:root $D/bin $D/bin/act.sh $D/bin/alsactl_dump $D/bin/eqe_lab
-chmod 755 $D/bin $D/bin/act.sh $D/bin/alsactl_dump $D/bin/eqe_lab
+chown root:root $D/bin $D/bin/act.sh $D/bin/alsactl_dump $D/bin/eqe_lab $D/bin/eqe_shot
+chmod 755 $D/bin $D/bin/act.sh $D/bin/alsactl_dump $D/bin/eqe_lab $D/bin/eqe_shot
 cp lib/libeqengine.so $D/lib/libeqengine.so.new && mv $D/lib/libeqengine.so.new $D/lib/libeqengine.so
 cp conf/audio_effects.conf $D/conf/audio_effects.conf.new && mv $D/conf/audio_effects.conf.new $D/conf/audio_effects.conf
 # Very high quality converter tables (Lab test) and their md5 from the build: the boot step only

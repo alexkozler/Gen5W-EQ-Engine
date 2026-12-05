@@ -2703,15 +2703,16 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                         handler.post(new Runnable() {
                             public void run() {
                                 shotAt = 0;
-                                String name = null;
+                                String name = null, how = "screencap";
                                 for (String l : out.split("\n")) {
                                     l = l.trim();
                                     if (l.startsWith("EQE_SHOT ")) name = l.substring(9);
+                                    else if (l.startsWith("EQE_SHOT_HOW ")) how = l.substring(13);
                                 }
                                 boolean ok = out.contains("EQE_OK") && name != null;
                                 String msg = ok ? L.s(R.string.msg_shot_saved, name)
                                         : L.s(R.string.msg_shot_failed, L.say(lastLine(out)));
-                                EqLog.i(ok ? "screenshot saved: " + name : "screenshot failed: " + out.trim());
+                                EqLog.i(ok ? "screenshot saved: " + name + " (" + how + ")" : "screenshot failed: " + out.trim());
                                 android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show();
                                 if (resumed && page == DIAG) refreshDiag();
                             }

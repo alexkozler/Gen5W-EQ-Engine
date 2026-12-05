@@ -83,6 +83,12 @@ EFX_T=$SYS/system/etc/audio_effects.conf
 EFX_MD5=4d98c1b38bd1d9eaf929d9b616c0d118
 LABBIN=$D/bin/eqe_lab
 LAB_SETTLE=${EQE_LAB_SETTLE:-6}
+# Screenshot to USB from the display's write-back (shot): the helper, what it said last time, and
+# the mark that keeps it unused on this unit after it wrote nothing or past its frame
+SHOT_BIN=$D/bin/eqe_shot
+SHOT_OUT=$S/shot_wb.txt
+SHOT_OFF=$S/shot_wb_off
+SHOT_MAX=${EQE_SHOT_MAX:-60}
 # 48 kHz output: "<audio server pid> <io handle>" while the main output runs at 48 kHz
 R48=$S/rate48
 OUTST=$S/output
@@ -388,6 +394,38 @@ dump_to() {
     fi
     wait $_dtp 2>/dev/null
     return 0
+}
+
+# shot_wb <file>: the display write-back's picture into <file> (eqe_shot, stopped after SHOT_MAX
+# seconds); HOW is "write-back" or says why screencap is used instead. Nothing is left in <file>
+# unless it worked. The watcher that would stop it is killed with -9: mksh holds a TERM back until
+# its sleep ends, and a late kill could hit a process that reused the pid.
+shot_wb() {
+    "$SHOT_BIN" "$1" > $SHOT_OUT 2>&1 < /dev/null &
+    _swp=$!
+    ( $RS_SLEEP $SHOT_MAX; [ -d /proc/$_swp ] && command kill -9 $_swp ) > /dev/null 2>&1 &
+    _swk=$!
+    wait $_swp
+    _swr=$?
+    command kill -9 $_swk 2> /dev/null
+    _swl=""
+    _swf=""
+    while IFS= read -r _l || [ -n "$_l" ]; do
+        _swl=$_l
+        case "$_l" in
+            refused:*) [ -z "$_swf" ] && _swf=$_l ;;
+        esac
+    done < $SHOT_OUT
+    case $_swr in
+        0)
+            if [ -s "$1" ]; then HOW=write-back; else HOW="screencap (the write-back saved nothing)"; _swr=1; fi ;;
+        2) HOW="screencap (write-back ${_swf:-refused})" ;;
+        3|4)
+            echo "$(date) exit $_swr: $_swl" > $SHOT_OFF
+            HOW="screencap (${_swl:-the write-back failed}, exit $_swr)" ;;
+        *) HOW="screencap (write-back exit $_swr: ${_swl:-no output})" ;;
+    esac
+    [ $_swr = 0 ] || rm -f "$1"
 }
 
 playing_clients() {
@@ -2942,6 +2980,16 @@ report_checks() {
     else
         check NO "eqe_lab is not installed"
     fi
+    # Screenshot to USB: the write-back's checks only (no device opened); a refusal names the
+    # kernel build's hash, which is what another car needs added to eqe_shot's list
+    if [ -x $SHOT_BIN ]; then
+        _c=$($SHOT_BIN --check 2>&1)
+        case "$_c" in
+            *"checks passed"*) check ok "screenshots from the display's write-back: $(flat $_c)" ;;
+            *) check ? "screenshots by screencap (Android Auto's picture squeezed): $(flat $_c)" ;;
+        esac
+        [ -f $SHOT_OFF ] && check ? "screenshots: the write-back is off on this unit: $(flat $(cat $SHOT_OFF))"
+    fi
     if [ -n "$_p" ] && [ -n "$RPT_AF" ]; then
         set -- $(main_out)
         _io=$1; _tid=$2; _sr=$3
@@ -3799,10 +3847,13 @@ conv)
     echo "converter $2 from the next audio server start"
     ;;
 shot)
-    # A screenshot $3 seconds from now (default 5, at most 30), written by Android's screencap
-    # straight to the stick ($2): nothing is kept on the head unit, and the app never loads it.
-    # It shows whatever is in front by then. A hardware video layer (Android Auto's or CarPlay's
-    # picture) may come out black.
+    # A screenshot $3 seconds from now (default 5, at most 30), written straight to the stick ($2):
+    # nothing is kept on the head unit, and the app never loads it. It shows whatever is in front
+    # by then. First from the display's own write-back (eqe_shot: the screen as the display shows
+    # it, Android Auto's picture at its real size), else by Android's screencap (which squeezes
+    # Android Auto's picture). eqe_shot refuses on a kernel build it was not tested on and while a
+    # camera video device is open; after a write-back that wrote nothing or past its frame it is
+    # not used again on this unit (state/shot_wb_off). EQE_SHOT_HOW says which way, for the log.
     U=$2
     N=$3
     case "$N" in
@@ -3815,7 +3866,14 @@ shot)
     [ -d "$U" ] || { echo "the USB stick was removed"; exit 1; }
     mkdir -p "$U/EQENGINE" || { echo "cannot write to $U/EQENGINE"; exit 1; }
     F=screen_$(date +%Y%m%d_%H%M%S).png
-    $SYS/system/bin/screencap -p "$U/EQENGINE/$F" 2>&1
+    HOW=screencap
+    if [ -f $SHOT_OFF ]; then
+        HOW="screencap (the write-back is off on this unit)"
+    elif [ -x $SHOT_BIN ]; then
+        shot_wb "$U/EQENGINE/$F"
+    fi
+    echo "EQE_SHOT_HOW $HOW"
+    [ "$HOW" = write-back ] || $SYS/system/bin/screencap -p "$U/EQENGINE/$F" 2>&1
     if [ ! -s "$U/EQENGINE/$F" ]; then
         rm -f "$U/EQENGINE/$F"
         echo "the screenshot failed"
