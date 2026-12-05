@@ -381,13 +381,13 @@ int main(int argc, char **argv)
         gleft = untouched((volatile uint32_t *)(buf + FRAME), GUARD / 4);
     }
     if (gleft != GUARD / 4) {
-        say("write-back: it wrote past the frame (panel %ux%u): not used again on this unit", pw, ph_);
+        say("write-back: it wrote past the frame (panel %ux%u)", pw, ph_);
         rc = 4;
         goto done;
     }
     if (left == words) {
         /* kept a while longer: a frame that comes late still lands in memory of our own */
-        say("write-back: no frame came (panel %ux%u): not used again on this unit", pw, ph_);
+        say("write-back: no frame came (panel %ux%u)", pw, ph_);
         sleep(3);
         rc = 3;
         goto done;

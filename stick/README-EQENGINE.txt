@@ -1,4 +1,4 @@
-EQ Engine 0.8.5 (NEMESIS package "eqengine")
+EQ Engine 0.8.6 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
@@ -93,7 +93,8 @@ Pages (rail on the left)
   selected band: the arrows step through the bands; type (Peak, Low shelf,
   High shelf, Low cut); frequency (-/+, or tap the value to type it); gain
   (-/+); width (a peak's bandwidth, shown as Q and octaves; a low cut's Q;
-  -/+, or tap the value to type the Q).
+  -/+, or tap the value to type the Q: the car's number pad has no decimal
+  point, so type the nearest whole number, then use -/+).
   + Add band and Delete band are at the bottom right.
   - Each dot shows its own band's gain; the orange line is all the bands
     added together, which is what you hear. Bands may overlap: where they
@@ -194,7 +195,11 @@ Pages (rail on the left)
   (CarPlay's figures while CarPlay plays). Its Diagnostics button opens:
   detailed logging, Save to USB (Report, All logs), Screenshot to USB (taken
   5 s after the tap, of whatever is on screen then, written to the stick
-  only), a 120 s audio trace, and what EQ on CarPlay is doing.
+  only; on the one kernel build it was tested on, the US Ioniq 5's on
+  260903, from the display's own write-back, so Android Auto's picture is at
+  its real size; elsewhere, while a camera video device is in use, or when the
+  write-back cannot take it, by Android's screencap, which squeezes Android
+  Auto's picture), a 120 s audio trace, and what EQ on CarPlay is doing.
 
 Converter (Settings: Stock, High, Very high; Very high is the default)
 It is used for Bluetooth audio (44.1 kHz up to 48 kHz) and for Android Auto's

@@ -826,7 +826,7 @@ ok "idle: not before the audio server has settled (8 s)" "[ $(nsets) = 0 ] && [ 
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 6 > $T/start_in
 keepi 12
 ok "idle: the silent track does not start the link: nothing is sent while idle; switched once the music plays" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && [ ! -f $T/standby_sets.log ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
-# (after 0.8.5, from lemoyneiv's fork) one more silent try when the silent track did not start the link
+# (0.8.6, from lemoyneiv's fork) one more silent try when the silent track did not start the link
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail_once
 keepi 14
 ok "idle: the silent track does not start the link once: one more silent try IDLE_AFTER s later; switched before any music" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && grep -q 'the silent track did not start the main link: one more silent try in 2 s' $LS/output.log && [ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ ! -f $T/standby_sets.log ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
@@ -839,7 +839,7 @@ ok "idle: the extra silent try spends a try: two silent tries and one with the m
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/hold_fail_once
 keepi 30
 ok "idle: a hold that fails another way (Hold.java): no silent try again; the change waits for the music, as before" "[ \$(wc -l < $T/hold.log) = 1 ] && grep -q 'Cannot initialize effect engine' $LS/output.log && ! grep -q 'one more silent try' $LS/output.log && [ $(nsets) = 0 ]"
-# (after 0.8.5, from lemoyneiv's fork) the keeper stopped (TERM) during a track hold: here while the
+# (0.8.6, from lemoyneiv's fork) the keeper stopped (TERM) during a track hold: here while the
 # switch's call is under way (set_wait)
 keepbg() {
     ( cd /; EQE_TEST_ROOT=$T EQE_KEEP_ROUNDS=60 EQE_IDLE_AFTER=2 EQE_OTHER_QUIET=60 EQE_KEEP_MTRIES=5 EQE_APP_PROCESS=$T/stubs/app_process PATH=$T/stubs:/usr/bin:/bin exec $SH $ACT keep > $T/out.txt 2>&1 ) &
@@ -958,7 +958,7 @@ S
 chmod +x $T/stubs/*
 echo 4 > $T/prop
 printf 'b6a00000-b6a2a000 r-xp 00000000 b3:19 4242   /data/eqengine/lib/libeqengine.so\nb6b00000-b6b2a000 r-xp 00000000 b3:19 4243   /data/eqengine/lib/libaudio-resampler.so\n' > $T/proc/5056/maps
-# eqe_shot's checks on a kernel build it was not tested on (after 0.8.5)
+# eqe_shot's checks on a kernel build it was not tested on (0.8.6)
 mkdir -p $T/data/eqengine/bin
 printf '#!/bin/sh\n[ "$1" = --check ] || exit 1\necho "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"\nexit 2\n' > $T/data/eqengine/bin/eqe_shot
 chmod 755 $T/data/eqengine/bin/eqe_shot
@@ -993,6 +993,14 @@ sed -n '/^-- CarPlay app.s audio code (symbol tables only)$/,/^====/p' "$RF2" > 
 ok "report: CarPlay probe: the app not running is one line; libtinyalsa.so and the properties still there" "[ \$(grep -c 'CarPlay app' $T/probe2.txt) = 2 ] && grep -qx '  the factory CarPlay app (com.daudio.app.dipo) is not running' $T/probe2.txt && ! grep -q '^  library ' $T/probe2.txt && grep -q 'libtinyalsa.so (factory file, not copied)' $T/probe2.txt && grep -q 'ro.secure' $T/probe2.txt"
 run report $T/nousb $T/app 1
 ok "report: no stick: refused" "[ $(rc) = 1 ] && grep -q 'no USB stick' $T/out.txt"
+# (0.8.6) once the write-back is off on this unit, the report says only that (eqe_shot is not run)
+printf '#!/bin/sh\n[ "$1" = --check ] || exit 1\necho "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"\nexit 2\n' > $T/data/eqengine/bin/eqe_shot
+chmod 755 $T/data/eqengine/bin/eqe_shot
+echo "Thu Dec  4 18:41:20 EST 2026 exit 3: write-back: no frame came (panel 1920x720)" > $T/data/eqengine/state/shot_wb_off
+mkdir -p $T/usboff; run report $T/usboff $T/app 1
+RFO=$(ls $T/usboff/EQENGINE/report_*.txt 2>/dev/null | head -n1)
+ok "report: once the write-back is off, only that is said (no check run)" "grep -q 'screenshots by screencap: the write-back is off on this unit until EQ Engine is installed again: Thu Dec 4 18:41:20 EST 2026 exit 3: write-back: no frame came' \"$RFO\" && ! grep -q 'kernel build (0123456789abcdef)' \"$RFO\""
+rm -f $T/data/eqengine/state/shot_wb_off $T/data/eqengine/bin/eqe_shot
 # after 0.7.6: the effects list's md5 in the report (mounted_at used to overwrite it with a mount point)
 echo "an effects list" > $T/system/etc/audio_effects.conf
 EFXMD5=$(md5sum < $T/system/etc/audio_effects.conf | cut -c1-32)
@@ -1096,7 +1104,7 @@ rm -f $T/system/bin/screencap
 run shot $T/usb5 0
 ok "shot: no screencap on the unit: says so" "[ $(rc) = 1 ] && grep -q 'no screencap' $T/out.txt"
 
-# the display write-back first (eqe_shot), screencap when it does not save a picture (after 0.8.5)
+# the display write-back first (eqe_shot), screencap when it does not save a picture (0.8.6)
 shotsetup() {  # <eqe_shot stand-in's mode>: ok, kernel, nowrite, empty, partial, hang
     rm -rf $T/usb5/EQENGINE $T/shot_calls.log $T/screencap_calls.log $T/shot_pid $T/data/eqengine/state/shot_wb_off
     printf '#!/bin/sh\necho call >> /tmp/eqeact/screencap_calls.log\n[ "$1" = -p ] && printf "PNGDATA" > "$2"\n' > $T/system/bin/screencap
@@ -1109,7 +1117,7 @@ case "$(cat /tmp/eqeact/shot_mode)" in
     ok) printf WBPNG > "$1"; echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "write-back: frame in 30.1 ms (panel 1920x720), saved $1"; exit 0 ;;
     kernel) echo "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"; exit 2 ;;
     camera) echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "refused: pid 166 (mediaserver) has a camera video device open: /dev/video1"; exit 2 ;;
-    nowrite) echo "write-back: no frame came (panel 1920x720): not used again on this unit"; exit 3 ;;
+    nowrite) echo "write-back: no frame came (panel 1920x720)"; exit 3 ;;
     empty) exit 0 ;;
     partial) printf PART > "$1"; echo "cannot write $1 (the stick may be full or gone)"; exit 1 ;;
     hang) echo $$ > /tmp/eqeact/shot_pid; exec /bin/sleep 20 ;;

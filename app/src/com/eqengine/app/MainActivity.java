@@ -47,7 +47,7 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
         CarView.Listener, HSlider.Listener, XPanel.Listener, LoudGraph.Listener {
-    static final String VERSION = "0.8.5";
+    static final String VERSION = "0.8.6";
     private static final String ACT = "sh /data/eqengine/bin/act.sh";
     private static final String STATE = BootStatus.STATE_DIR;
     private static final String LAB = "/data/eqengine/lab";
@@ -968,7 +968,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gainPlus.setEnabled(!cut);
         gainMinus.setAlpha(cut ? 0.4f : 1f);
         gainPlus.setAlpha(cut ? 0.4f : 1f);
-        // Width as Q, with -/+ and typed like the frequency (after 0.8.5; it was a slider); a shelf's slope is
+        // Width as Q, with -/+ and typed like the frequency (0.8.6; it was a slider); a shelf's slope is
         // fixed: no -/+, so the text has the whole row
         boolean shelf = b[0] != EqSettings.X_PEAK && !cut;
         widthMinus.setVisibility(shelf ? View.GONE : View.VISIBLE);
@@ -3566,7 +3566,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gainMinus = gv[1];
         gainPlus = gv[2];
         rows.addView(new View(this), lp(1, 0, 1f));
-        // row 5: Width (as Q), its value, - and + (after 0.8.5; it was a slider)
+        // row 5: Width (as Q), its value, - and + (0.8.6; it was a slider)
         TextView[] wv = new TextView[5];
         rows.addView(valueRow(L.s(R.string.xp_width), L.s(R.string.xp_frequency_hint), wv, new View.OnClickListener() {
             public void onClick(View v) {

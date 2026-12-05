@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.os.Handler;
 import android.text.InputType;
+import android.text.method.DigitsKeyListener;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -414,7 +415,10 @@ final class Overlay extends FrameLayout {
         field.setText(initial);
         field.setSelectAllOnFocus(true);
         field.setSingleLine(true);
-        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        // digits and a decimal point or comma (French shows numbers with a comma, and the answers read either);
+        // the keyboard is still asked for a decimal number pad
+        field.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
+        field.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         field.setTextColor(Ui.ON_SURFACE);

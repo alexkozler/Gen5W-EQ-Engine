@@ -81,7 +81,7 @@ static unsigned long long mono_ns(void) {
     return (unsigned long long)ts.tv_sec * 1000000000ull + (unsigned long long)ts.tv_nsec;
 }
 
-/* (after 0.8.5, from lemoyneiv's fork) Each write returns when the link would have played it, by
+/* (0.8.6, from lemoyneiv's fork) Each write returns when the link would have played it, by
    a deadline kept per stream, so a sleep that wakes late does not add up over a test's 30 s
    windows as one sleep per write did. A writer that left the link idle (over 100 ms past the
    deadline) starts again from now. */

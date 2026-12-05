@@ -262,7 +262,7 @@ final class EqSettings {
     }
 
     /*
-     * Expert's Width as Q (after 0.8.5: -/+ and a typed value instead of a slider). A peak keeps its bandwidth
+     * Expert's Width as Q (0.8.6: -/+ and a typed value instead of a slider). A peak keeps its bandwidth
      * in 0.001 octave (the filter's settings), so its Q is shown to 0.01 below Q 3.95 and to 0.1 from there up,
      * where those steps are coarser than 0.01 of Q; a Low cut keeps its Q x 1000, shown to 0.01 (0.001 when set
      * finer, as 0.707).

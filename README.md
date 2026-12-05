@@ -65,16 +65,18 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.5**: 0.8.4 plus a clip guard that distorts the bass far less and pumps less while it limits,
-[Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) that lowers the preamp by the lift playing now instead of
-leaving the room to the clip guard, and Loudness keeping the music's volume during navigation prompts and while nothing
-plays. 0.8.5 was tested on the Ioniq 5 below with Android Auto and CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.8.6**: 0.8.5 plus [Screenshot to USB](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics#diagnostics)
+that shows Android Auto's picture as the screen does (on the US Ioniq 5's 260903 kernel, where it was tested), Expert's
+[Width](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#expert) set with − and + or typed as a Q instead of a
+slider, and the 48 kHz switch trying once more when nothing plays (as at a car start) and its silent track does not get
+the audio link running.
+0.8.6 was tested on the Ioniq 5 below with Android Auto. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
 | Car | Region | Audio system | Head unit software | Tested with |
 |---|---|---|---|---|
-| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.5: Android Auto, wired and wireless CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
+| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.6: Android Auto; 0.8.5: wired and wireless CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
@@ -100,7 +102,7 @@ please send a [car report](#reporting-a-problem).
 | [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) | Off by default. Adds bass and treble at low car volume and takes them away as you turn it up, so that quiet music keeps its balance |
 | [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
 | [Audio converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
-| [Status and Diagnostics](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics) | What EQ Engine is doing, a car report for sharing, logs |
+| [Status and Diagnostics](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics) | What EQ Engine is doing, a car report for sharing, logs, screenshots |
 | [Languages](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language) | English, Korean, French and Spanish: the head unit's, or the one you choose |
 
 The EQ switch is for the sliders, bands and preamp; Loudness has its own switch, and each Positional Sound
@@ -116,7 +118,7 @@ look-ahead).
 <img src="images/settings.png" alt="The Settings page, with the language at the top right" width="640">
 
 (These three are the app's pages drawn on real screenshots, in the car's own letters. The two EQ pages are
-real screenshots from 0.7.4 with the rail redrawn.)
+real screenshots from 0.7.4 with the rail redrawn, and Expert's Width row drawn as 0.8.6 has it.)
 
 ### What goes through it
 
@@ -152,6 +154,9 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
 - Its own files are the app and `/data/eqengine`; uninstalling removes them.
 - Nothing is sent to the car's audio controller or amplifier. Loudness only reads the car's volume
   from the factory audio service.
+- Screenshot to USB asks the display's own write-back for one frame, only on the kernel build it
+  was tested on and never while a camera video device is open. The picture goes to the stick;
+  nothing of the picture is kept on the head unit.
 
 ## Upsides and downsides
 
@@ -348,4 +353,6 @@ Files in `third_party/aosp-af/`, `native/aosp44/`, `native/fx44.h` and `tests/co
 follow the Android Open Source Project, under the Apache License 2.0 (see each file's header).
 
 EQ Engine relies on [NEMESIS](https://github.com/xwtk/hmg_nemesis) by xwtk. The Gen5W community's
-work, including [HMG-API](https://github.com/Open-HMG/HMG-API), was background reading for it.
+work, including [HMG-API](https://github.com/Open-HMG/HMG-API), was background reading for it. The 48 kHz
+switch's second silent try and the keeper's clean stop are based on changes in
+[lemoyneiv](https://github.com/lemoyneiv)'s fork.

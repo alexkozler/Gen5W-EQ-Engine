@@ -39,7 +39,7 @@
 # Prints EQE_OK at the end when the action completed, or EQE_WAIT (then the reason) when a restart
 # was refused because another one is running or the last one was too recent.
 
-VER=0.8.5
+VER=0.8.6
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -1436,7 +1436,7 @@ keep_change() {
 # ignores a rate sent to a stream in standby), so that the music starts at the rate wanted with
 # no gap. Once per audio server and setting, IDLE_AFTER s after the audio server appeared, and
 # OTHER_QUIET s after another process last had the main link (it may take it back: a pause).
-# (after 0.8.5, from lemoyneiv's fork) When the silent track did not start the link (on their unit
+# (0.8.6, from lemoyneiv's fork) When the silent track did not start the link (on their unit
 # the factory software still held media back at a cold start), one more silent try IDLE_AFTER s
 # later, once per audio server; it spends a try like the first. Any other failure, or a second
 # one: the change is made when music plays, as before.
@@ -1576,7 +1576,7 @@ keep_check() {
     return 0
 }
 
-# (after 0.8.5, from lemoyneiv's fork) The keeper stopped (preun, the rescue stick): a track hold
+# (0.8.6, from lemoyneiv's fork) The keeper stopped (preun, the rescue stick): a track hold
 # under way ends with it, so Android points the held sessions' tracks at the current mix buffer
 # at once instead of when Hold.java reaches its time limit. The shell runs this once the command
 # it is in finishes. The pid file goes only while it is still this keeper's: a new keeper may
@@ -2981,14 +2981,16 @@ report_checks() {
         check NO "eqe_lab is not installed"
     fi
     # Screenshot to USB: the write-back's checks only (no device opened); a refusal names the
-    # kernel build's hash, which is what another car needs added to eqe_shot's list
-    if [ -x $SHOT_BIN ]; then
-        _c=$($SHOT_BIN --check 2>&1)
+    # kernel build's hash, which is what another car needs added to eqe_shot's list. Once the
+    # write-back is off on this unit (until EQ Engine is installed again), only that is said.
+    if [ -f $SHOT_OFF ]; then
+        check ? "screenshots by screencap: the write-back is off on this unit until EQ Engine is installed again: $(flat $(safe < $SHOT_OFF))"
+    elif [ -x $SHOT_BIN ]; then
+        _c=$($SHOT_BIN --check 2>&1 | safe)
         case "$_c" in
             *"checks passed"*) check ok "screenshots from the display's write-back: $(flat $_c)" ;;
             *) check ? "screenshots by screencap (Android Auto's picture squeezed): $(flat $_c)" ;;
         esac
-        [ -f $SHOT_OFF ] && check ? "screenshots: the write-back is off on this unit: $(flat $(cat $SHOT_OFF))"
     fi
     if [ -n "$_p" ] && [ -n "$RPT_AF" ]; then
         set -- $(main_out)
@@ -3853,7 +3855,8 @@ shot)
     # it, Android Auto's picture at its real size), else by Android's screencap (which squeezes
     # Android Auto's picture). eqe_shot refuses on a kernel build it was not tested on and while a
     # camera video device is open; after a write-back that wrote nothing or past its frame it is
-    # not used again on this unit (state/shot_wb_off). EQE_SHOT_HOW says which way, for the log.
+    # not used again on this unit until EQ Engine is installed again (state/shot_wb_off; an update clears
+    # the state folder). EQE_SHOT_HOW says which way, for the log.
     U=$2
     N=$3
     case "$N" in

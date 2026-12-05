@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.8.6
+
+All the changes from 0.8.5. Tested on the Ioniq 5 (260903) with Android Auto.
+
+### Screenshot to USB: Android Auto's picture squeezed
+
+- The problem, up to 0.8.5: Screenshot to USB used Android's screencap. Android Auto's picture is a video layer
+  whose buffer is 1088 rows high, of which the screen shows the middle 720; screencap draws the whole buffer into
+  the screen's 720 rows, so Android Auto's picture came out squeezed to about two thirds of its height.
+- The fix: Screenshot to USB first takes one frame from the display's own write-back, which copies the screen as
+  the display shows it, so Android Auto's picture is at its real size. A new helper, `eqe_shot`, does this. It
+  works only on a kernel build it was tested on (it compares a checksum of the kernel build; for now one, the US
+  Ioniq 5's on 260903: another car, even on 260903, uses it only once its build is added), and not while a camera
+  video device is open. The frame goes into memory of its own, which is checked for a frame that never came and
+  for a write past its end; after either, the write-back is not used on that head unit again until EQ Engine is
+  updated or installed again. Everywhere else, and whenever the write-back cannot take the picture, screencap
+  takes it as before.
+- The car report's checks say whether screenshots come from the write-back or from screencap, and name the kernel
+  build's checksum (the one another car would need added). Once the write-back is off on the head unit, they say
+  only that.
+
+### Expert: the Width slider
+
+- The problem, up to 0.8.5: Expert's Width was a short slider (150 dp) for a wide range, 4 to 0.1 octave, and it
+  jumped to where the finger landed, so a band's width could end up somewhere other than intended.
+- The fix: Width is a row like Frequency and Gain. Its value is the band's Q; − and + move it about 6 % along one
+  ladder of steps (a width between steps goes to the next one, and from there − undoes +; 0.707, 1 and 1.41 are on
+  it), and a tap on the value opens a field to type the Q (a Peak 0.27 to 14.4, a Low cut 0.5 to 2; the dialog
+  says the range). The car's number pad has no decimal point, so on the car a typed Q is a whole number; − and +
+  reach the values in between. A Peak's width in octaves is on the label's line. What the filter is sent is unchanged, so
+  saved curves sound the same.
+- Texts in all four languages: the Q dialog and its two messages are new, the slider's end labels are gone, and
+  French and Spanish "flattest" (a Low cut at Q 0.707) were reworded to read after "Width ·".
+- The Q and Frequency fields take a decimal comma as well as a point (French shows numbers with a comma).
+
+### 48 kHz output: a second silent try, and a clean stop (from lemoyneiv's fork, reworked)
+
+- When the silent track did not get the audio link running for the switch made while nothing plays (as at a car
+  start), the switch waited for the music. Now, if nothing plays yet, one more silent try comes 8 s later, once per
+  audio server.
+- A keeper stopped during a track hold now ends the hold first, and removes its pid file only while the file still
+  holds its own pid.
+- Tests: the TinyALSA stand-in paces its writes by a deadline per stream; the boot suite exits non-zero when a
+  test fails.
+
+### Other
+
+- The filter is still 0x32B (unchanged).
+
 ## 0.8.5
 
 All the changes from 0.8.4. Tested on the Ioniq 5 (260903) with Android Auto and CarPlay.
