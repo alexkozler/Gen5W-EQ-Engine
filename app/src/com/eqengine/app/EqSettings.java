@@ -261,6 +261,88 @@ final class EqSettings {
         return (int) Math.round(Math.round(hz / step) * step * 100);
     }
 
+    /*
+     * Expert's Width as Q (after 0.8.5: -/+ and a typed value instead of a slider). A peak keeps its bandwidth
+     * in 0.001 octave (the filter's settings), so its Q is shown to 0.01 below Q 3.95 and to 0.1 from there up,
+     * where those steps are coarser than 0.01 of Q; a Low cut keeps its Q x 1000, shown to 0.01 (0.001 when set
+     * finer, as 0.707).
+     */
+    /** The Q range a typed value is held to, as the dialog says it. */
+    static final String PEAK_Q_LO = "0.27", PEAK_Q_HI = "14.4", CUT_Q_LO = "0.5", CUT_Q_HI = "2";
+    /** -/+ on Width: about 6 % of Q a step (a 12th of an octave as a ratio). */
+    static final double Q_STEP = Math.pow(2, 1 / 12.0);
+
+    /** A peak's Q from its bandwidth in 0.001 octave (XDesign.q). */
+    static double peakQ(int bw) {
+        return XDesign.q(bw / 1000.0);
+    }
+
+    private static String qShown(double q) {
+        return String.format(Locale.US, q < 3.95 ? "%.2f" : "%.1f", q);
+    }
+
+    /** A band's Q as the card shows it, without "Q " (a peak or a Low cut). */
+    static String qText(int type, int w) {
+        if (type == X_LOW_CUT) return String.format(Locale.US, w % 10 == 0 ? "%.2f" : "%.3f", w / 1000.0);
+        return qShown(peakQ(w));
+    }
+
+    /** A peak's bandwidth (0.001 octave) for a Q: the nearest, or a neighbour that shows the same Q. */
+    static int peakBw(double q) {
+        double x = 1 / (2 * q);
+        double n = 2 / Math.log(2) * Math.log(x + Math.sqrt(x * x + 1));
+        int n0 = clamp((int) Math.round(n * 1000), X_BWMIN, X_BWMAX);
+        String want = qShown(q);
+        for (int d = 0; d <= 2; d++) {
+            int c = n0 + (d == 1 ? -1 : d == 2 ? 1 : 0);
+            if (c >= X_BWMIN && c <= X_BWMAX && qShown(peakQ(c)).equals(want)) return c;
+        }
+        return n0;
+    }
+
+    /**
+     * Width -/+: the width value (b[3]) moved to the next Q up (dir 1: a narrower peak, a sharper Low cut) or
+     * down (-1) on one ladder, 2^(k/12), so - undoes + and the ladder holds 0.5, 0.707 (a Low cut's flattest),
+     * 1, 1.41 (a one-octave peak) and 2. A Q between rungs (typed) goes to the next rung that way. At the end of
+     * the range it stays.
+     */
+    static int stepWidth(int type, int w, int dir) {
+        if (type != X_PEAK && type != X_LOW_CUT) return w;
+        double q = type == X_PEAK ? peakQ(w) : w / 1000.0;
+        double k = Math.log(q) / Math.log(Q_STEP);
+        long r = Math.round(k);
+        // a Q off the ladder goes to the next rung in that direction, not past it; within a fifth of a rung counts
+        // as on it (a peak's 0.001 octave steps put a rung's Q up to 0.5 % off near Q 14, a fifth of a rung is 1.2 %)
+        if (Math.abs(k - r) > 0.2 && (dir > 0 ? r > k : r < k)) r -= dir;
+        double t = Math.pow(Q_STEP, r + dir);
+        int n;
+        if (type == X_PEAK) {
+            n = peakBw(t);
+            if (n == w) n = w - dir;
+            return clamp(n, X_BWMIN, X_BWMAX);
+        }
+        n = (int) Math.round(t * 1000);
+        if (n != X_Q_DEFAULT) n = Math.round(n / 10f) * 10;
+        if (n == w) n = w + 10 * dir;
+        return clamp(n, X_QMIN, X_QMAX);
+    }
+
+    /**
+     * The width value for a typed Q, or -1 outside the range the dialog gives: PEAK_Q_LO .. PEAK_Q_HI for a peak,
+     * CUT_Q_LO .. CUT_Q_HI for a Low cut (each as written there: 0.265 shows as 0.27, 14.44 as 14.4).
+     */
+    static int widthOfQ(int type, double q) {
+        if (type == X_PEAK) {
+            double lo = Double.parseDouble(PEAK_Q_LO) - 0.005, hi = Double.parseDouble(PEAK_Q_HI) + 0.05;
+            return q >= lo && q < hi ? peakBw(q) : -1;
+        }
+        if (type == X_LOW_CUT) {
+            double lo = Double.parseDouble(CUT_Q_LO) - 0.0005, hi = Double.parseDouble(CUT_Q_HI) + 0.0005;
+            return q >= lo && q < hi ? clamp((int) Math.round(q * 1000), X_QMIN, X_QMAX) : -1;
+        }
+        return -1;
+    }
+
     static String xbText(ArrayList<int[]> list) {
         StringBuilder sb = new StringBuilder();
         for (int[] b : list) {

@@ -46,7 +46,7 @@ import java.util.Locale;
  * write never holds up a slider. Every change is saved as soon as it is made.
  */
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
-        CarView.Listener, HSlider.Listener, XPanel.Listener, WSlider.Listener, LoudGraph.Listener {
+        CarView.Listener, HSlider.Listener, XPanel.Listener, LoudGraph.Listener {
     static final String VERSION = "0.8.5";
     private static final String ACT = "sh /data/eqengine/bin/act.sh";
     private static final String STATE = BootStatus.STATE_DIR;
@@ -129,10 +129,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private LiveLayer liveX;
     private View easyBody, expertBody, bandRows;
     private Ui.Seg modeSeg;
-    private TextView bandTitle, bandPrev, bandNext, bandEmpty, freqValue, gainValue, widthValue, widthNote;
-    private TextView freqMinus, freqPlus, gainMinus, gainPlus;
+    private TextView bandTitle, bandPrev, bandNext, bandEmpty, freqValue, gainValue, widthValue, widthLabel, widthHint;
+    private TextView freqMinus, freqPlus, gainMinus, gainPlus, widthMinus, widthPlus;
     private final TextView[] typeChips = new TextView[4];
-    private WSlider widthSlider;
     // 0.7.8: the band's channel (a chip in the title row: L+R, Mid, Side), and the Position page's stereo rows
     private TextView chChip, stereoValue, monoValue, widthOffChip;
     private final TextView[] monoChips = new TextView[EqSettings.MONO_CHOICES.length];
@@ -969,28 +968,22 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gainPlus.setEnabled(!cut);
         gainMinus.setAlpha(cut ? 0.4f : 1f);
         gainPlus.setAlpha(cut ? 0.4f : 1f);
-        // a shelf's slope is fixed: no slider, so the text has the whole row
-        widthSlider.setVisibility(b[0] == EqSettings.X_PEAK || cut ? View.VISIBLE : View.GONE);
-        if (b[0] == EqSettings.X_PEAK) {
-            double bw = b[3] / 1000.0;
-            setText(widthValue, L.num(String.format(Locale.US, "Q %.1f", XDesign.q(bw))));
-            setText(widthNote, L.s(R.string.xp_width_octave, String.format(Locale.US, "%.2f", bw)));
-            widthSlider.set(widthPos(bw), true, L.s(R.string.xp_wide), L.s(R.string.xp_narrow));
-        } else if (cut) {
-            setText(widthValue, L.num(String.format(Locale.US, "Q %.2f", b[3] / 1000.0)));
-            setText(widthNote, b[3] == 707 ? L.s(R.string.xp_width_flattest) : "");
-            widthSlider.set(Math.round((b[3] - EqSettings.X_QMIN) * 1000f / (EqSettings.X_QMAX - EqSettings.X_QMIN)), true,
-                    L.s(R.string.xp_gentle), L.s(R.string.xp_peaked));
-        } else {
+        // Width as Q, with -/+ and typed like the frequency (after 0.8.5; it was a slider); a shelf's slope is
+        // fixed: no -/+, so the text has the whole row
+        boolean shelf = b[0] != EqSettings.X_PEAK && !cut;
+        widthMinus.setVisibility(shelf ? View.GONE : View.VISIBLE);
+        widthPlus.setVisibility(shelf ? View.GONE : View.VISIBLE);
+        if (shelf) {
+            setText(widthLabel, L.s(R.string.xp_width));
             setText(widthValue, L.s(R.string.xp_width_fixed));
-            setText(widthNote, L.s(R.string.xp_width_fixed_note));
-            widthSlider.set(0, false, "", "");
+            setText(widthHint, L.s(R.string.xp_width_fixed_note));
+        } else {
+            String more = cut ? (b[3] == EqSettings.X_Q_DEFAULT ? L.s(R.string.xp_width_flattest) : null)
+                    : L.s(R.string.xp_width_octave, String.format(Locale.US, "%.2f", b[3] / 1000.0));
+            setText(widthLabel, more == null ? L.s(R.string.xp_width) : L.s(R.string.xp_width) + " · " + more);
+            setText(widthValue, L.num("Q " + EqSettings.qText(b[0], b[3])));
+            setText(widthHint, L.s(R.string.xp_frequency_hint));
         }
-    }
-
-    /** A peak's bandwidth (octaves) on the Width slider: 4 octaves at the left, 0.1 at the right. */
-    private static int widthPos(double bw) {
-        return (int) Math.round((Math.log(4.0) - Math.log(bw)) / (Math.log(4.0) - Math.log(0.1)) * 1000);
     }
 
     /** A change to the selected band: made, put in range, played, and on the Undo list once done. */
@@ -1046,19 +1039,50 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
     }
 
-    // WSlider.Listener: the selected band's width
-    public void onWidth(int pos, boolean done) {
+    /** Width -/+: the band's Q about 6 % up (a narrower peak, a sharper Low cut) or down. */
+    private void stepBandWidth(int dir) {
         int[] b = s.sel();
         if (b == null || (b[0] != EqSettings.X_PEAK && b[0] != EqSettings.X_LOW_CUT)) return;
+        int w = EqSettings.stepWidth(b[0], b[3], dir);
+        if (w == b[3]) return;
         beginEdit();
         b = b.clone();
-        if (b[0] == EqSettings.X_PEAK) {
-            double bw = 4.0 * Math.pow(0.1 / 4.0, pos / 1000.0);
-            b[3] = (int) Math.round(bw * 1000);
-        } else {
-            b[3] = Math.round(EqSettings.X_QMIN + pos / 1000f * (EqSettings.X_QMAX - EqSettings.X_QMIN));
-        }
-        editBand("band width", done, b);
+        b[3] = w;
+        editBand("band width", true, b);
+    }
+
+    /** Width typed as Q, held to the range the dialog gives (a peak 0.27 to 14.4, a Low cut 0.5 to 2). */
+    private void typeBandWidth() {
+        final int[] b = s.sel();
+        if (b == null || (b[0] != EqSettings.X_PEAK && b[0] != EqSettings.X_LOW_CUT)) return;
+        final boolean peak = b[0] == EqSettings.X_PEAK;
+        final String lo = peak ? EqSettings.PEAK_Q_LO : EqSettings.CUT_Q_LO;
+        final String hi = peak ? EqSettings.PEAK_Q_HI : EqSettings.CUT_Q_HI;
+        overlay.prompt(L.s(R.string.xp_width), L.s(R.string.dlg_q_body, lo, hi), L.num(EqSettings.qText(b[0], b[3])),
+                L.s(R.string.dlg_frequency_set), new Overlay.Answer() {
+            public void answer(String text) {
+                String t = text.trim();
+                if (t.length() > 0 && (t.charAt(0) == 'Q' || t.charAt(0) == 'q')) t = t.substring(1).trim();
+                double q;
+                try {
+                    q = Double.parseDouble(t.replace(',', '.'));
+                } catch (NumberFormatException e) {
+                    overlay.show(L.s(R.string.msg_not_a_q, text), Overlay.WARN);
+                    return;
+                }
+                int[] c = s.sel();
+                if (c == null || c[0] != b[0]) return;
+                int w = EqSettings.widthOfQ(c[0], q);
+                if (w < 0) {
+                    overlay.show(L.s(R.string.msg_q_range, lo, hi), Overlay.WARN);
+                    return;
+                }
+                beginEdit();
+                c = c.clone();
+                c[3] = w;
+                editBand("band width typed", true, c);
+            }
+        });
     }
 
     private void stepBand(int dir) {
@@ -1120,7 +1144,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                     overlay.show(L.s(R.string.msg_not_a_frequency, text), Overlay.WARN);
                     return;
                 }
-                if (hz < 20 || hz > 20000) {
+                if (!(hz >= 20 && hz <= 20000)) {
                     overlay.show(L.s(R.string.msg_frequency_range), Overlay.WARN);
                     return;
                 }
@@ -3542,31 +3566,27 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         gainMinus = gv[1];
         gainPlus = gv[2];
         rows.addView(new View(this), lp(1, 0, 1f));
-        // row 5: Width, its value, and the slider
-        LinearLayout r5 = new FitRow(this);
-        r5.setOrientation(LinearLayout.HORIZONTAL);
-        r5.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout wl = new LinearLayout(this);
-        wl.setOrientation(LinearLayout.VERTICAL);
-        wl.addView(Ui.text(this, L.s(R.string.xp_width), 15, Ui.ON_SURFACE_VAR, false));
-        LinearLayout wv = new LinearLayout(this);
-        wv.setOrientation(LinearLayout.HORIZONTAL);
-        wv.setGravity(Gravity.BOTTOM);
-        widthValue = Ui.text(this, "", 22, Ui.ON_SURFACE, true);
-        wv.addView(widthValue);
-        widthValue.setSingleLine(true);
-        widthNote = Ui.text(this, "", 13, Ui.ON_SURFACE_VAR, false);
-        widthNote.setSingleLine(true);
-        widthNote.setPadding(dp(10), 0, 0, dp(2));
-        wv.addView(widthNote);
-        LinearLayout.LayoutParams wvl = lp(WRAP, WRAP, 0);
-        wvl.setMargins(0, dp(4), 0, 0);
-        wl.addView(wv, wvl);
-        r5.addView(wl, lp(0, WRAP, 1f));
-        widthSlider = new WSlider(this);
-        widthSlider.setListener(this);
-        r5.addView(widthSlider, lp(dp(150), dp(51), 0));
-        rows.addView(r5, lp(MATCH, dp(51), 0));
+        // row 5: Width (as Q), its value, - and + (after 0.8.5; it was a slider)
+        TextView[] wv = new TextView[5];
+        rows.addView(valueRow(L.s(R.string.xp_width), L.s(R.string.xp_frequency_hint), wv, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepBandWidth(-1);
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View v) {
+                stepBandWidth(1);
+            }
+        }), lp(MATCH, dp(46), 0));
+        widthValue = wv[0];
+        widthMinus = wv[1];
+        widthPlus = wv[2];
+        widthLabel = wv[3];
+        widthHint = wv[4];
+        widthValue.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                typeBandWidth();
+            }
+        });
         below.addView(rows, new FrameLayout.LayoutParams(MATCH, MATCH));
         bandRows = rows;
         bandEmpty = Ui.text(this, L.s(R.string.xp_empty), 17, Ui.ON_SURFACE_VAR, false);
@@ -3605,21 +3625,27 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         return w;
     }
 
-    /** A band card row: the label, the value (and a hint), and - / + on the right. out = {value, -, +}. */
+    /**
+     * A band card row: the label, the value (and a hint), and - / + on the right. out = {value, -, +}, and when it
+     * has room for them, the label and the hint (null without one).
+     */
     private LinearLayout valueRow(String label, String hint, TextView[] out, View.OnClickListener minus, View.OnClickListener plus) {
         LinearLayout r = new FitRow(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.addView(Ui.text(this, label, 15, Ui.ON_SURFACE_VAR, false));
+        TextView lt = Ui.text(this, label, 15, Ui.ON_SURFACE_VAR, false);
+        lt.setSingleLine(true);
+        l.addView(lt);
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.HORIZONTAL);
         v.setGravity(Gravity.BOTTOM);
         TextView val = Ui.text(this, "", 22, Ui.ON_SURFACE, true);
         v.addView(val);
+        TextView ht = null;
         if (hint != null) {
-            TextView ht = Ui.text(this, hint, 13, Ui.ON_SURFACE_VAR, false);
+            ht = Ui.text(this, hint, 13, Ui.ON_SURFACE_VAR, false);
             ht.setSingleLine(true);
             ht.setPadding(dp(10), 0, 0, dp(2));
             v.addView(ht);
@@ -3636,6 +3662,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         out[0] = val;
         out[1] = m;
         out[2] = p;
+        if (out.length > 4) {
+            out[3] = lt;
+            out[4] = ht;
+        }
         return r;
     }
 

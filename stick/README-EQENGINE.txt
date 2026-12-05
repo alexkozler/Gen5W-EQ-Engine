@@ -92,7 +92,8 @@ Pages (rail on the left)
   frequency and up or down for its gain. The card on the right holds the
   selected band: the arrows step through the bands; type (Peak, Low shelf,
   High shelf, Low cut); frequency (-/+, or tap the value to type it); gain
-  (-/+); width (a peak's bandwidth, shown as Q and octaves; a low cut's Q).
+  (-/+); width (a peak's bandwidth, shown as Q and octaves; a low cut's Q;
+  -/+, or tap the value to type the Q).
   + Add band and Delete band are at the bottom right.
   - Each dot shows its own band's gain; the orange line is all the bands
     added together, which is what you hear. Bands may overlap: where they

@@ -36,13 +36,9 @@
     <string name="xp_gain_none">ninguna (corte)</string>
     <string name="xp_width">Ancho</string>
     <string name="xp_width_octave">%1$s octavas</string>
-    <string name="xp_width_flattest">el más plano</string>
+    <string name="xp_width_flattest">respuesta plana</string>
     <string name="xp_width_fixed">Pendiente fija</string>
     <string name="xp_width_fixed_note">como en el modo Fácil</string>
-    <string name="xp_wide">ancho</string>
-    <string name="xp_narrow">angosto</string>
-    <string name="xp_gentle">suave</string>
-    <string name="xp_peaked">con pico</string>
 
     <!-- ==== Positional Sound page -->
     <string name="pos_title">Sonido posicional</string>
@@ -322,6 +318,7 @@
     <string name="dlg_expert_copy">Copiar EQ Fácil</string>
     <string name="dlg_frequency_body">En Hz, de 20 a 20000.</string>
     <string name="dlg_frequency_set">Aplicar</string>
+    <string name="dlg_q_body">Q, de %1$s a %2$s.</string>
     <string name="dlg_curves_body">«Guardar curvas» copia Perfil 1 a 4 en la carpeta EQENGINE_CURVES de la memoria USB, para conservarlas o compartirlas con otros propietarios. «Cargar curvas» pone las curvas de la memoria USB en Perfil 1 a 4 y reemplaza lo que haya; una ranura sin curva en la memoria USB queda como está.</string>
     <string name="dlg_curves_load">Cargar curvas</string>
     <string name="dlg_curves_save">Guardar curvas</string>
@@ -406,6 +403,8 @@
     <string name="msg_band_ms_later">Las bandas en Mid o Side funcionan desde el próximo arranque (el filtro en uso es el de la versión anterior); hasta entonces esta banda suena en ambos lados.</string>
     <string name="msg_not_a_frequency">\"%1$s\" no es una frecuencia.</string>
     <string name="msg_frequency_range">La frecuencia debe estar entre 20 y 20000 Hz.</string>
+    <string name="msg_not_a_q">\"%1$s\" no es un valor de Q.</string>
+    <string name="msg_q_range">El valor de Q debe estar entre %1$s y %2$s.</string>
     <string name="msg_bands_full">El modo Experto tiene %1$s bandas como máximo. Borre una para agregar otra.</string>
     <string name="msg_curves_saved">Curvas guardadas en la memoria USB.</string>
     <string name="msg_curves_loaded">Curvas cargadas de la memoria USB.</string>

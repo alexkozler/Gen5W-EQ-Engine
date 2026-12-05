@@ -35,13 +35,9 @@
     <string name="xp_gain_none">aucun (coupe-bas)</string>
     <string name="xp_width">Largeur</string>
     <string name="xp_width_octave">%1$s oct.</string>
-    <string name="xp_width_flattest">le plus plat</string>
+    <string name="xp_width_flattest">réponse plate</string>
     <string name="xp_width_fixed">Pente fixe</string>
     <string name="xp_width_fixed_note">comme en mode Simple</string>
-    <string name="xp_wide">large</string>
-    <string name="xp_narrow">étroit</string>
-    <string name="xp_gentle">doux</string>
-    <string name="xp_peaked">pointu</string>
 
     <!-- ==== Positional Sound page -->
     <string name="pos_title">Position du son</string>
@@ -321,6 +317,7 @@
     <string name="dlg_expert_copy">Copier l\'EQ Simple</string>
     <string name="dlg_frequency_body">En Hz, de 20 à 20000.</string>
     <string name="dlg_frequency_set">Définir</string>
+    <string name="dlg_q_body">Q, de %1$s à %2$s.</string>
     <string name="dlg_curves_body">« Copier sur la clé » place Perso 1 à 4 dans le dossier EQENGINE_CURVES de la clé, pour les garder ou les partager avec d\'autres propriétaires. « Charger depuis la clé » met les courbes de la clé dans Perso 1 à 4, à la place de ce qui s\'y trouve; un emplacement sans courbe sur la clé reste tel quel.</string>
     <string name="dlg_curves_load">Charger depuis la clé</string>
     <string name="dlg_curves_save">Copier sur la clé</string>
@@ -405,6 +402,8 @@
     <string name="msg_band_ms_later">Les bandes réglées sur Centre ou Côtés agiront au prochain démarrage du véhicule (le filtre actif est celui de la version précédente); d\'ici là, cette bande agit à gauche et à droite.</string>
     <string name="msg_not_a_frequency">« %1$s » n\'est pas une fréquence.</string>
     <string name="msg_frequency_range">La fréquence doit être entre 20 et 20000 Hz.</string>
+    <string name="msg_not_a_q">« %1$s » n\'est pas une valeur de Q.</string>
+    <string name="msg_q_range">Le Q doit être entre %1$s et %2$s.</string>
     <string name="msg_bands_full">Le mode Expert accepte %1$s bandes au plus. Supprimez-en une pour en ajouter une autre.</string>
     <string name="msg_curves_saved">Courbes copiées sur la clé.</string>
     <string name="msg_curves_loaded">Courbes chargées de la clé.</string>

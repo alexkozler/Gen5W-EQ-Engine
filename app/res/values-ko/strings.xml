@@ -37,10 +37,6 @@
     <string name="xp_width_flattest">가장 평탄</string>
     <string name="xp_width_fixed">기울기 고정</string>
     <string name="xp_width_fixed_note">간편 페이지와 동일</string>
-    <string name="xp_wide">넓게</string>
-    <string name="xp_narrow">좁게</string>
-    <string name="xp_gentle">완만하게</string>
-    <string name="xp_peaked">뾰족하게</string>
 
     <!-- Positional Sound page -->
     <string name="pos_title">음상 위치</string>
@@ -320,6 +316,7 @@
     <string name="dlg_expert_copy">간편 EQ 복사</string>
     <string name="dlg_frequency_body">Hz 단위, 20~20000.</string>
     <string name="dlg_frequency_set">적용</string>
+    <string name="dlg_q_body">Q 값, %1$s~%2$s.</string>
     <string name="dlg_curves_body">저장하면 사용자 1~4가 USB 메모리의 EQENGINE_CURVES 폴더에 복사되어, 보관하거나 다른 차주와 공유할 수 있습니다. 불러오면 USB 메모리의 커브가 사용자 1~4에 들어가고 기존 내용은 덮어써집니다. USB 메모리에 커브가 없는 슬롯은 그대로 유지됩니다.</string>
     <string name="dlg_curves_load">USB에서 불러오기</string>
     <string name="dlg_curves_save">USB 메모리에 저장</string>
@@ -404,6 +401,8 @@
     <string name="msg_band_ms_later">미드나 사이드 밴드는 다음 시동부터 적용됩니다(지금 작동 중인 필터는 이전 버전입니다). 그때까지 이 밴드는 양쪽 모두에 적용됩니다.</string>
     <string name="msg_not_a_frequency">올바른 주파수가 아닙니다: \"%1$s\"</string>
     <string name="msg_frequency_range">주파수는 20~20000 Hz여야 합니다.</string>
+    <string name="msg_not_a_q">올바른 Q 값이 아닙니다: \"%1$s\"</string>
+    <string name="msg_q_range">Q 값은 %1$s~%2$s 사이여야 합니다.</string>
     <string name="msg_bands_full">전문가 모드의 밴드는 최대 %1$s개입니다. 추가하려면 먼저 하나를 삭제하세요.</string>
     <string name="msg_curves_saved">커브를 USB 메모리에 저장했습니다.</string>
     <string name="msg_curves_loaded">USB 메모리에서 커브를 불러왔습니다.</string>

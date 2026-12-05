@@ -169,7 +169,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
         preamp = s.preamp;
         eqOn = s.eqOn;
         ArrayList<int[]> nb = EqSettings.copyBands(s.xb);
-        // 0.7.6: a change to one band (its width slider, a -/+ button) works out only that band's
+        // 0.7.6: a change to one band (a -/+ button, a typed value) works out only that band's
         // curve again, as a drag does; anything more (bands added, removed, sorted) all of them
         int changed = -1, nchanged = 0;
         if (nb.size() == bands.size() && bandDb.length == nb.size()) {

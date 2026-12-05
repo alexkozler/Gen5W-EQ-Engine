@@ -63,27 +63,22 @@
     <string name="xp_empty">No bands yet. Add one with + Add band below; each band is a dot on the curve to drag.</string>
     <!-- row label (15 sp), up to about 25 letters; also the title of the dialog in which it is typed -->
     <string name="xp_frequency">Frequency</string>
-    <!-- small hint (13 sp) after the value (for example 12.50 kHz), about 14 letters -->
+    <!-- small hint (13 sp) after the value (for example 12.50 kHz, or the Width's Q 4.32), about 14 letters -->
     <string name="xp_frequency_hint">tap to type</string>
     <string name="xp_gain">Gain</string>
     <!-- in place of the gain of a Low cut band, which has none; large (22 sp bold), about 17 letters -->
     <string name="xp_gain_none">none (a cut)</string>
-    <!-- row label: the band's width -->
+    <!-- row label: the band's width (shown as Q); also the title of the dialog in which the Q is typed -->
     <string name="xp_width">Width</string>
-    <!-- small note (13 sp) after the width's Q, about 16 letters -->
-    <string name="xp_width_octave">%1$s octave</string>
-    <!-- small note (13 sp) at a Low cut's flattest Q, about 14 letters -->
+    <!-- on the row label's line, after xp_width and " · " (15 sp): a Peak's width in octaves, about 16 letters -->
+    <string name="xp_width_octave">%1$s octaves</string>
+    <!-- on the row label's line, after xp_width and " · " (15 sp), at a Low cut's flattest Q (0.707), about 14
+         letters -->
     <string name="xp_width_flattest">flattest</string>
     <!-- a shelf: its width cannot be set. Large (22 sp bold), about 14 letters, then the small note (13 sp), about 22
          letters, on one line -->
     <string name="xp_width_fixed">Fixed slope</string>
     <string name="xp_width_fixed_note">as on the Easy page</string>
-    <!-- at the two ends under the width slider (12 dp letters, 150 dp together): a peak from wide to narrow, a Low cut
-         from gentle to peaked; about 9 letters each -->
-    <string name="xp_wide">wide</string>
-    <string name="xp_narrow">narrow</string>
-    <string name="xp_gentle">gentle</string>
-    <string name="xp_peaked">peaked</string>
 
     <!-- ==== Positional Sound page (rail: Position). The card on the right is 487 dp wide inside and full in height: each
          text one line. -->
@@ -486,9 +481,13 @@
     <string name="dlg_expert_body">Expert mode is a parametric EQ: up to 20 bands, each with its own frequency, gain and width, for curves the 10 sliders cannot follow. Copy your Easy EQ to start from it: its 10 bands become 10 bands here, with the same sound. The Easy EQ keeps its own settings; switch back at any time.</string>
     <string name="dlg_expert_flat">Start flat</string>
     <string name="dlg_expert_copy">Copy Easy EQ</string>
-    <!-- the dialog's title is xp_frequency; then a field for the number -->
+    <!-- the dialog's title is xp_frequency; then a field for the number. dlg_frequency_set: its button (also the
+         Width dialog's) -->
     <string name="dlg_frequency_body">In Hz, 20 to 20000.</string>
     <string name="dlg_frequency_set">Set</string>
+    <!-- the dialog's title is xp_width and its button dlg_frequency_set; then a field for the band's Q. %1$s and
+         %2$s: the lowest and highest Q it takes (0.27 and 14.4 for a Peak, 0.5 and 2 for a Low cut) -->
+    <string name="dlg_q_body">Q, %1$s to %2$s.</string>
     <!-- the dialog's title is eq_curves; its buttons are dlg_curves_load and dlg_curves_save -->
     <string name="dlg_curves_body">Save copies User 1 to 4 to the stick\'s EQENGINE_CURVES folder, to keep them or to share them with other owners. Load puts the stick\'s curves into User 1 to 4, replacing what is there; a slot the stick has no curve for is left as it is.</string>
     <string name="dlg_curves_load">Load from stick</string>
@@ -595,6 +594,10 @@
     <!-- %1$s: what was typed -->
     <string name="msg_not_a_frequency">\"%1$s\" is not a frequency.</string>
     <string name="msg_frequency_range">The frequency must be between 20 and 20000 Hz.</string>
+    <!-- %1$s: what was typed for the Width (Q) -->
+    <string name="msg_not_a_q">\"%1$s\" is not a Q value.</string>
+    <!-- %1$s and %2$s: as in dlg_q_body -->
+    <string name="msg_q_range">Q must be between %1$s and %2$s.</string>
     <!-- %1$s: 20 -->
     <string name="msg_bands_full">Expert mode has %1$s bands at most. Delete one to add another.</string>
     <string name="msg_curves_saved">Curves saved to the stick.</string>
