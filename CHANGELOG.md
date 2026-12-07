@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.8.7
+
+All the changes from 0.8.6. Tested on the Ioniq 5 (260903) with Android Auto and wireless CarPlay.
+
+### Expert: a typed Q or frequency could only be a whole number on the car
+
+- The problem, in 0.8.6: the fields for typing a band's Q and frequency asked for a number keyboard, and the car
+  shows a phone-style number pad for them (0 to 9, * and #) with no decimal point, so a Q such as 1.41 or 0.707, or a
+  frequency such as 62.5 Hz, could not be typed: only a whole number, then − and +.
+- The fix: both fields ask for the car's text keyboard instead (without suggestions), which has a point. The fields
+  still take only digits, a point and a comma.
+
+### Expert: only the number could be tapped to type it
+
+- The problem, in 0.8.6: to type a band's frequency or Q, the number itself had to be tapped; a tap on its name or on
+  "tap to type" did nothing.
+- The fix: the name, the number and "tap to type" are one tap area, the row's height up to the − button, and they
+  turn blue while it is pressed. A shelf's width cannot be typed, so its row is not one.
+
+### Expert: the keyboard covered the typing dialog's buttons
+
+- The problem, in 0.8.6: the dialog for typing a frequency or a Q had its Cancel and Set buttons under the field, and
+  the car's keyboard covered them.
+- The fix: the buttons are on the field's row. The dialog opens in the middle of the screen and slides up above the
+  keyboard when it comes up; the page behind it stays as it is. Where a keyboard leaves too little room for the whole
+  dialog, its field and buttons stay above the keyboard.
+
+### Korean texts that read wrongly
+
+- The problem, in 0.8.6: 피크 meant both a filter shape and a level peak; on the Loudness page 낮음, next to 저음
+  (bass), read as "low sound" rather than a low car volume; 오디오 기록 read like a recording of the sound itself; and
+  오디오 변환기 read like a hardware device.
+- The fix: Korean wording from a native speaker's suggestions
+  ([issue 5](https://github.com/alexkozler/Gen5W-EQ-Engine/issues/5)): 피킹 and 쉘빙 for the filter shapes (Easy's
+  chips and messages, Expert's band types and the Loudness page), 작은 음량 and 보통 음량 on the Loudness page, 오디오
+  로그 기록 for the audio trace, 샘플레이트 변환 for the converter's setting, 실시간 보기 for the EQ page's Live switch,
+  and smaller changes on the Settings, Status and Diagnostics pages.
+
+### Loudness: error lines in the factory audio service's log
+
+- The problem, in 0.8.6: with Loudness on, the volume check every 5 s asked the factory audio service which stream
+  plays and that stream's volume. While no source plays, the service answers both with an error line in Android's
+  log: two lines every 5 s (seen in a Kia K5's car report).
+- The fix: no volume is asked for while no source plays, and while the factory service's volume callbacks come the
+  check runs every 30 s (every 5 s while the Loudness page or the EQ page's live view is shown). One line every 30 s
+  is left, from the question which stream plays. The lift still follows the knob within a fraction of a second.
+
+### Car report: "md5 missing" for another audio driver
+
+- The problem, in 0.8.6: on a head unit whose audio driver has another file name (a Kia K5's), the report's driver
+  check said "md5 missing".
+- The fix: it says the tested car's driver file is not on the unit and names the one it found.
+
+### Other
+
+- The filter is still 0x32B (unchanged).
+- The package's description has a one-line "What's new" for NEMESIS Package Manager (NEMESIS 1.17.2 and later show
+  it). The build checks that each version has its own.
+- README: a 2020 Kia K5 (DL3) with KRELL audio in Verified vehicles.
+
 ## 0.8.6
 
 All the changes from 0.8.5. Tested on the Ioniq 5 (260903) with Android Auto.

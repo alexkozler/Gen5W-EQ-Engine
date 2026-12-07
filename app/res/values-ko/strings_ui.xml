@@ -10,8 +10,8 @@
     <!-- EQ page -->
     <string name="eqp_preamp">프리앰프</string>
     <string name="eqp_auto">자동</string>
-    <string name="eqp_peak">피크</string>
-    <string name="eqp_shelf">셸프</string>
+    <string name="eqp_peak">피킹</string>
+    <string name="eqp_shelf">쉘빙</string>
     <string name="xpanel_mid">미드</string>
     <string name="xpanel_side">사이드</string>
 
@@ -28,8 +28,8 @@
     <string name="lgraph_volume">차량 음량 →</string>
     <string name="lgraph_treble">고음</string>
     <string name="lgraph_bass">저음</string>
-    <string name="lgraph_low">낮음 ≤ %1$s</string>
-    <string name="lgraph_normal">보통 ≥ %1$s</string>
+    <string name="lgraph_low">작은 음량 ≤ %1$s</string>
+    <string name="lgraph_normal">보통 음량 ≥ %1$s</string>
 
     <!-- EQ page: the output meter -->
     <string name="live_silent">무음</string>

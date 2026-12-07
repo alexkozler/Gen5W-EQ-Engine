@@ -1024,6 +1024,15 @@ mkdir -p $T/usbfx2; run report $T/usbfx2 $T/app 1
 RFX2=$(ls $T/usbfx2/EQENGINE/report_*.txt 2>/dev/null | head -n1)
 ok "report: a list not laid over and not the stock one: its own md5, not the last mount point" "grep -q \"NO    effects list: md5 $EFXMD5, not the one EQ Engine was built for (4d98c1b38bd1d9eaf929d9b616c0d118)\" \"$RFX2\""
 rm -f $T/system/etc/audio_effects.conf $T/proc/mounts.keep
+echo "   0.8.7: a unit on another platform: the report names the audio driver it has"
+[ -f $T/system/lib/hw/audio.primary.tcc803x.so ] && mv $T/system/lib/hw/audio.primary.tcc803x.so $T/hal.keep
+echo "a stand-in" > $T/system/lib/hw/audio.primary.tcc897x.so
+echo "a stand-in" > $T/system/lib/hw/audio.primary.default.so
+mkdir -p $T/usbhal; run report $T/usbhal $T/app 1
+RFH=$(ls $T/usbhal/EQENGINE/report_*.txt 2>/dev/null | head -n1)
+ok "report: another platform's audio driver is named, not \"md5 missing\" (0.8.7)" "grep -q \"?     audio driver: not the tested car's (audio.primary.tcc803x.so is not on this unit; found: audio.primary.tcc897x.so); the driver watch will not start\" \"$RFH\" && ! grep -q 'md5 missing' \"$RFH\""
+rm -f $T/system/lib/hw/audio.primary.tcc897x.so $T/system/lib/hw/audio.primary.default.so
+[ -f $T/hal.keep ] && mv $T/hal.keep $T/system/lib/hw/audio.primary.tcc803x.so
 echo "   after 0.7.6: the report scans into a file of its own, keeps why EQ on CarPlay turned itself off, and says when the stick is full"
 echo "mix 0xKEEPER" > $T/data/eqengine/state/af.txt
 printf 'id=a-1\nwhen=12:00\nwhy=it could not load the factory CarPlay library\n' > $T/data/eqengine/state/cpw_failed
@@ -1210,6 +1219,10 @@ ok "the car's scripts call no program the car lacks (printf, grep, sed, head and
 # though the PC's shells strip the "[": the report's property list was mostly empty on the car
 BRACKET=$(grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(#|##|%|%%)\[\}' $R/pkg/bin/*.sh $R/pkg/scripts/*.sh $R/rescue/*.sh)
 ok "the car's scripts strip no unclosed '[' in a \${x#...} pattern (it does nothing on the car's mksh)" "[ -z \"\$BRACKET\" ] || { echo \"\$BRACKET\" > $T/out.txt; false; }"
+# (0.8.7) an unquoted ? is a file name pattern: the report runs from /, and where / has two
+# one-character names (Android 4.4 has /d; a build container /b and /w) check ? "..." lost its text
+QMARK=$(grep -nE "(^|[;&|({[:space:]])check[[:space:]]+\?([[:space:]]|\$)" $R/pkg/bin/*.sh $R/pkg/scripts/*.sh $R/rescue/*.sh | grep -vE "^[^:]+:[0-9]+:[[:space:]]*#")
+ok "the report's checks quote their '?' (a bare ? is a file name pattern)" "[ -z \"\$QMARK\" ] || { echo \"\$QMARK\" > $T/out.txt; false; }"
 
 echo "== converter choice without a restart (conv) under $SH"
 setup; vhqsetup good map

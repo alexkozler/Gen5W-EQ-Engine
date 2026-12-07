@@ -6,7 +6,7 @@
     <string name="eq_title">이퀄라이저</string>
     <string name="eq_easy">간편</string>
     <string name="eq_expert">전문가</string>
-    <string name="eq_live">실시간</string>
+    <string name="eq_live">실시간 보기</string>
     <string name="eq_guard">클립 가드</string>
     <string name="eq_switch">EQ</string>
     <string name="eq_sub_off">EQ 꺼짐</string>
@@ -74,13 +74,13 @@
     <string name="loud_now_treble">고음 %1$s</string>
     <string name="loud_now_off">꺼짐</string>
     <string name="loud_next_start">다음 시동부터</string>
-    <string name="loud_low">낮음</string>
-    <string name="loud_normal">보통</string>
+    <string name="loud_low">작은 음량</string>
+    <string name="loud_normal">보통 음량</string>
     <string name="loud_strength">보정 강도</string>
     <string name="loud_bass">저음</string>
     <string name="loud_treble">고음</string>
-    <string name="loud_shelf_below">%1$s 아래 셸프</string>
-    <string name="loud_shelf_above">%1$s 위 셸프</string>
+    <string name="loud_shelf_below">%1$s 아래 쉘빙</string>
+    <string name="loud_shelf_above">%1$s 위 쉘빙</string>
     <string name="loud_headroom">헤드룸</string>
     <string name="loud_head_follow">현재 보정량만큼 프리앰프를 낮춥니다</string>
 
@@ -93,7 +93,7 @@
     <string name="set_eq">이퀄라이저</string>
     <string name="set_eq_sub">꺼도 라우드니스와 음상 위치는 계속 적용됩니다</string>
     <string name="set_guard">클립 가드</string>
-    <string name="set_guard_sub">부스트로 풀 스케일을 넘는 피크를 잡아 줍니다</string>
+    <string name="set_guard_sub">EQ 등으로 키운 소리가 최대치(0 dBFS)를 넘는 순간을 눌러 줍니다</string>
     <string name="set_rate48">48 kHz 출력</string>
     <string name="set_rate48_sub">Android Auto 음악을 변환 없이 재생. 매번 확인하고 문제가 있으면 44.1 kHz로 돌아갑니다</string>
     <string name="set_rate48_for">Android Auto와 Bluetooth용. CarPlay는 자체 샘플레이트 유지</string>
@@ -110,7 +110,7 @@
     <string name="set_rate48_off">꺼짐</string>
 
     <!-- Settings page: the audio converter -->
-    <string name="set_conv">오디오 변환기</string>
+    <string name="set_conv">샘플레이트 변환</string>
     <string name="set_conv_stock">기본</string>
     <string name="set_conv_high">고품질</string>
     <string name="set_conv_vhq">초고품질</string>
@@ -129,7 +129,7 @@
     <string name="set_conv_using_high_at">고품질 사용 중(오디오 서버, %1$s): Android 자체 테이블</string>
     <string name="set_conv_using_stock">Android 기본 변환기 사용 중</string>
     <string name="set_conv_using_stock_at">Android 기본 변환기 사용 중(오디오 서버, %1$s)</string>
-    <string name="set_conv_not_set">변환기 설정 전</string>
+    <string name="set_conv_not_set">샘플레이트 변환 설정 전</string>
     <string name="set_conv_in_use">EQ Engine 테이블 사용 중, 한쪽 %1$s탭</string>
     <string name="set_conv_in_use_at">EQ Engine 테이블 사용 중, 한쪽 %1$s탭(오디오 서버, %2$s)</string>
     <string name="set_conv_missed">EQ Engine 테이블이 로드되기 전에 Android가 변환기를 준비했습니다. 다음 오디오 재시작까지 고품질 테이블을 사용합니다</string>
@@ -167,7 +167,7 @@
     <string name="set_restart_sub">몇 초간 무음. 주차 상태에서만 하세요</string>
     <string name="set_restart_button">재시작</string>
     <string name="set_factory">순정 음향 설정</string>
-    <string name="set_factory_sub">차량 자체의 톤, 페이더, 밸런스. 저음, 중음, 고음을 중앙에 맞추면 EQ Engine만 음색을 조절합니다</string>
+    <string name="set_factory_sub">차량 자체의 톤, 앞뒤(페이더), 좌우(밸런스). 저음, 중음, 고음을 중앙에 맞추면 EQ Engine만 음색을 조절합니다</string>
     <string name="set_factory_open">열기</string>
 
     <!-- Status page -->
@@ -220,7 +220,7 @@
     <string name="status_out_tables">확인됨: EQ Engine 테이블로 변환 중</string>
     <string name="status_out_confirmed">오디오 서버에서 확인됨: %1$s</string>
     <string name="status_out_not_used">이 오디오 서버에서 아직 사용 안 함</string>
-    <string name="status_out_other_rates">그 외 샘플레이트: %1$s</string>
+    <string name="status_out_other_rates">그 외 샘플레이트 변환: %1$s</string>
     <string name="status_out_next_restart">다음 오디오 재시작: %1$s</string>
     <string name="status_out_48_line">48 kHz: %1$s</string>
     <string name="status_out_converts">Android Auto의 48 kHz 오디오를 변환</string>
@@ -276,7 +276,7 @@
     <string name="diag_shot_sub">누르고 %1$s초 뒤의 화면을 찍어 USB 메모리에만 저장합니다</string>
     <string name="diag_shot_in">%1$s초 후</string>
     <string name="diag_logs_note">전체 로그에는 휴대폰 이름, Bluetooth 주소, 곡 제목이 들어 있으니 믿을 수 있는 사람에게만 공유하세요. 보고서에는 이런 정보가 들어가지 않습니다.</string>
-    <string name="diag_trace">오디오 기록</string>
+    <string name="diag_trace">오디오 로그 기록</string>
     <string name="diag_trace_text">Android 시스템 로그를 %1$s초 기록하고 전후의 오디오 시스템 상태도 저장합니다. 전체 로그와 함께 USB 메모리에 복사됩니다.</string>
     <string name="diag_trace_record">%1$s초 기록</string>
     <string name="diag_trace_left">기록 중... %1$s초 남음</string>
@@ -291,7 +291,7 @@
     <string name="diag_cp_note">스위치는 설정(CarPlay EQ)에 있습니다.</string>
     <string name="diag_cp_no_audio">시동 때 로드되었지만 처리할 오디오를 찾지 못함(이유는 전체 로그에 있음)</string>
     <string name="diag_cp_loaded">시동 때 로드됨</string>
-    <string name="diag_cp_loaded_hmg">시동 때 로드됨. HMG-API의 후크도 앱에 있음</string>
+    <string name="diag_cp_loaded_hmg">시동 걸 때 로드됨. HMG-API의 훅도 이 앱에 걸려 있음</string>
     <string name="diag_cp_waiting">시동 때 오버레이됨. CarPlay 앱이 아직 로드하지 않음</string>
     <string name="diag_cp_pending">아직 로드 안 됨: 다음 시동부터</string>
     <string name="diag_cp_ending">다음 시동까지 로드되어 있음(스위치 꺼짐)</string>
@@ -375,15 +375,15 @@
     <string name="msg_no_stick_curves">연결된 USB 메모리가 없습니다. USB 메모리(복구 USB 제외)를 꽂고 ‘USB 커브’를 다시 누르세요.</string>
     <string name="msg_no_stick_report">연결된 USB 메모리가 없습니다. USB 메모리(복구 USB 제외)를 꽂고 ‘보고서’를 다시 누르세요.</string>
     <string name="msg_no_stick_save">연결된 USB 메모리가 없습니다. USB 메모리(복구 USB 제외)를 꽂고 다시 저장하세요.</string>
-    <string name="msg_shelf_needs_filter">피크/셸프 전환에는 EQ Engine %1$s 필터가 필요합니다. 다음 시동 때 로드됩니다. 바로 쓰려면 Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서).</string>
+    <string name="msg_shelf_needs_filter">피킹/쉘빙 전환에는 EQ Engine %1$s 필터가 필요합니다. 다음 시동 때 로드됩니다. 바로 쓰려면 Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서).</string>
     <string name="msg_live_needs_filter">실시간 보기에는 EQ Engine %1$s 필터가 필요합니다. 다음 시동 때 로드됩니다. 바로 쓰려면 Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서).</string>
     <string name="msg_expert_needs_filter">전문가 모드에는 EQ Engine %1$s 필터가 필요합니다. 다음 시동 때 로드됩니다. 바로 쓰려면 Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서).</string>
     <string name="msg_user_needs_filter">사용자 %1$s에는 전문가 EQ가 들어 있어 EQ Engine %2$s 필터가 필요합니다. 다음 시동 때 로드됩니다. 바로 쓰려면 Android 오디오를 한 번 재시작하세요(설정, 주차 상태에서).</string>
     <string name="msg_live_needs_eq">실시간 보기를 쓰려면 EQ가 음악에 연결되어 있어야 합니다(연결되지 않은 이유는 상태 페이지 참고).</string>
-    <string name="msg_31_shelf">31 Hz 셸프: 슬라이더가 31 Hz 아래도 모두 함께 올리거나 내립니다.</string>
-    <string name="msg_31_peak">31 Hz 피크: 슬라이더가 31 Hz 주변 한 옥타브를 조절합니다.</string>
-    <string name="msg_16k_shelf">16 kHz 셸프: 슬라이더가 16 kHz 위도 모두 함께 올리거나 내립니다.</string>
-    <string name="msg_16k_peak">16 kHz 피크: 슬라이더가 16 kHz 주변 한 옥타브를 조절합니다.</string>
+    <string name="msg_31_shelf">31 Hz 쉘빙: 슬라이더가 31 Hz 아래도 모두 함께 올리거나 내립니다.</string>
+    <string name="msg_31_peak">31 Hz 피킹: 슬라이더가 31 Hz 주변 한 옥타브를 조절합니다.</string>
+    <string name="msg_16k_shelf">16 kHz 쉘빙: 슬라이더가 16 kHz 위도 모두 함께 올리거나 내립니다.</string>
+    <string name="msg_16k_peak">16 kHz 피킹: 슬라이더가 16 kHz 주변 한 옥타브를 조절합니다.</string>
     <string name="msg_auto_none">이 EQ에는 부스트가 없어 프리앰프를 0 dB로 설정했습니다.</string>
     <string name="msg_auto">프리앰프 %1$s dB로 최대 부스트(%2$s dB)만큼 여유를 두었습니다. 줄어든 만큼 음량을 조금 올리세요.</string>
     <string name="msg_auto_below">프리앰프 %1$s dB로 최대 부스트(%2$s dB, 20 Hz 아래)만큼 여유를 두었습니다. 줄어든 만큼 음량을 조금 올리세요.</string>
@@ -436,8 +436,8 @@
     <string name="msg_restart_not_loaded">EQ Engine 테이블이 Android 오디오 서버에 로드되지 않아 고품질 테이블을 사용합니다. 로그를 저장하면 이유를 알 수 있습니다.</string>
     <string name="msg_on">EQ Engine을 켰습니다. 시동할 때마다 로드됩니다.</string>
     <string name="msg_off">EQ Engine을 껐습니다. 다음 시동부터 완전한 순정 상태입니다.</string>
-    <string name="msg_trace_saved">오디오 기록을 저장했습니다. USB 메모리로 복사하려면 ‘USB에 저장 &gt; 전체 로그’를 누르세요.</string>
-    <string name="msg_trace_failed">오디오 기록에 실패했습니다: %1$s</string>
+    <string name="msg_trace_saved">오디오 로그 기록을 저장했습니다. USB 메모리로 복사하려면 ‘USB에 저장 &gt; 전체 로그’를 누르세요.</string>
+    <string name="msg_trace_failed">오디오 로그 기록에 실패했습니다: %1$s</string>
     <string name="msg_shot_in">%1$s초 후 스크린샷을 찍습니다. 지금 원하는 화면으로 바꾸세요.</string>
     <string name="msg_shot_saved">EQ Engine: 스크린샷을 USB 메모리에 저장했습니다, %1$s</string>
     <string name="msg_shot_failed">EQ Engine: 스크린샷 실패 (%1$s)</string>

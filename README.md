@@ -65,18 +65,18 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.6**: 0.8.5 plus [Screenshot to USB](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Status-and-Diagnostics#diagnostics)
-that shows Android Auto's picture as the screen does (on the US Ioniq 5's 260903 kernel, where it was tested), Expert's
-[Width](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#expert) set with − and + or typed as a Q instead of a
-slider, and the 48 kHz switch trying once more when nothing plays (as at a car start) and its silent track does not get
-the audio link running.
-0.8.6 was tested on the Ioniq 5 below with Android Auto. What changed: [CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.8.7**: 0.8.6 plus a decimal point in a typed Q or frequency in
+[Expert](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#expert) (the car's text keyboard instead of its
+number pad, which has none), the typing dialog staying above the keyboard, the name and "tap to type" as well as the
+number to tap for typing, Korean wording from a native speaker's suggestions, Loudness making the factory audio service
+log far fewer errors while no source plays, and the car report naming another platform's audio driver.
+0.8.7 was tested on the Ioniq 5 below with Android Auto and wireless CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
 | Car | Region | Audio system | Head unit software | Tested with |
 |---|---|---|---|---|
-| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.6: Android Auto; 0.8.5: wired and wireless CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
+| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.7: Android Auto, wireless CarPlay; 0.8.5: wired CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |

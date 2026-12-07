@@ -1,4 +1,4 @@
-EQ Engine 0.8.6 (NEMESIS package "eqengine")
+EQ Engine 0.8.7 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
@@ -91,10 +91,9 @@ Pages (rail on the left)
   a dot, numbered by frequency from the left: drag it sideways for its
   frequency and up or down for its gain. The card on the right holds the
   selected band: the arrows step through the bands; type (Peak, Low shelf,
-  High shelf, Low cut); frequency (-/+, or tap the value to type it); gain
-  (-/+); width (a peak's bandwidth, shown as Q and octaves; a low cut's Q;
-  -/+, or tap the value to type the Q: the car's number pad has no decimal
-  point, so type the nearest whole number, then use -/+).
+  High shelf, Low cut); frequency (-/+, or tap it to type one, with a
+  decimal point if needed); gain (-/+); width (a peak's bandwidth, shown as Q
+  and octaves; a low cut's Q; -/+, or tap it to type the Q).
   + Add band and Delete band are at the bottom right.
   - Each dot shows its own band's gain; the orange line is all the bands
     added together, which is what you hear. Bands may overlap: where they

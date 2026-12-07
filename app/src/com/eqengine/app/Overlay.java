@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.text.method.DigitsKeyListener;
 import android.util.TypedValue;
@@ -39,6 +40,10 @@ final class Overlay extends FrameLayout {
     private Card toast;
     private View dialog;
     private boolean showing;
+    /** The typing dialog (Expert's frequency and Q) while it is open, and when the last one closed: its keyboard may
+     *  still be going away for a moment after. */
+    private View typing;
+    private long typedAt = -10000;
 
     /** One card. op: the operation it belongs to (null: a plain message). */
     private static final class Card {
@@ -63,6 +68,75 @@ final class Overlay extends FrameLayout {
 
     private int dp(float v) {
         return Ui.dp(getContext(), v);
+    }
+
+    /** The keyboard may be up: the typing dialog is open, or closed less than a second ago. */
+    boolean keysMaybeUp() {
+        return typing != null || SystemClock.uptimeMillis() - typedAt < 1000;
+    }
+
+    /**
+     * The screen's root: the pages and this overlay. With the keyboard up, Android lays the window out again in the room
+     * above it (adjustResize in the manifest). Meanwhile the pages keep the height they had (the keyboard and the
+     * dialog's dim cover the rest), so only this overlay takes the new height and the typing dialog slides up.
+     */
+    static final class Root extends FrameLayout {
+        private final Overlay overlay;
+        private int full;
+
+        Root(Context c, Overlay overlay) {
+            super(c);
+            this.overlay = overlay;
+        }
+
+        @Override
+        protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
+            if (h >= full || !overlay.keysMaybeUp()) full = h;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                if (v.getVisibility() == GONE) continue;
+                v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(v == overlay ? h : full, MeasureSpec.EXACTLY));
+            }
+            setMeasuredDimension(w, h);
+        }
+    }
+
+    /**
+     * The typing dialog's dim. Its card is centred in the room it has (all of the screen until the keyboard comes up,
+     * then the room above the keyboard); where it does not fit there, its bottom (the field and the buttons) stays just
+     * above the keyboard. When that place changes the card slides to it.
+     */
+    private final class TypingScrim extends FrameLayout {
+        private int lastTop = Integer.MIN_VALUE;
+
+        TypingScrim(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws);
+            View card = getChildAt(0);
+            card.measure(MeasureSpec.makeMeasureSpec(Math.min(card.getLayoutParams().width, w), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            setMeasuredDimension(w, MeasureSpec.getSize(hs));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            View card = getChildAt(0);
+            int cw = card.getMeasuredWidth(), ch = card.getMeasuredHeight(), room = b - t, m = dp(8);
+            int top = ch + 2 * m <= room ? (room - ch) / 2 : room - m - ch;
+            int left = (r - l - cw) / 2;
+            card.layout(left, top, left + cw, top + ch);
+            if (lastTop != Integer.MIN_VALUE && top != lastTop) {
+                card.setTranslationY(card.getTranslationY() + lastTop - top);
+                card.animate().translationY(0).setDuration(200).start();
+            }
+            lastTop = top;
+        }
     }
 
     private static int accent(int kind) {
@@ -394,40 +468,52 @@ final class Overlay extends FrameLayout {
         void answer(String text);
     }
 
-    /** A modal question with a number field (Expert's frequency): Cancel and the action button. */
-    void prompt(String title, String body, String initial, String action, final Answer onAnswer) {
+    /** A modal question with a number field (Expert's frequency and Q): Cancel and the action button. textKeys: the
+     *  text keyboard instead of the number pad, for a value that needs a decimal point (the car's number pad has none;
+     *  both Expert dialogs ask for it from 0.8.7); the field takes only digits, a point and a comma either way. */
+    void prompt(String title, String body, String initial, String action, boolean textKeys, final Answer onAnswer) {
         replaceDialog();
-        final FrameLayout scrim = new FrameLayout(getContext());
+        final FrameLayout scrim = new TypingScrim(getContext());
         scrim.setBackgroundColor(Color.argb(150, 0, 0, 0));
         scrim.setClickable(true);
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(Ui.SURFACE_HI, dp(24)));
-        card.setPadding(dp(24), dp(22), dp(16), dp(14));
+        // (kept low: above the car's number pad there are about 169 dp)
+        card.setPadding(dp(24), dp(18), dp(16), dp(12));
         card.setClickable(true);
         card.addView(Ui.text(getContext(), title, 24, Ui.ON_SURFACE, true));
         if (body != null) {
             TextView b = Ui.text(getContext(), body, 18, Ui.ON_SURFACE_VAR, false);
-            b.setPadding(0, dp(12), dp(8), 0);
+            b.setPadding(0, dp(8), dp(8), 0);
             card.addView(b);
         }
         final EditText field = new EditText(getContext());
         field.setText(initial);
         field.setSelectAllOnFocus(true);
         field.setSingleLine(true);
-        // digits and a decimal point or comma (French shows numbers with a comma, and the answers read either);
-        // the keyboard is still asked for a decimal number pad
+        // digits and a decimal point or comma (French shows numbers with a comma, and the answers read either)
         field.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
-        field.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        if (textKeys) {
+            // the car shows a phone-style pad (0-9, *, #) for a number field, with no point: ask for the text keyboard,
+            // without suggestions and not in full screen over the dialog; letters typed are left out
+            field.setRawInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        } else {
+            field.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        }
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         field.setTextColor(Ui.ON_SURFACE);
         field.setBackground(Ui.outlined(Ui.SURFACE, Ui.PRIMARY, dp(2), dp(10)));
         field.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        fl.setMargins(0, dp(16), dp(8), dp(16));
-        card.addView(field, fl);
+        // the field with Cancel and the action button on its row, at the card's bottom: where the card does not fit above
+        // the keyboard, that row is what stays in sight (the car's number pad covered buttons under the field)
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final Runnable done = new Runnable() {
             public void run() {
                 hideKeyboard(field);
@@ -445,7 +531,7 @@ final class Overlay extends FrameLayout {
             }
         });
         LinearLayout buttons = new FitRow(getContext());
-        buttons.setGravity(Gravity.RIGHT);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
         buttons.addView(Ui.button(getContext(), L.s(R.string.dlg_common_cancel), Ui.TEXT, new OnClickListener() {
             public void onClick(View v) {
                 hideKeyboard(field);
@@ -459,11 +545,18 @@ final class Overlay extends FrameLayout {
                 done.run();
             }
         }));
-        card.addView(buttons);
-        scrim.addView(card, new LayoutParams(dp(520), LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
-        ((LayoutParams) card.getLayoutParams()).topMargin = dp(40);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        bl.leftMargin = dp(12);
+        row.addView(buttons, bl);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        rl.setMargins(0, dp(12), dp(8), dp(4));
+        card.addView(row, rl);
+        scrim.addView(card, new LayoutParams(dp(560), LayoutParams.WRAP_CONTENT));
         addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         dialog = scrim;
+        typing = scrim;
         field.requestFocus();
         field.postDelayed(new Runnable() {
             public void run() {
@@ -485,6 +578,10 @@ final class Overlay extends FrameLayout {
     }
 
     private void closeDialog(View scrim) {
+        if (typing == scrim) {
+            typing = null;
+            typedAt = SystemClock.uptimeMillis();
+        }
         if (dialog == scrim) {
             dialog = null;
             Runnable r = onClosed;

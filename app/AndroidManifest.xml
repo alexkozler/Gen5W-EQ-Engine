@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.eqengine.app"
-    android:versionCode="37"
-    android:versionName="0.8.6">
+    android:versionCode="38"
+    android:versionName="0.8.7">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <!-- Needed to put an effect on the global music output (session 0). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -12,12 +12,14 @@
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Holo.NoActionBar"
         android:allowBackup="false">
-        <!-- Not full screen: the car's own top bar (Back, Home, clock) stays visible. -->
+        <!-- Not full screen: the car's own top bar (Back, Home, clock) stays visible. With the keyboard up the window is
+             laid out again above it: the typing dialog slides up, the pages keep their height (Overlay.Root). -->
         <activity
             android:name=".MainActivity"
             android:label="@string/app_name"
             android:exported="true"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|locale|layoutDirection|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

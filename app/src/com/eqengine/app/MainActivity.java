@@ -47,7 +47,7 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
         CarView.Listener, HSlider.Listener, XPanel.Listener, LoudGraph.Listener {
-    static final String VERSION = "0.8.6";
+    static final String VERSION = "0.8.7";
     private static final String ACT = "sh /data/eqengine/bin/act.sh";
     private static final String STATE = BootStatus.STATE_DIR;
     private static final String LAB = "/data/eqengine/lab";
@@ -127,7 +127,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     // Expert mode (0.6.11): the curve editor and its live view, the band card
     private XPanel xpanel;
     private LiveLayer liveX;
-    private View easyBody, expertBody, bandRows;
+    private View easyBody, expertBody, bandRows, widthTap;
     private Ui.Seg modeSeg;
     private TextView bandTitle, bandPrev, bandNext, bandEmpty, freqValue, gainValue, widthValue, widthLabel, widthHint;
     private TextView freqMinus, freqPlus, gainMinus, gainPlus, widthMinus, widthPlus;
@@ -973,6 +973,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         boolean shelf = b[0] != EqSettings.X_PEAK && !cut;
         widthMinus.setVisibility(shelf ? View.GONE : View.VISIBLE);
         widthPlus.setVisibility(shelf ? View.GONE : View.VISIBLE);
+        widthTap.setEnabled(!shelf); // (nothing to type: no tap, no pressed colour)
         if (shelf) {
             setText(widthLabel, L.s(R.string.xp_width));
             setText(widthValue, L.s(R.string.xp_width_fixed));
@@ -1059,7 +1060,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         final String lo = peak ? EqSettings.PEAK_Q_LO : EqSettings.CUT_Q_LO;
         final String hi = peak ? EqSettings.PEAK_Q_HI : EqSettings.CUT_Q_HI;
         overlay.prompt(L.s(R.string.xp_width), L.s(R.string.dlg_q_body, lo, hi), L.num(EqSettings.qText(b[0], b[3])),
-                L.s(R.string.dlg_frequency_set), new Overlay.Answer() {
+                L.s(R.string.dlg_frequency_set), true, new Overlay.Answer() {
             public void answer(String text) {
                 String t = text.trim();
                 if (t.length() > 0 && (t.charAt(0) == 'Q' || t.charAt(0) == 'q')) t = t.substring(1).trim();
@@ -1134,8 +1135,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         final int[] b = s.sel();
         if (b == null) return;
         String now = L.num(String.format(Locale.US, b[1] % 100 == 0 ? "%.0f" : "%.1f", b[1] / 100.0));
+        // (0.8.7) the text keyboard, as for the Q: the car's number pad has no decimal point
         overlay.prompt(L.s(R.string.xp_frequency), L.s(R.string.dlg_frequency_body), now, L.s(R.string.dlg_frequency_set),
-                new Overlay.Answer() {
+                true, new Overlay.Answer() {
             public void answer(String text) {
                 double hz;
                 try {
@@ -3198,7 +3200,8 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     private void buildUi() {
-        FrameLayout root = new FrameLayout(this);
+        overlay = new Overlay(this);
+        FrameLayout root = new Overlay.Root(this, overlay);
         root.setBackgroundColor(Ui.BG);
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.HORIZONTAL);
@@ -3208,7 +3211,6 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         FrameLayout content = new FrameLayout(this);
         main.addView(content, lp(0, MATCH, 1f));
         root.addView(main, new FrameLayout.LayoutParams(MATCH, MATCH));
-        overlay = new Overlay(this);
         root.addView(overlay, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         pages[NavRail.EQ] = buildEqPage();
@@ -3536,6 +3538,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         TextView[] fv = new TextView[3];
         rows.addView(valueRow(L.s(R.string.xp_frequency), L.s(R.string.xp_frequency_hint), fv, new View.OnClickListener() {
             public void onClick(View v) {
+                typeFreq();
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View v) {
                 stepFreq(-1);
             }
         }, new View.OnClickListener() {
@@ -3546,14 +3552,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         freqValue = fv[0];
         freqMinus = fv[1];
         freqPlus = fv[2];
-        freqValue.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                typeFreq();
-            }
-        });
         rows.addView(new View(this), lp(1, 0, 1f));
         TextView[] gv = new TextView[3];
-        rows.addView(valueRow(L.s(R.string.xp_gain), null, gv, new View.OnClickListener() {
+        rows.addView(valueRow(L.s(R.string.xp_gain), null, gv, null, new View.OnClickListener() {
             public void onClick(View v) {
                 stepGain(-1);
             }
@@ -3570,6 +3571,10 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         TextView[] wv = new TextView[5];
         rows.addView(valueRow(L.s(R.string.xp_width), L.s(R.string.xp_frequency_hint), wv, new View.OnClickListener() {
             public void onClick(View v) {
+                typeBandWidth();
+            }
+        }, new View.OnClickListener() {
+            public void onClick(View v) {
                 stepBandWidth(-1);
             }
         }, new View.OnClickListener() {
@@ -3582,11 +3587,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         widthPlus = wv[2];
         widthLabel = wv[3];
         widthHint = wv[4];
-        widthValue.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                typeBandWidth();
-            }
-        });
+        widthTap = (View) widthLabel.getParent();
         below.addView(rows, new FrameLayout.LayoutParams(MATCH, MATCH));
         bandRows = rows;
         bandEmpty = Ui.text(this, L.s(R.string.xp_empty), 17, Ui.ON_SURFACE_VAR, false);
@@ -3627,14 +3628,17 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
 
     /**
      * A band card row: the label, the value (and a hint), and - / + on the right. out = {value, -, +}, and when it
-     * has room for them, the label and the hint (null without one).
+     * has room for them, the label and the hint (null without one). tap (null for none): what a tap on the label,
+     * the value or the hint does, one area the row's height (0.8.7; it was the value alone).
      */
-    private LinearLayout valueRow(String label, String hint, TextView[] out, View.OnClickListener minus, View.OnClickListener plus) {
+    private LinearLayout valueRow(String label, String hint, TextView[] out, View.OnClickListener tap,
+            View.OnClickListener minus, View.OnClickListener plus) {
         LinearLayout r = new FitRow(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
         TextView lt = Ui.text(this, label, 15, Ui.ON_SURFACE_VAR, false);
         lt.setSingleLine(true);
         l.addView(lt);
@@ -3653,7 +3657,18 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         LinearLayout.LayoutParams vl = lp(WRAP, WRAP, 0);
         vl.setMargins(0, dp(4), 0, 0);
         l.addView(v, vl);
-        r.addView(l, lp(0, WRAP, 1f));
+        if (tap == null) {
+            r.addView(l, lp(0, WRAP, 1f));
+        } else {
+            // the whole left part, the row's height, up to the - button; pressed, its texts turn the accent colour (a
+            // background would need room left of the texts, which line up with the type chips above)
+            l.setOnClickListener(tap);
+            v.setDuplicateParentStateEnabled(true);
+            pressedColor(lt, Ui.ON_SURFACE_VAR);
+            pressedColor(val, Ui.ON_SURFACE);
+            if (ht != null) pressedColor(ht, Ui.ON_SURFACE_VAR);
+            r.addView(l, lp(0, MATCH, 1f));
+        }
         TextView m = smallButton("−", minus);
         r.addView(m, lp(dp(56), dp(40), 0));
         r.addView(new View(this), lp(dp(8), 1, 0));
@@ -3667,6 +3682,13 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             out[4] = ht;
         }
         return r;
+    }
+
+    /** t in Ui.PRIMARY while the view it is in is pressed, else in normal. */
+    private static void pressedColor(TextView t, int normal) {
+        t.setDuplicateParentStateEnabled(true);
+        t.setTextColor(new android.content.res.ColorStateList(
+                new int[][] {{android.R.attr.state_pressed}, {}}, new int[] {Ui.PRIMARY, normal}));
     }
 
     /** Page content that scrolls if it is taller than the screen. */

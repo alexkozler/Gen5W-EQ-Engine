@@ -158,9 +158,9 @@
     <string name="said_user">사용자 %1$s</string>
     <string name="said_users">%1$s, 사용자 %2$s</string>
     <string name="said_custom">사용자 지정</string>
-    <string name="said_type_peak">피크</string>
-    <string name="said_type_lowshelf">로우 셸프</string>
-    <string name="said_type_highshelf">하이 셸프</string>
+    <string name="said_type_peak">피킹</string>
+    <string name="said_type_lowshelf">로우 쉘빙</string>
+    <string name="said_type_highshelf">하이 쉘빙</string>
     <string name="said_type_lowcut">로우 컷</string>
     <string name="said_ch_lr">L+R</string>
     <string name="said_ch_mid">미드</string>

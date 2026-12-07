@@ -26,7 +26,8 @@ import java.util.TreeMap;
  * The car's volume, for Loudness (0.8.2). Android's own volumes stay at 0 dB on this car: the
  * volume is the factory audio service's, which sends each step to the car's amplifier. This class
  * finds that service among Android's services by its interface name, registers for its state
- * callbacks, and reads the volume from it every few seconds.
+ * callbacks, and reads the volume from it every few seconds (with the callbacks only as a check: every 30 s, every 5 s
+ * while the Loudness page or the live view shows it).
  *
  * Seen on the car (2026-11-30, Android Auto): the service's interface classes are in
  * Android's own class path, so the app can call them by reflection; getVolume(getCurStreamType(), 0)
@@ -46,6 +47,10 @@ import java.util.TreeMap;
  * or equals a group's; otherwise the groups' volume, or the last one. Not seen yet: calls, Siri,
  * mute, Bluetooth audio (other callbacks are still logged).
  *
+ * While no source plays (type 33, or below 0) the service has no volume: it answers -1 and writes an error line in
+ * Android's log at every ask (a Kia K5's car report, 2026-12-05: one at each 5 s check). From 0.8.7 that stream's
+ * volume is not asked for; the music volume groups give the volume as before.
+ *
  * Reads and logging run on a thread of their own (binder calls can wait); the volume goes to the
  * listener on the main thread. Nothing is ever set: only getters and the listener registration.
  */
@@ -59,12 +64,16 @@ final class VolumeWatch {
     static final String LSN_DESC = "com.hkmc.media.IMicomAudioStateChangeListener";
     /** The service's name as its dump (dumpsys) goes by on this unit; checked by its interface before use. */
     private static final String LIKELY_NAME = "com.hkmc.micom.audiosetup";
-    /* (with the callbacks the reads are only a check: every 5 s; without them every 3 s, every second on the page) */
-    private static final long POLL_MS = 3000, POLL_PAGE_MS = 1000, POLL_CHECK_MS = 5000, AFTER_CALLBACK_MS = 150, SUMMARY_MS = 600000;
+    /* (with the callbacks the reads are only a check: every 30 s, every 5 s on the page; without them every 3 s, every
+     * second on the page) */
+    private static final long POLL_MS = 3000, POLL_PAGE_MS = 1000, POLL_CHECK_MS = 30000, POLL_CHECK_PAGE_MS = 5000,
+            AFTER_CALLBACK_MS = 150, SUMMARY_MS = 600000;
     /** Callbacks logged per name before only every 50th is. */
     private static final int LOG_FIRST = 30;
     /** The stream types seen with the music on the car: Android Auto's and CarPlay's. */
     static final int STREAM_ANDROID_AUTO = 22, STREAM_CARPLAY = 14;
+    /** The stream type the service names while no source plays (the car's logs): it has no volume. */
+    static final int STREAM_NONE = 33;
     /** Where musicVolume's answer came from. */
     static final int FROM_STREAM = 1, FROM_GROUPS = 2, KEPT = 3;
 
@@ -449,7 +458,7 @@ final class VolumeWatch {
             read(null);
             if (w != null) {
                 w.removeCallbacks(this);
-                w.postDelayed(this, registered ? POLL_CHECK_MS : pageOpen ? POLL_PAGE_MS : POLL_MS);
+                w.postDelayed(this, registered ? pageOpen ? POLL_CHECK_PAGE_MS : POLL_CHECK_MS : pageOpen ? POLL_PAGE_MS : POLL_MS);
             }
         }
     };
@@ -460,10 +469,12 @@ final class VolumeWatch {
         if (svc == null) return;
         int stream = Integer.MIN_VALUE, vol = Integer.MIN_VALUE, aa = Integer.MIN_VALUE, dipo = Integer.MIN_VALUE;
         Boolean mute = null;
+        boolean asked = false;
         String err = null;
         try {
             stream = (Integer) mCurStream.invoke(svc);
-            vol = (Integer) mGetVolume.invoke(svc, stream, 0);
+            asked = hasVolume(stream);
+            vol = asked ? (Integer) mGetVolume.invoke(svc, stream, 0) : -1;
             if (mGroupVol != null) {
                 aa = (Integer) mGroupVol.invoke(svc, 3);
                 dipo = (Integer) mGroupVol.invoke(svc, 4);
@@ -488,10 +499,11 @@ final class VolumeWatch {
                     : "the regular read, no volume callback before it";
             String note = mv[1] == FROM_GROUPS ? " (not the music's: the music volume groups give " + music + ")"
                     : mv[1] == KEPT ? " (not the music's: the music's volume stays " + music + ")" : "";
-            EqLog.i(String.format(Locale.US, "volume watch: %s: stream type %d, its volume %d%s%s; volume groups 3: %d, 4: %d; "
+            EqLog.i(String.format(Locale.US, "volume watch: %s: stream type %d, %s%s%s; volume groups 3: %d, 4: %d; "
                     + "Android's own %d; muted %s (%s)",
                     volume < 0 ? "first read" : changed ? "volume " + volume + " -> " + music : "volume " + music + ", other values changed",
-                    stream, vol, note, music > Loudness.VOL_MAX ? " (over " + Loudness.VOL_MAX + ": taken as " + Loudness.VOL_MAX + ")" : "",
+                    stream, asked ? "its volume " + vol : "no source playing (its volume not asked)", note,
+                    music > Loudness.VOL_MAX ? " (over " + Loudness.VOL_MAX + ": taken as " + Loudness.VOL_MAX + ")" : "",
                     aa, dipo, androidVolume(), mute, how));
             lastStream = stream;
             lastMute = mute;
@@ -499,6 +511,11 @@ final class VolumeWatch {
         lastMusic = mv[1] == FROM_STREAM && vol >= 0;
         String how = after != null ? after : "regular read";
         changed(music, mv[1] == FROM_GROUPS ? how + ", the music volume groups" : how);
+    }
+
+    /** Whether the service has a volume for this stream type: not while no source plays (STREAM_NONE, or below 0). */
+    static boolean hasVolume(int stream) {
+        return stream >= 0 && stream != STREAM_NONE;
     }
 
     /**

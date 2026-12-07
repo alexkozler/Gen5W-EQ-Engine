@@ -39,7 +39,7 @@
 # Prints EQE_OK at the end when the action completed, or EQE_WAIT (then the reason) when a restart
 # was refused because another one is running or the last one was too recent.
 
-VER=0.8.6
+VER=0.8.7
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -2910,7 +2910,7 @@ report_checks() {
     _prod=$(getprop ro.build.product)
     case "$_prod" in
         NEEV.USA.*) check ok "head unit software $_prod (the software of the car EQ Engine was tested on)" ;;
-        *) check ? "head unit software $_prod: not the car EQ Engine was tested on (2022 Ioniq 5, USA)" ;;
+        *) check '?' "head unit software $_prod: not the car EQ Engine was tested on (2022 Ioniq 5, USA)" ;;
     esac
     _st=$(state_now)
     _why=""
@@ -2969,7 +2969,18 @@ report_checks() {
     lab_watch_on && _drv=$HAL_COPY
     _hm=$(md5of $_drv)
     if [ "$_hm" = $HAL_MD5 ]; then check ok "audio driver: the same one as on the tested car (md5 $_hm)"
-    else check ? "audio driver: md5 ${_hm:-missing}, not the tested car's; the driver watch will not start"; fi
+    elif [ -n "$_hm" ]; then check '?' "audio driver: md5 $_hm, not the tested car's; the driver watch will not start"
+    else
+        # (0.8.7) a unit on another platform has a driver of another name (a Kia K5: audio.primary.tcc897x.so): name it
+        _hn=
+        for _f in $SYS/system/lib/hw/audio.primary.*.so; do
+            [ -f "$_f" ] || continue
+            case "${_f##*/}" in audio.primary.default.so) ;; *) _hn="$_hn ${_f##*/}" ;; esac
+        done
+        # (the names go through safe() like every part of the report)
+        _hn=$(echo "$_hn" | safe)
+        check '?' "audio driver: not the tested car's (${HAL_T##*/} is not on this unit; found:${_hn:- none}); the driver watch will not start"
+    fi
     [ -f $SYS/vendor/lib/hw/audio.primary.tcc803x.so ] && check NO "a vendor audio driver exists; Android loads it first"
     if [ -x $LABBIN ]; then
         _c=$($LABBIN check 2>&1)
@@ -2984,12 +2995,12 @@ report_checks() {
     # kernel build's hash, which is what another car needs added to eqe_shot's list. Once the
     # write-back is off on this unit (until EQ Engine is installed again), only that is said.
     if [ -f $SHOT_OFF ]; then
-        check ? "screenshots by screencap: the write-back is off on this unit until EQ Engine is installed again: $(flat $(safe < $SHOT_OFF))"
+        check '?' "screenshots by screencap: the write-back is off on this unit until EQ Engine is installed again: $(flat $(safe < $SHOT_OFF))"
     elif [ -x $SHOT_BIN ]; then
         _c=$($SHOT_BIN --check 2>&1 | safe)
         case "$_c" in
             *"checks passed"*) check ok "screenshots from the display's write-back: $(flat $_c)" ;;
-            *) check ? "screenshots by screencap (Android Auto's picture squeezed): $(flat $_c)" ;;
+            *) check '?' "screenshots by screencap (Android Auto's picture squeezed): $(flat $_c)" ;;
         esac
     fi
     if [ -n "$_p" ] && [ -n "$RPT_AF" ]; then
@@ -3000,7 +3011,7 @@ report_checks() {
             if [ -n "$1" ]; then
                 check ok "main output: io $_io at $_sr Hz; link $1 set to $2 Hz, measured ${3%%.*} frames/s"
             else
-                check ? "main output: io $_io at $_sr Hz; nothing was playing, so the link was not measured"
+                check '?' "main output: io $_io at $_sr Hz; nothing was playing, so the link was not measured"
             fi
             K_IO=$_io
             AF_F=$S/af_report.txt
@@ -3011,7 +3022,7 @@ report_checks() {
             case $_bc in
                 0) check ok "track buffers: all $BUF_N tracks on the main output play into its mix buffer or their own effect chain" ;;
                 1) check NO "track buffers: tracks of session(s) $STALE play into a buffer the main output no longer uses (Android 4.4 loses them at a rate change): restart Android audio (parked)" ;;
-                *) check ? "track buffers: the audio server's dump does not show them" ;;
+                *) check '?' "track buffers: the audio server's dump does not show them" ;;
             esac
         else
             check NO "main output: not found in the audio server's dump"
@@ -3027,11 +3038,11 @@ report_checks() {
         done < $OUTST
         case "$_os" in
             48k) check ok "48 kHz output: $_on" ;;
-            44k|waiting|off|other) check ? "48 kHz output: $_on" ;;
+            44k|waiting|off|other) check '?' "48 kHz output: $_on" ;;
             *) check NO "48 kHz output: $_on" ;;
         esac
     else
-        check ? "48 kHz output: no report from the keeper yet"
+        check '?' "48 kHz output: no report from the keeper yet"
     fi
 }
 
