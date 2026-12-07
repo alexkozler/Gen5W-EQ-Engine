@@ -81,8 +81,9 @@ the audio link running.
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
 | Hyundai Tucson (NX4) | South Korea | Not known | 260902 | 0.8.0: CarPlay (wireless) |
+| 2020 Kia K5 (DL3) 2.0 | South Korea | KRELL | 260902 | 0.8.5: Android Auto |
 
-No other car or software version has been tested, including Kia cars and other Genesis models with
+No other car or software version has been tested, including other Kia and Genesis models with
 the same head unit. Other cars may have a different amplifier, audio driver, audio settings or
 CarPlay software. The package is marked for any head unit software (`os="any"`), so NEMESIS shows
 no compatibility warning on any car: check the list above yourself. If you try it on another car,
