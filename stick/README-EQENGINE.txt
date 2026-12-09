@@ -281,3 +281,9 @@ Rescue stick (only if you cannot reach the app or NEMESIS Manager): plug it
 in (with Android running, answer Yes), then restart the head unit. It turns EQ
 Engine off, removes its in-memory changes (the CarPlay layer from the next car
 start), and resets the converter.
+
+License: EQ Engine is free software under the GNU Affero General Public
+License, version 3 or (at your option) any later version, with no warranty:
+EQENGINE-source/LICENSE. The files from the Android Open Source Project in
+EQENGINE-source are under the Apache License 2.0
+(EQENGINE-source/third_party/LICENSE-APACHE-2.0.txt).

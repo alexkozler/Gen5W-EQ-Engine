@@ -348,10 +348,17 @@ tests and the repository layout: [Building from source](https://github.com/alexk
 
 ## License and credits
 
-No license has been chosen for EQ Engine's own code yet.
+EQ Engine is copyright (C) 2026 Alex Kozler and contributors. It is free software: you can
+redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE)
+as published by the Free Software Foundation, either version 3 of the License, or (at your option)
+any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+license for more details.
 
 Files in `third_party/aosp-af/`, `native/aosp44/`, `native/fx44.h` and `tests/conf/` come from or
-follow the Android Open Source Project, under the Apache License 2.0 (see each file's header).
+follow the Android Open Source Project, under the Apache License 2.0 (see each file's header and
+[third_party/LICENSE-APACHE-2.0.txt](third_party/LICENSE-APACHE-2.0.txt)). The pictures in
+`images/` show the car's own screens and are not covered by either license.
 
 EQ Engine relies on [NEMESIS](https://github.com/xwtk/hmg_nemesis) by xwtk. The Gen5W community's
 work, including [HMG-API](https://github.com/Open-HMG/HMG-API), was background reading for it. The 48 kHz

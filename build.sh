@@ -111,7 +111,7 @@ mkdir -p "$S/EQENGINE-source"
 cp -r "$HERE/native" "$S/EQENGINE-source/"
 rm -rf "$S/EQENGINE-source/native/out"
 cp -r "$HERE/app" "$HERE/pkg" "$HERE/rescue" "$HERE/tests" "$HERE/vhq" "$HERE/third_party" "$HERE/tools" \
-    "$HERE/build.sh" "$S/EQENGINE-source/"
+    "$HERE/build.sh" "$HERE/LICENSE" "$S/EQENGINE-source/"
 rm -f "$S/EQENGINE-source/tests/host_test" "$S/EQENGINE-source/tests/conf/parse"
 rm -f "$S/EQENGINE-source/vhq/neon/"*.o "$S/EQENGINE-source/vhq/neon/"*.elf "$S/EQENGINE-source/vhq/neon/"*.bin
 rm -f "$HERE"/eqengine-stick*.zip "$HERE"/eqengine-rescue-stick*.zip "$HERE"/eqengine-[0-9]*.zip
