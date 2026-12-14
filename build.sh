@@ -67,6 +67,9 @@ fi
 javac --release 8 -Xlint:-options -cp "$T/apksig-8.13.2.jar" -d "$B/apktool" "$HERE/tools/apktool/ApkTool.java"
 java -cp "$APKSIG" ApkTool sign "$B/unsigned.apk" "$B/EQEngine.apk" "$KEYS/eqengine.keystore" eqengine eqengine 9
 java -cp "$APKSIG" ApkTool verify "$B/EQEngine.apk" 19
+# the app's own icon (app/res/drawable-*, tools/icon/make_favicon.py --app draws it): without one Android
+# shows its default icon for EQ Engine; 240 is the car's density
+$AAPT2 dump badging "$B/EQEngine.apk" | grep -q "^application-icon-240:'res/drawable-hdpi" || { echo "the app has no icon of its own (android:icon)"; exit 1; }
 
 echo "== package"
 P=$B/pkg

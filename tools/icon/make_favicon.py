@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""EQ Engine's package icon (NEMESIS descriptor 1.2 `favicon`), in the app's own colours
-(app/src/com/eqengine/app/Ui.java). Variants:
+"""EQ Engine's icon, in the app's own colours (app/src/com/eqengine/app/Ui.java): the package's
+(NEMESIS descriptor 1.2 `favicon`, pkg/favicon.png) and the app's (android:icon, what Android itself
+shows for the app). Variants:
   faders  five mixer-style faders, each track filled in blue below its flat cap (no curve);
   plain   a small copy of the EQ page (EqPanel): thin tracks filled in blue from the 0 dB line to
           their knobs, white pill knobs with a dash, the thin amber response curve through them;
@@ -8,12 +9,17 @@
 
 NEMESIS Manager decodes a favicon down to about 96 px (Icons.EDGE), so it is written at 192 x 192
 (one clean halving). Drawn 4x larger and scaled down, for smooth edges.
+The app's icon is the same drawing at Android's launcher icon sizes (48 dp); the car's screen
+(density 1.5) uses drawable-hdpi's 72 px.
 Usage: make_favicon.py <out.png> [faders|plain|live] [preview.png]
+       make_favicon.py --app <app/res>     writes drawable-*/ic_launcher.png (faders)
 """
+import os
 import sys
 from PIL import Image, ImageDraw
 
 SIZE = 192
+APP_SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144}   # the app's icon, 48 dp
 SS = 4                      # supersampling
 W = SIZE * SS
 
@@ -60,7 +66,7 @@ def stroke(d, path, width, fill):
             d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=fill)
 
 
-def draw(live):
+def draw(live, size=SIZE):
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     radius = int(W * 0.22)
@@ -112,7 +118,7 @@ def draw(live):
     for (x, y) in knobs:
         d.rounded_rectangle([x - kw / 2, y - kh / 2, x + kw / 2, y + kh / 2], radius=kh / 2, fill=KNOB)
         d.line([(x - kw * 0.22, y), (x + kw * 0.22, y)], fill=DASH, width=int(W * 0.010))
-    return img.resize((SIZE, SIZE), Image.LANCZOS)
+    return img.resize((size, size), Image.LANCZOS)
 
 
 CAP = (230, 234, 240)       # Ui.ON_SURFACE (a fader cap)
@@ -120,7 +126,7 @@ CAP = (230, 234, 240)       # Ui.ON_SURFACE (a fader cap)
 FADERS = [0.30, 0.52, 0.62, 0.45, 0.25]
 
 
-def draw_faders():
+def draw_faders(size=SIZE):
     """Five mixer-style faders, no curve: each track filled in blue below its flat cap."""
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -139,7 +145,7 @@ def draw_faders():
         d.rounded_rectangle([x - track_w / 2, y, x + track_w / 2, bottom], radius=track_w / 2, fill=PRIMARY)
         d.rounded_rectangle([x - cap_w / 2, y - cap_h / 2, x + cap_w / 2, y + cap_h / 2],
                             radius=cap_h * 0.3, fill=CAP)
-    return img.resize((SIZE, SIZE), Image.LANCZOS)
+    return img.resize((size, size), Image.LANCZOS)
 
 
 VARIANTS = {"faders": draw_faders, "plain": lambda: draw(False), "live": lambda: draw(True)}
@@ -165,6 +171,12 @@ def preview(icons, path):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--app":
+        for density, px in APP_SIZES.items():
+            folder = os.path.join(sys.argv[2], "drawable-" + density)
+            os.makedirs(folder, exist_ok=True)
+            draw_faders(px).save(os.path.join(folder, "ic_launcher.png"), optimize=True)
+        sys.exit(0)
     variant = sys.argv[2] if len(sys.argv) > 2 else "faders"
     VARIANTS[variant]().save(sys.argv[1], optimize=True)
     if len(sys.argv) > 3:
