@@ -131,8 +131,12 @@ else
 fi
 # A silent wake takes a variable number of ticks. Start music only after
 # the keeper has observed the failed wake, as distinct from an idle switch.
-if [ -f $T/play_after_wake_failure ] && grep -q "the main output's link did not start with the silent track" "$T/data/eqengine/state/output.log" 2>/dev/null; then
-    rm -f $T/play_after_wake_failure; touch $T/playing; $T/stubs/asound
+if [ -f $T/play_after_wake_failure ]; then
+    read -r attempts < "$T/play_after_wake_failure"
+    failures=$(grep -c "the main output's link did not start with the silent track" "$T/data/eqengine/state/output.log" 2>/dev/null)
+    if [ "${failures:-0}" -ge "$attempts" ]; then
+        rm -f $T/play_after_wake_failure; touch $T/playing; $T/stubs/asound
+    fi
 fi
 # music that starts a moment after a switch made while nothing played (start_after_set)
 if [ -f $T/start_in ]; then
@@ -363,7 +367,7 @@ labsetup() {  # a unit with Hyundai's driver, EQ Engine's watch layer and Lab he
     mkdir -p $T/proc/5056/task/4258 $T/proc/4258 $T/data/app
     printf 'Name:\tmediaserver\nTgid:\t5056\n' > $T/proc/4258/status
     echo "b6c00000-b6c06000 r-xp 00000000 b3:19 4243   /data/eqengine/lib/libeqengine.so" > $T/proc/5056/maps
-    rm -f $T/waking $T/wake_fail $T/wake_fail_once $T/newtrack $T/hold_fail_once $T/hold_fail_after $T/start_in $T/rate_none
+    rm -f $T/waking $T/wake_fail $T/wake_fail_once $T/newtrack $T/hold_fail_once $T/hold_fail_after $T/start_in $T/play_after_wake_failure $T/rate_none
     rm -f $T/set_wait $T/set_waiting
     rm -f $T/other $T/other_at $T/other_stops_music $T/other_then_play $T/other_on_wake $T/imports.log
     # the factory CarPlay app (pid 2290; thread 2291 plays to the main link when "other" is set),
@@ -872,7 +876,7 @@ ok "idle: no music yet: the switch is already checked at the link (Android and h
 labsetup; rm -f $T/playing; $T/stubs/asound
 keep 5
 ok "idle: not before the audio server has settled (8 s)" "[ $(nsets) = 0 ] && [ ! -f $T/hold.log ]"
-labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail $T/play_after_wake_failure
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 1 > $T/play_after_wake_failure
 keepi 12
 ok "idle: the silent track does not start the link: nothing is sent while idle; switched once the music plays" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && [ ! -f $T/standby_sets.log ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
 # (0.8.6, from lemoyneiv's fork) one more silent try when the silent track did not start the link
@@ -882,7 +886,7 @@ ok "idle: the silent track does not start the link once: one more silent try IDL
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail
 keepi 30
 ok "idle: it does not start the second time either: no third silent try, nothing sent" "[ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ \$(grep -c 'one more silent try' $LS/output.log) = 1 ] && [ $(nsets) = 0 ]"
-labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 2 > $T/hold_fail_after; echo 16 > $T/start_in
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 2 > $T/hold_fail_after; echo 2 > $T/play_after_wake_failure
 keepi 30
 ok "idle: the extra silent try spends a try: two silent tries and one with the music, then 44.1 kHz with the reason" "[ \$(wc -l < $T/hold.log) = 3 ] && [ \$(grep -c '^wake ' $T/hold.log) = 2 ] && [ $(nsets) = 0 ] && [ \"\$(ost state)\" = held ] && grep -q 'note=48 kHz not used: the tracks could not be held for the switch' $LS/output"
 labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/hold_fail_once
