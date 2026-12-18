@@ -3,7 +3,12 @@
 SH=${1:-dash}
 R=$(cd "$(dirname "$0")/../.." && pwd)
 ACT=$R/pkg/bin/act.sh
-T=/tmp/eqeact
+# Each shell has its own simulated unit. setup resets the unit, keeping
+# the private parent directory in place throughout the run.
+work=$(mktemp -d /tmp/eqeact.XXXXXXXX) || exit 1
+trap 'rm -rf "$work"' EXIT
+T=$work/unit
+export EQEACT_ROOT=$T
 pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "  ok   $1"; else fail=$((fail+1)); echo "  FAIL $1"; cat $T/out.txt | sed 's/^/       | /'; fi; }
 
@@ -46,7 +51,7 @@ setup() {
     cat > $T/stubs/date <<'S'
 #!/bin/sh
 case "$1" in
-    +%H%M%S) cat /tmp/eqeact/clock 2>/dev/null || echo 180045 ;;
+    +%H%M%S) cat $EQEACT_ROOT/clock 2>/dev/null || echo 180045 ;;
     *) exec /bin/date "$@" ;;
 esac
 S
@@ -62,7 +67,7 @@ S
 #!/bin/sh
 echo "USER     PID   PPID  VSIZE  RSS     WCHAN    PC         NAME"
 echo "root      1     0     1000   500   ffffffff 00000000 S /init"
-p=$(cat /tmp/eqeact/mspid); [ -d /tmp/eqeact/proc/$p ] && echo "media     $p   1     33148  9784  ffffffff b6ea0870 S /system/bin/mediaserver"
+p=$(cat $EQEACT_ROOT/mspid); [ -d $EQEACT_ROOT/proc/$p ] && echo "media     $p   1     33148  9784  ffffffff b6ea0870 S /system/bin/mediaserver"
 echo "system    987   165   979824 114648 ffffffff 4010fa40 S com.google.android.projection.sink"
 echo "u0_a41    2290  165   612000 80000 ffffffff 4010fa40 S com.daudio.app.dipo"
 i=0; while [ $i -lt 40 ]; do echo "u0_a$i     $((3000 + i))  165   1000 100 ffffffff 4010fa40 S app.number.$i"; i=$((i+1)); done
@@ -71,33 +76,33 @@ S
     cat > $T/stubs/kill <<'S'
 #!/bin/sh
 [ "$1" = "-9" ] && shift
-echo "kill $1" >> /tmp/eqeact/kill.log
-p=$(cat /tmp/eqeact/mspid)
+echo "kill $1" >> $EQEACT_ROOT/kill.log
+p=$(cat $EQEACT_ROOT/mspid)
 if [ "$1" = "$p" ]; then
-    rm -rf /tmp/eqeact/proc/$p
-    n=$((p + 100)); mkdir -p /tmp/eqeact/proc/$n; echo $n > /tmp/eqeact/mspid
+    rm -rf $EQEACT_ROOT/proc/$p
+    n=$((p + 100)); mkdir -p $EQEACT_ROOT/proc/$n; echo $n > $EQEACT_ROOT/mspid
     # like the EQ Engine filter: tables loaded at the new server's start only if the marker is there
-    [ -f /tmp/eqeact/maps_tables ] && [ -f /tmp/eqeact/data/eqengine/state/vhq_load ] && \
-        echo "b6a00000-b6a2a000 r-xp 00000000 b3:19 4242   /data/eqengine/lib/libaudio-resampler.so" > /tmp/eqeact/proc/$n/maps
-    cp /tmp/eqeact/after /tmp/eqeact/now
-    if [ "$(cat /tmp/eqeact/reconnects)" = 1 ]; then
+    [ -f $EQEACT_ROOT/maps_tables ] && [ -f $EQEACT_ROOT/data/eqengine/state/vhq_load ] && \
+        echo "b6a00000-b6a2a000 r-xp 00000000 b3:19 4242   /data/eqengine/lib/libaudio-resampler.so" > $EQEACT_ROOT/proc/$n/maps
+    cp $EQEACT_ROOT/after $EQEACT_ROOT/now
+    if [ "$(cat $EQEACT_ROOT/reconnects)" = 1 ]; then
         # the new audio server's marker, on the log's clock (marker_at: "MM-DD HH:MM:SS.mmm")
-        mt=$(cat /tmp/eqeact/marker_at 2>/dev/null || echo "11-18 18:00:52.850")
-        echo "$mt E/AudioService(  654): Media server started. ($n)" >> /tmp/eqeact/as.log
-        if [ -f /tmp/eqeact/data/eqengine/state/restart_as.log ]; then
-            stat -c %a /tmp/eqeact/data/eqengine/state/restart_as.log > /tmp/eqeact/rs_mode
-            i=0; while [ ! -s /tmp/eqeact/as_follow.pid ] && [ $i -lt 200 ]; do /bin/sleep 0.01; i=$((i + 1)); done
+        mt=$(cat $EQEACT_ROOT/marker_at 2>/dev/null || echo "11-18 18:00:52.850")
+        echo "$mt E/AudioService(  654): Media server started. ($n)" >> $EQEACT_ROOT/as.log
+        if [ -f $EQEACT_ROOT/data/eqengine/state/restart_as.log ]; then
+            stat -c %a $EQEACT_ROOT/data/eqengine/state/restart_as.log > $EQEACT_ROOT/rs_mode
+            i=0; while [ ! -s $EQEACT_ROOT/as_follow.pid ] && [ $i -lt 200 ]; do /bin/sleep 0.01; i=$((i + 1)); done
         fi
-        [ -f /tmp/eqeact/data/eqengine/state/restart_as.log ] && echo "$mt E/AudioService(  654): Media server started. ($n)" >> /tmp/eqeact/data/eqengine/state/restart_as.log
+        [ -f $EQEACT_ROOT/data/eqengine/state/restart_as.log ] && echo "$mt E/AudioService(  654): Media server started. ($n)" >> $EQEACT_ROOT/data/eqengine/state/restart_as.log
     fi
-    /tmp/eqeact/stubs/server_start $n
+    $EQEACT_ROOT/stubs/server_start $n
 fi
 exit 0
 S
     # what a new audio server finds at its start: the policy's 44100, and the driver watch if it is mounted
     cat > $T/stubs/server_start <<'S'
 #!/bin/sh
-T=/tmp/eqeact; n=$1
+T=$EQEACT_ROOT; n=$1
 echo "44100 44100" > $T/rates
 if grep -q " $T/system/lib/hw/audio.primary.tcc803x.so " $T/proc/mounts 2>/dev/null; then
     echo "b6b00000-b6b20000 r-xp 00000000 b3:19 99   /data/eqengine/lib/hal/eqe_hal_orig.so" >> $T/proc/$n/maps
@@ -107,8 +112,8 @@ exit 0
 S
     cat > $T/stubs/sleep <<'S'
 #!/bin/sh
-read u r < /tmp/eqeact/proc/uptime; u=${u%%.*}; echo "$((u + $1)).10 50.00" > /tmp/eqeact/proc/uptime
-T=/tmp/eqeact
+read u r < $EQEACT_ROOT/proc/uptime; u=${u%%.*}; echo "$((u + $1)).10 50.00" > $EQEACT_ROOT/proc/uptime
+T=$EQEACT_ROOT
 # Android's zygote starting after that many sleeps (zygote_in; after 0.7.8)
 if [ -f $T/zygote_in ]; then
     n=$(($(cat $T/zygote_in) - 1))
@@ -117,7 +122,18 @@ if [ -f $T/zygote_in ]; then
         echo "150 (zygote) S 1 150 0 0 -1 4194560 9000 0 4 0 300 120 0 0 20 0 60 0 300 893760000 18277 4294967295" > $T/proc/150/stat
     else echo $n > $T/zygote_in; fi
 fi
-{ [ -d $T/data/eqengine/state/hold ] || [ -d $T/data/eqengine/var/state/hold ]; } && /bin/sleep 0.03
+# Allow background jobs (especially dumpsys under dump_to's simulated timeout)
+# to run between ticks. The hold helper needs longer to publish its state.
+if [ -d $T/data/eqengine/state/hold ] || [ -d $T/data/eqengine/var/state/hold ]; then
+    /bin/sleep 0.03
+else
+    /bin/sleep 0.01
+fi
+# A silent wake takes a variable number of ticks. Start music only after
+# the keeper has observed the failed wake, as distinct from an idle switch.
+if [ -f $T/play_after_wake_failure ] && grep -q "the main output's link did not start with the silent track" "$T/data/eqengine/state/output.log" 2>/dev/null; then
+    rm -f $T/play_after_wake_failure; touch $T/playing; $T/stubs/asound
+fi
 # music that starts a moment after a switch made while nothing played (start_after_set)
 if [ -f $T/start_in ]; then
     n=$(($(cat $T/start_in) - 1))
@@ -146,50 +162,50 @@ exit 0
 S
     cat > $T/stubs/setprop <<'S'
 #!/bin/sh
-echo "$1=$2" >> /tmp/eqeact/setprop.log
-echo "$2" > /tmp/eqeact/prop
+echo "$1=$2" >> $EQEACT_ROOT/setprop.log
+echo "$2" > $EQEACT_ROOT/prop
 S
     echo 3 > $T/prop
     cat > $T/stubs/getprop <<'S'
 #!/bin/sh
-cat /tmp/eqeact/prop
+cat $EQEACT_ROOT/prop
 S
     cat > $T/stubs/md5 <<'S'
 #!/bin/sh
-echo "$1" >> /tmp/eqeact/md5.log
+echo "$1" >> $EQEACT_ROOT/md5.log
 md5sum "$1"
 S
     cat > $T/stubs/service <<'S'
 #!/bin/sh
 # "service check media.audio_flinger": found while an audio server process exists
-p=$(cat /tmp/eqeact/mspid)
-if [ -d /tmp/eqeact/proc/$p ]; then echo "Service $2: found"; else echo "Service $2: not found"; fi
+p=$(cat $EQEACT_ROOT/mspid)
+if [ -d $EQEACT_ROOT/proc/$p ]; then echo "Service $2: found"; else echo "Service $2: not found"; fi
 S
     cat > $T/stubs/logcat <<'S'
 #!/bin/sh
 case "$*" in
     *AudioService*)
         case " $* " in
-            *" -d "*) echo d >> /tmp/eqeact/as_dumps.log; cat /tmp/eqeact/as.log ;;
-            *" -f "*) cat /tmp/eqeact/as.log ;;
+            *" -d "*) echo d >> $EQEACT_ROOT/as_dumps.log; cat $EQEACT_ROOT/as.log ;;
+            *" -f "*) cat $EQEACT_ROOT/as.log ;;
             # (after 0.7.6) restart_now's follower: what the log holds, then it stays (the kill
             # stub adds the new audio server's line to its file too, as logcat would). With
             # partial_backlog only the first line so far (logcat writes the backlog oldest first)
             *)
-                echo $$ > /tmp/eqeact/as_follow.pid
-                if [ -f /tmp/eqeact/partial_backlog ]; then head -n1 /tmp/eqeact/as.log; else cat /tmp/eqeact/as.log; fi
+                echo $$ > $EQEACT_ROOT/as_follow.pid
+                if [ -f $EQEACT_ROOT/partial_backlog ]; then head -n1 $EQEACT_ROOT/as.log; else cat $EQEACT_ROOT/as.log; fi
                 exec /bin/sleep 60 ;;
         esac ;;
     *audio_hw_primary*)
-        [ -d /tmp/eqeact/data/eqengine/state/hold ] && echo "read while the tracks are held" >> /tmp/eqeact/hal_held.log
+        [ -d $EQEACT_ROOT/data/eqengine/state/hold ] && echo "read while the tracks are held" >> $EQEACT_ROOT/hal_held.log
         # the Lab's log file's mode while it is written (after 0.7.6)
-        case "$*" in *EQEDrv*) stat -c %a /tmp/eqeact/data/eqengine/state/lab_now.log > /tmp/eqeact/labnow_mode 2>/dev/null ;; esac
-        cat /tmp/eqeact/hal.log 2>/dev/null ;;
+        case "$*" in *EQEDrv*) stat -c %a $EQEACT_ROOT/data/eqengine/state/lab_now.log > $EQEACT_ROOT/labnow_mode 2>/dev/null ;; esac
+        cat $EQEACT_ROOT/hal.log 2>/dev/null ;;
     *AudioResampler*)
         case "$*" in
             *AudioResampler:D*) echo "11-18 19:28:01.120 D/AudioResampler( 5156): forcing AudioResampler quality to 3" ;;
         esac
-        [ -f /tmp/eqeact/sinc_missed ] && echo "11-18 19:28:01.110 E/AudioResamplerSinc( $(cat /tmp/eqeact/mspid)): Could not open audio-resampler library: dlopen failed: library \"libaudio-resampler.so\" not found"
+        [ -f $EQEACT_ROOT/sinc_missed ] && echo "11-18 19:28:01.110 E/AudioResamplerSinc( $(cat $EQEACT_ROOT/mspid)): Could not open audio-resampler library: dlopen failed: library \"libaudio-resampler.so\" not found"
         ;;
 esac
 exit 0
@@ -210,15 +226,15 @@ mkdumps() {
     cat > $T/stubs/dumpsys <<'S'
 #!/bin/sh
 # (after 0.7.6) an audio server that does not answer, once: the dump hangs
-if [ -f /tmp/eqeact/dump_hang ] && [ "$1" = media.audio_flinger ]; then rm -f /tmp/eqeact/dump_hang; exec /bin/sleep 60; fi
+if [ -f $EQEACT_ROOT/dump_hang ] && [ "$1" = media.audio_flinger ]; then rm -f $EQEACT_ROOT/dump_hang; exec /bin/sleep 60; fi
 # one "internals" block per output thread (io handles 101, 102, ...; the main output first), then the tracks
 i=0
-for r in $(cat /tmp/eqeact/rates 2>/dev/null || echo 44100); do
+for r in $(cat $EQEACT_ROOT/rates 2>/dev/null || echo 44100); do
     i=$((i + 1))
     printf 'Output thread 0xb5ae300%d internals\nNormal frame count: 2048\nio handle: %d\nTID: %d\nstandby: 0\nSample rate: %s\nHAL frame count: 2048\n' $i $((100 + i)) $((4257 + i)) $r
     echo "Output thread 0xb5ae300$i stream volumes in dB:"
 done
-f=/tmp/eqeact/dump_$(cat /tmp/eqeact/now).txt
+f=$EQEACT_ROOT/dump_$(cat $EQEACT_ROOT/now).txt
 [ -f "$f" ] && cat "$f"
 exit 0
 S
@@ -374,7 +390,7 @@ M
     cat > $T/stubs/date <<'S'
 #!/bin/sh
 case "$1" in
-    +%H%M%S) cat /tmp/eqeact/clock 2>/dev/null || echo 180045 ;;
+    +%H%M%S) cat $EQEACT_ROOT/clock 2>/dev/null || echo 180045 ;;
     *) exec /bin/date "$@" ;;
 esac
 S
@@ -385,7 +401,7 @@ S
     # the kernel's files for the main link (pcm2p, played by the main output's thread 4258)
     cat > $T/stubs/asound <<'S'
 #!/bin/sh
-T=/tmp/eqeact; d=$T/proc/asound/card0/pcm2p/sub0; mkdir -p $d $T/proc/asound/card0/pcm0p/sub0
+T=$EQEACT_ROOT; d=$T/proc/asound/card0/pcm2p/sub0; mkdir -p $d $T/proc/asound/card0/pcm0p/sub0
 echo closed > $T/proc/asound/card0/pcm0p/sub0/status
 if [ -f $T/other ]; then
     # the factory CarPlay app has the link (TinyALSA, 44.1 kHz, 1024-frame periods)
@@ -406,29 +422,29 @@ S
 [ "$1" = "-o" ] && [ "$2" = "bind" ] || exit 1
 # (0.8.0) run through eqe_lab ns (EQEACT_NS=<pid>): in that process's view ($T/proc/<pid>/root)
 # and mount table ($T/proc/<pid>/mounts)
-V=""; TAB=/tmp/eqeact/proc/mounts
-[ -n "$EQEACT_NS" ] && { V=/tmp/eqeact/proc/$EQEACT_NS/root; TAB=/tmp/eqeact/proc/$EQEACT_NS/mounts; }
+V=""; TAB=$EQEACT_ROOT/proc/mounts
+[ -n "$EQEACT_NS" ] && { V=$EQEACT_ROOT/proc/$EQEACT_NS/root; TAB=$EQEACT_ROOT/proc/$EQEACT_NS/mounts; }
 p=$(readlink -f "$V$4"); [ -n "$p" ] || p=$V$4
 l=$p; [ -n "$V" ] && l=${p#$(readlink -f "$V")}
 cp "$p" "$p.under" && cp "$3" "$p" && echo "none $l none rw 0 0" >> $TAB
 S
     cat > $T/stubs/umount <<'S'
 #!/bin/sh
-V=""; TAB=/tmp/eqeact/proc/mounts
-[ -n "$EQEACT_NS" ] && { V=/tmp/eqeact/proc/$EQEACT_NS/root; TAB=/tmp/eqeact/proc/$EQEACT_NS/mounts; }
+V=""; TAB=$EQEACT_ROOT/proc/mounts
+[ -n "$EQEACT_NS" ] && { V=$EQEACT_ROOT/proc/$EQEACT_NS/root; TAB=$EQEACT_ROOT/proc/$EQEACT_NS/mounts; }
 p=$(readlink -f "$V$1"); [ -n "$p" ] || p=$V$1
 l=$p; [ -n "$V" ] && l=${p#$(readlink -f "$V")}
 grep -q " $l " $TAB || exit 1
-[ -f /tmp/eqeact/umount_fail ] && { echo "failed: Device or resource busy" >&2; exit 1; }
+[ -f $EQEACT_ROOT/umount_fail ] && { echo "failed: Device or resource busy" >&2; exit 1; }
 # the audio server has the file loaded
-[ -f /tmp/eqeact/busy ] && { echo "failed: Device or resource busy" >&2; exit 1; }
+[ -f $EQEACT_ROOT/busy ] && { echo "failed: Device or resource busy" >&2; exit 1; }
 cp "$p.under" "$p" && rm -f "$p.under"
 grep -v " $l " $TAB > $TAB.n; mv $TAB.n $TAB
 S
     # eqe_lab: link rates from the simulated kernel, sampling_rate through the simulated mixer and driver
     cat > $T/data/eqengine/bin/eqe_lab <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 hal() { echo "11-19 18:00:45.210 D/audio_hw_primary( $(cat $T/mspid)): $1" >> $T/hal.log; }
 case "$1" in
 check) echo "symbols 4 of 4" ;;
@@ -519,7 +535,7 @@ S
     # an audio restart (kill) brings back the policy's 44100
     cat > $T/stubs/server_start <<'S'
 #!/bin/sh
-T=/tmp/eqeact; n=$1
+T=$EQEACT_ROOT; n=$1
 mkdir -p $T/proc/$n/task/4258
 echo "b6c00000-b6c06000 r-xp 00000000 b3:19 4243   /data/eqengine/lib/libeqengine.so" >> $T/proc/$n/maps
 echo "44100 44100" > $T/rates; echo 44100 > $T/link_rate; echo 44100 > $T/link_fps
@@ -536,7 +552,7 @@ S
     # the same address only with af/lucky); tracks follow only if their session has a chain.
     cat > $T/stubs/afsim <<'S'
 #!/bin/sh
-T=/tmp/eqeact; A=$T/af
+T=$EQEACT_ROOT; A=$T/af
 mkdir -p $A; touch $A/chains $A/tracks
 newbuf() { n=$(cat $A/next 2>/dev/null || echo 3087007744); echo $((n + 65536)) > $A/next; printf '%X' $n; }
 repoint() {  # tracks of sessions with a chain play into the chain's buffer
@@ -608,8 +624,8 @@ S
     cat > $T/stubs/dumpsys <<'S'
 #!/bin/sh
 # (after 0.7.6) an audio server that does not answer, once: the dump hangs
-if [ -f /tmp/eqeact/dump_hang ] && [ "$1" = media.audio_flinger ]; then rm -f /tmp/eqeact/dump_hang; exec /bin/sleep 60; fi
-[ "$1" = media.audio_flinger ] && /tmp/eqeact/stubs/afsim dump
+if [ -f $EQEACT_ROOT/dump_hang ] && [ "$1" = media.audio_flinger ]; then rm -f $EQEACT_ROOT/dump_hang; exec /bin/sleep 60; fi
+[ "$1" = media.audio_flinger ] && $EQEACT_ROOT/stubs/afsim dump
 exit 0
 S
     # Hold.java: a chain on each session given until the keeper writes "release"; with "wake" also
@@ -622,7 +638,7 @@ if [ -n "$HMGAPI_MOD_DIR" ]; then
     [ "$1" = -Djava.library.path=/vendor/lib:/system/lib ] || exit 1
     shift
 fi
-T=/tmp/eqeact; A=$T/af
+T=$EQEACT_ROOT; A=$T/af
 [ -f "$CLASSPATH" ] && [ "$2" = com.eqengine.app.Hold ] || exit 1
 d=$3; shift 4
 w=""; [ "$1" = wake ] && { w=1; shift; }
@@ -856,7 +872,7 @@ ok "idle: no music yet: the switch is already checked at the link (Android and h
 labsetup; rm -f $T/playing; $T/stubs/asound
 keep 5
 ok "idle: not before the audio server has settled (8 s)" "[ $(nsets) = 0 ] && [ ! -f $T/hold.log ]"
-labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail; echo 6 > $T/start_in
+labsetup; rm -f $T/playing; $T/stubs/asound; touch $T/wake_fail $T/play_after_wake_failure
 keepi 12
 ok "idle: the silent track does not start the link: nothing is sent while idle; switched once the music plays" "grep -q \"the main output's link did not start with the silent track\" $LS/output.log && [ ! -f $T/standby_sets.log ] && [ \"\$(cat $T/lab_calls.log)\" = 'set 101 sampling_rate=48000' ] && [ \"\$(ost state)\" = 48k ] && tracks_on_mix"
 # (0.8.6, from lemoyneiv's fork) one more silent try when the silent track did not start the link
@@ -958,7 +974,7 @@ case "$1" in
 ro.build.product) echo NEEV.USA.0000.V015.012.260507 ;;
 ro.build.version.sdk) echo 19 ;;
 ro.build.version.release) echo 4.4.2 ;;
-af.resampler.quality) cat /tmp/eqeact/prop ;;
+af.resampler.quality) cat $EQEACT_ROOT/prop ;;
 ro.debuggable|ro.secure) echo 1 ;;
 esac
 S
@@ -984,7 +1000,7 @@ if [ -n "$f" ]; then
     exit 0
 fi
 case "$*" in
-    *audio_hw_primary*) { [ -d /tmp/eqeact/data/eqengine/state/hold ] && echo "read while the tracks are held" >> /tmp/eqeact/hal_held.log; cat /tmp/eqeact/hal.log 2>/dev/null; } ;;
+    *audio_hw_primary*) { [ -d $EQEACT_ROOT/data/eqengine/state/hold ] && echo "read while the tracks are held" >> $EQEACT_ROOT/hal_held.log; cat $EQEACT_ROOT/hal.log 2>/dev/null; } ;;
 esac
 exit 0
 S
@@ -1094,7 +1110,7 @@ if [ -z "$1" ]; then
     printf '[persist.dipo.audio.output]: [tinyalsa]\n[ro.build.product]: [NEEV]\n[tcc.audio.sampling_rate]: [4]\n[persist.sys.iap2.enable]: [1]\n[wrap.com.daudio.app.dipo]: []\n'
     exit 0
 fi
-cat /tmp/eqeact/prop
+cat $EQEACT_ROOT/prop
 S
 chmod +x $T/stubs/getprop
 mkdir -p $T/usb3 $T/app $T/data/tombstones
@@ -1149,20 +1165,20 @@ ok "shot: no screencap on the unit: says so" "[ $(rc) = 1 ] && grep -q 'no scree
 # the display write-back first (eqe_shot), screencap when it does not save a picture (0.8.6)
 shotsetup() {  # <eqe_shot stand-in's mode>: ok, kernel, nowrite, empty, partial, hang
     rm -rf $T/usb5/EQENGINE $T/shot_calls.log $T/screencap_calls.log $T/shot_pid $T/data/eqengine/state/shot_wb_off
-    printf '#!/bin/sh\necho call >> /tmp/eqeact/screencap_calls.log\n[ "$1" = -p ] && printf "PNGDATA" > "$2"\n' > $T/system/bin/screencap
+    printf '#!/bin/sh\necho call >> $EQEACT_ROOT/screencap_calls.log\n[ "$1" = -p ] && printf "PNGDATA" > "$2"\n' > $T/system/bin/screencap
     chmod 755 $T/system/bin/screencap
     echo $1 > $T/shot_mode
     cat > $T/data/eqengine/bin/eqe_shot <<'S'
 #!/bin/sh
-echo "$*" >> /tmp/eqeact/shot_calls.log
-case "$(cat /tmp/eqeact/shot_mode)" in
+echo "$*" >> $EQEACT_ROOT/shot_calls.log
+case "$(cat $EQEACT_ROOT/shot_mode)" in
     ok) printf WBPNG > "$1"; echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "write-back: frame in 30.1 ms (panel 1920x720), saved $1"; exit 0 ;;
     kernel) echo "refused: this kernel build (0123456789abcdef) has not been tested with the write-back"; exit 2 ;;
     camera) echo "kernel build 125e06e8ef0a2ab4: tested with the write-back"; echo "refused: pid 166 (mediaserver) has a camera video device open: /dev/video1"; exit 2 ;;
     nowrite) echo "write-back: no frame came (panel 1920x720)"; exit 3 ;;
     empty) exit 0 ;;
     partial) printf PART > "$1"; echo "cannot write $1 (the stick may be full or gone)"; exit 1 ;;
-    hang) echo $$ > /tmp/eqeact/shot_pid; exec /bin/sleep 20 ;;
+    hang) echo $$ > $EQEACT_ROOT/shot_pid; exec /bin/sleep 20 ;;
 esac
 S
     chmod 755 $T/data/eqengine/bin/eqe_shot
@@ -1298,7 +1314,7 @@ cpwsetup() {  # labsetup, plus the CarPlay watch installed and the factory CarPl
     mkdir -p $T/proc/net
     cat > $T/stubs/nettcp <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 {
 echo "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
 echo "   0: 00000000:1B58 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 7000 1 00000000 100 0 0 10 0"
@@ -1313,7 +1329,7 @@ S
     # the app's open files: the listening socket (7000), the one a phone connects on (7001), a file
     cat > $T/stubs/dipo_fd <<'S'
 #!/bin/sh
-mkdir -p /tmp/eqeact/proc/$1/fd; cd /tmp/eqeact/proc/$1/fd || exit 1
+mkdir -p $EQEACT_ROOT/proc/$1/fd; cd $EQEACT_ROOT/proc/$1/fd || exit 1
 ln -sf /dev/null 0; ln -sf 'socket:[7000]' 31; ln -sf 'socket:[7001]' 32
 S
     chmod +x $T/stubs/dipo_fd; $T/stubs/dipo_fd 2290
@@ -1330,13 +1346,13 @@ S
     # Android's properties, by name
     cat > $T/stubs/setprop <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 echo "$1=$2" >> $T/setprop.log
 if [ -z "$2" ]; then rm -f "$T/props/$1"; else printf '%s' "$2" > "$T/props/$1"; fi
 S
     cat > $T/stubs/getprop <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 [ -n "$1" ] && [ -f "$T/props/$1" ] && cat "$T/props/$1"
 echo
 S
@@ -1344,7 +1360,7 @@ S
     mv $T/stubs/kill $T/stubs/kill.audio
     cat > $T/stubs/kill <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 a=$*
 [ "$1" = "-9" ] && shift
 d=$(cat $T/dipo_pid)
@@ -1361,7 +1377,7 @@ S
     # status (watching, or what cps_fail / cps_nowatch / cps_nostatus / cps_noload ask for)
     cat > $T/stubs/dipo_start <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 n=$(($(cat $T/dipo_pid) + 10)); echo $n > $T/dipo_pid
 mkdir -p $T/proc/$n/task/$((n + 1))
 printf 'com.daudio.app.dipo\0\0\0' > $T/proc/$n/cmdline
@@ -1389,7 +1405,7 @@ echo "start $n mounted=$m" >> $T/dipo_starts.log
 S
     cat > $T/stubs/am <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 echo "am $*" >> $T/am.log
 [ "$1" = startservice ] && [ -f $T/dipo_nudge_only ] && [ ! -d $T/proc/$(cat $T/dipo_pid) ] && $T/stubs/dipo_start
 exit 0
@@ -1398,7 +1414,7 @@ S
     mv $T/stubs/dumpsys $T/stubs/dumpsys.af
     cat > $T/stubs/dumpsys <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 d=$(cat $T/dipo_pid)
 case "$*" in
     "activity services com.daudio.app.dipo")
@@ -1422,7 +1438,7 @@ S
     mv $T/data/eqengine/bin/eqe_lab $T/data/eqengine/bin/eqe_lab.base
     cat > $T/data/eqengine/bin/eqe_lab <<'S'
 #!/bin/sh
-T=/tmp/eqeact
+T=$EQEACT_ROOT
 if [ "$1" = cpcheck ]; then
     echo "cpcheck $2 $3" >> $T/cpcheck.log
     [ -f $T/cpcheck_fail ] && { echo "cpcheck failed: the factory library does not export JNI_OnLoad; TinyALSA: 7 of 7 functions"; exit 1; }

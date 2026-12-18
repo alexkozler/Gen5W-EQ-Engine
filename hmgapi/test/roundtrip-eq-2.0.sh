@@ -23,9 +23,12 @@ tree() { (cd "$1" && find . \( -type f -o -type l \) | LC_ALL=C sort | while rea
     if [ -L "$f" ]; then echo "link $(readlink "$f") $f"; else echo "$(md5sum < "$f" | cut -c1-32) $f"; fi; done); }
 modes() { (cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(stat -c %a "$f") $f"; done); }
 
-rm -rf "$W"; mkdir -p "$W"; R=$W/root; T=$W/t; mkdir -p $T/bin
+mkdir -p "$W" || exit 1
+R=$W/root; T=$W/t
+mkdir "$R" "$T" || { echo "Use a fresh work directory"; exit 1; }
+mkdir -p "$T/bin"
 mkdir -p $R/data/dalvik-cache $R/data/local/tmp $R/dev $R/proc
-cp -a "$REF" $R/system
+cp -a "$REF" "$R/system" || exit 1
 if [ -n "${WRONG_GATE:-}" ]; then echo "not stock" > $R/system/lib/libaudio-resampler.so; echo "control: a file where the gate says absent"; fi
 BEFORE=$(tree $R/system); MBEFORE=$(modes $R/system)
 FX0=$(md5sum < $R/system/etc/audio_effects.conf | cut -c1-32)
@@ -93,6 +96,10 @@ fi
 eng restore; rc=$?
 cp $T/eng.out $W/restore.out
 ok "engine restore" '[ $rc = 0 ]'
+if [ "$rc" != 0 ] || ! cmp -s "$REF/etc/audio_effects.conf" "$FX"; then
+    echo "Restore incomplete. Skipping purge and retaining the test tree in $W."
+    exit 1
+fi
 run $R/data/hmgapi/uninstall.sh --purge
 cp $T/out $W/uninstall.out
 ok "uninstall --purge finishes" 'grep -q "HMG-API uninstalled" $T/out'
