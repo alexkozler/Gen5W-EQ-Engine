@@ -48,9 +48,9 @@ import java.util.Locale;
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
         CarView.Listener, HSlider.Listener, XPanel.Listener, LoudGraph.Listener {
     static final String VERSION = "0.8.7";
-    private static final String ACT = "sh /data/eqengine/bin/act.sh";
+    private static final String ACT = Host.ACT;
     private static final String STATE = BootStatus.STATE_DIR;
-    private static final String LAB = "/data/eqengine/lab";
+    private static final String LAB = Host.LAB;
     private static final int TRACE_SECONDS = 120;
     private static final int REPORT_SECONDS = 30;
     private static final String SS = "com.android.soundsettings/";
@@ -148,7 +148,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private final TextView[] tileValue = new TextView[6];
     private final TextView[] tileDetail = new TextView[6];
     private TextView logView, logLevel, traceStatus, traceInfo;
-    private TextView traceBtn, shotBtn;
+    private TextView traceBtn, shotBtn, lastLogExport;
     private static final int SHOT_SECONDS = 5;
     private static long shotAt;
 
@@ -164,6 +164,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         super.onCreate(savedInstanceState);
         EqLog.init(getFilesDir());
         installCrashHandler();
+        Host.prepare(this);
         engine = Engine.get(this);
         s = engine.settings().copy();
         L.init(this, s.lang);
@@ -2099,7 +2100,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
     }
 
-    private static final String CPW = "/data/eqengine/cpw";
+    private static final String CPW = Host.CPW;
 
     /** On the background thread. */
     private static CpwState readCpw() {
@@ -2870,6 +2871,12 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         });
     }
 
+    private void showLogExport(String folder) {
+        if (lastLogExport == null) return;
+        lastLogExport.setVisibility(folder.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!folder.isEmpty()) lastLogExport.setText(L.s(R.string.last_log_export, "EQENGINE/" + folder));
+    }
+
     private void saveLogs() {
         withUsb(new Usb() {
             public void found(List<String> roots) {
@@ -2882,7 +2889,20 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 if (refusedBusy()) return;
                 EqLog.i("saving logs to USB");
                 rootAsync(ACT + " save '" + roots.get(0) + "' '" + appDir + "' 1",
-                        begin(R.string.op_logs), L.s(R.string.msg_logs_saved), 0, null);
+                        begin(R.string.op_logs), L.s(R.string.msg_logs_saved), 0, new Done() {
+                    public void done(boolean ok, String out) {
+                        if (!ok) return;
+                        for (String line : out.split("\n")) {
+                            String path = line.trim();
+                            if (!path.matches("saved to .*/EQENGINE/[0-9]{8}_[0-9]{6}")) continue;
+                            String folder = path.substring(path.lastIndexOf('/') + 1);
+                            getPreferences(MODE_PRIVATE).edit().putString("lastLogExport", folder).apply();
+                            showLogExport(folder);
+                            EqLog.i("Saved logs to EQENGINE/" + folder);
+                            break;
+                        }
+                    }
+                });
             }
         });
     }
@@ -3910,6 +3930,9 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         }), lp(WRAP, dp(46), 0));
         logs.addView(Ui.actionRow(this, L.s(R.string.diag_save), L.s(R.string.diag_save_sub), saveBtns));
+        lastLogExport = Ui.text(this, "", 14, Ui.ON_SURFACE_VAR, false);
+        logs.addView(lastLogExport);
+        showLogExport(getPreferences(MODE_PRIVATE).getString("lastLogExport", ""));
         shotBtn = Ui.button(this, L.s(R.string.diag_shot_in, SHOT_SECONDS), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 takeShot();

@@ -341,6 +341,13 @@ Status > Diagnostics > Save to USB has two buttons.
   phone's name, Bluetooth addresses, song titles and possibly navigation details: share it only
   privately, and only when asked. If EQ on CarPlay turned itself off, All logs holds why.
 
+## HMG-API 2.0 port
+
+This branch also builds EQ Engine as an HMG-API 2.0 mod, for head units with HMG-API and no
+NEMESIS: see [hmgapi/README.md](hmgapi/README.md). It is a modified version under the same
+licence: whoever passes the mod package on must make its complete source available with it (the
+package carries it in `source/`).
+
 ## Building from source
 
 The build runs on Linux x86_64, on Windows with WSL, or in Docker. What it needs, the commands, the

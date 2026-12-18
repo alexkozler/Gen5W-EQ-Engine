@@ -58,6 +58,109 @@ if [ -n "$EQE_TEST_ROOT" ]; then
     PROC=$EQE_TEST_ROOT/proc
     kill() { "$EQE_TEST_ROOT/stubs/kill" "$@"; }
 fi
+# Where the package's own files are (bin, lib, conf; M), the app's settings (SET) and the folder
+# the app shares with the CarPlay app (SHARE). With NEMESIS all are in /data/eqengine.
+# HMG-API (hmgapi/, HOST=hmgapi: run by hmgapid as the mod's root service, or by its root channel,
+# which passes HMGAPI_MOD_DIR on): the package's files are in the mod's folder, EQ Engine's own
+# state in var/ there (root's; HMG-API deletes the folder with the mod, and an update starts a new
+# one, as the NEMESIS package's install does with state/), and the settings in the app's own data
+# folder (Android keeps it across updates and deletes it with the app). Nothing is laid over a
+# system file: HMG-API puts the filter into Android's effects list (patches.json "effects") and
+# EQ Engine's libraries into /system, and puts the stock files back when the mod is removed.
+HOST=nemesis
+M=$D
+SET=$D/settings
+SHARE=$D/share
+SYSL=${EQE_TEST_ROOT:-}/system/lib
+if [ -n "$HMGAPI_MOD_DIR" ]; then
+    HOST=hmgapi
+    M=$HMGAPI_MOD_DIR
+    D=$M/var
+    S=$D/state
+    LAB=$D/lab
+    APPD=${EQE_TEST_ROOT:-}/data/data/com.eqengine.app/eqengine
+    SET=$APPD/settings
+    SHARE=$APPD/share
+    # where the settings folder really is (set_put): no link anywhere on the way
+    SET_REAL=/data/data/com.eqengine.app/eqengine/settings
+    [ -n "$EQE_TEST_ROOT" ] && SET_REAL=$(cd -P "$EQE_TEST_ROOT" && pwd -P)$SET_REAL
+    APPROOT=${EQE_TEST_ROOT:-}/data/data/com.eqengine.app
+fi
+HMGAPID=${EQE_HMGAPID:-/system/bin/hmgapid}
+
+# HMG-API: the mod was removed (or is being removed): nothing to do
+[ "$HOST" = hmgapi ] && [ ! -f $M/mod.json ] && { echo "EQ Engine's mod is not installed"; exit 1; }
+
+# a file of the app's own (its log) that root copies: a plain file, not a link, and (HMG-API, where
+# only the app asks) the app's, never one of root's linked into the app's folder
+app_file() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    [ "$HOST" = hmgapi ] || return 0
+    # the app's own: owned by the app's user (the owner of its eqengine folder). A file of another
+    # user's hard-linked into the app's folder keeps its owner, so it is never copied out.
+    _af_o=$(owner_of "$1"); _af_a=$(owner_of "$APPD")
+    case "$_af_a" in
+        ''|root|0|system|1000) return 1 ;;
+    esac
+    [ "$_af_o" = "$_af_a" ]
+}
+
+# a folder of EQ Engine's own state: with HMG-API only inside a state folder that is there (HMG-API
+# deletes the mod's folder first and stops its services a moment later: nothing is made again)
+mkd() {
+    if [ "$HOST" = hmgapi ]; then
+        mkdir "$1" 2>/dev/null
+        [ -d "$1" ]
+    else
+        mkdir -p "$1"
+    fi
+}
+
+# Writes a setting for the app ($1 = its name, $2 = its content) without following anything the
+# app may have put in its folder: written as a file of root's own in state/, given to the settings
+# folder's owner there, then renamed into the folder (a rename replaces a link, never writes
+# through it). HMG-API keeps the settings in the app's own folder, where the app could leave a link
+# for root to write through; with NEMESIS, the folder is the one the installer gave the app.
+set_put() {
+    [ -d "$SET" ] && [ ! -L "$SET" ] || return 1
+    _sp_o=$(owner_of $SET)
+    echo "$2" > $S/.set_put.$$ || { rm -f $S/.set_put.$$; return 1; }
+    [ -n "$_sp_o" ] && chown $_sp_o:$_sp_o $S/.set_put.$$ 2>/dev/null
+    chmod 600 $S/.set_put.$$
+    if [ "$HOST" = hmgapi ]; then
+        # the app may change its own folders at any moment: from inside the folder itself (the shell's
+        # current folder stays that folder whatever its name points to later), and only when no part of
+        # its path is a link
+        ( cd -P "$SET" 2>/dev/null && [ "$(pwd -P)" = "$SET_REAL" ] && mv $S/.set_put.$$ "./$1" ) || { rm -f $S/.set_put.$$; return 1; }
+        return 0
+    fi
+    mv $S/.set_put.$$ "$SET/$1" || { rm -f $S/.set_put.$$; return 1; }
+}
+
+# The car is in P (HMG-API's gear.park reading, 1). On the Creta Electric the car answers P only
+# once it is switched on (READY): before that the reading is 0. With NEMESIS there is no reading:
+# the owner is asked to be parked, as before.
+# No reading yet ("-", or HMG-API's vehicle service not up: it starts a little after the head
+# unit, and the first read after a start can miss its 3 s) is asked again, up to about 15 s, and
+# is never taken for P. PARK_WHY then says which of the two it was.
+in_park() {
+    [ "$HOST" = hmgapi ] || return 0
+    _ip_n=0
+    while :; do
+        _ip=$("$HMGAPID" vehicle gear.park 2>/dev/null)
+        set -- $_ip
+        if [ "$1" = gear.park ]; then
+            [ "$2" = 1 ] && return 0
+            [ "$2" = 0 ] && { PARK_WHY=$PARK_NOT; return 1; }
+        fi
+        _ip_n=$((_ip_n + 1))
+        [ "$_ip_n" -ge 6 ] && { PARK_WHY=$PARK_UNKNOWN; return 1; }
+        sleep 3
+    done
+}
+PARK_NOT="Shift to P first, with the car switched on (READY): Android's audio restarts only in P, because the rear camera's service runs in the same process. The Creta reports P only once the car is on."
+PARK_UNKNOWN="HMG-API can't read the gear yet (its vehicle service starts a little after the head unit). Nothing was changed: with the car in P and switched on (READY), try again in a minute."
+PARK_WHY=$PARK_NOT
 # (after 0.7.6) bind mounts run Android's own mount program, not NEMESIS's `mount` script first in
 # its services' PATH (it only handles "remount" and starts this same program for anything else).
 # (Tests use the PATH's.)
@@ -69,6 +172,9 @@ MOUNT=mount
 AF_F=$S/af.txt
 VHQLIB=$D/lib/libaudio-resampler.so
 VHQSUM=$D/conf/libaudio-resampler.md5
+# HMG-API: in /system/lib, where Android's converter finds it by name (an "add" change: no such
+# file on a stock unit, removed again with the mod)
+[ "$HOST" = hmgapi ] && { VHQLIB=$SYSL/libaudio-resampler.so; VHQSUM=$M/conf/libaudio-resampler.md5; }
 # Lab tests (in-memory bind mounts, like the effects list; gone at the next car start)
 SYS=${EQE_TEST_ROOT:-}
 HAL_T=$SYS/system/lib/hw/audio.primary.tcc803x.so
@@ -81,11 +187,11 @@ DRV=$D/drv
 EFX_T=$SYS/system/etc/audio_effects.conf
 # the stock effects list this package was built for (the same value as in boot.sh)
 EFX_MD5=4d98c1b38bd1d9eaf929d9b616c0d118
-LABBIN=$D/bin/eqe_lab
+LABBIN=$M/bin/eqe_lab
 LAB_SETTLE=${EQE_LAB_SETTLE:-6}
 # Screenshot to USB from the display's write-back (shot): the helper, what it said last time, and
 # the mark that keeps it unused on this unit after it wrote nothing or past its frame
-SHOT_BIN=$D/bin/eqe_shot
+SHOT_BIN=$M/bin/eqe_shot
 SHOT_OUT=$S/shot_wb.txt
 SHOT_OFF=$S/shot_wb_off
 SHOT_MAX=${EQE_SHOT_MAX:-60}
@@ -244,7 +350,7 @@ snapshot() {
             [ -f "$f" ] && { echo "== $f"; cat "$f"; }
         done
     } > "asound_$1.txt" 2>&1
-    $D/bin/alsactl_dump > "alsa_$1.txt" 2>&1
+    $M/bin/alsactl_dump > "alsa_$1.txt" 2>&1
     getprop | while read _l; do
         case "$_l" in
             *audio*|*sound*|*amp*|*arkam*|*resampler*|*spdif*|*dsp*) echo "$_l" ;;
@@ -522,6 +628,15 @@ mounted_at() {
 
 # something is mounted where a process opening Android's effects list gets it (after 0.7.8: through
 # a LivePatch farm too, real_path)
+# HMG-API: its "effects" change has put EQ Engine's filter into Android's effects list on disk
+efx_listed() {
+    [ -f $EFX_T ] || return 1
+    while read -r _ll _lr; do
+        [ "$_ll" = path ] && [ "$_lr" = /system/lib/soundfx/libeqengine.so ] && return 0
+    done < $EFX_T
+    return 1
+}
+
 efx_mounted() {
     real_path $EFX_T
     mounted_at $RP
@@ -868,6 +983,17 @@ hal_since() {
 out_log() {
     echo "$(uptime_s) $*" >> $OUTLOG
     chmod 644 $OUTLOG
+    # Only fixed diagnostics from this service go to the public log. Keep driver
+    # output, process names, helper stderr and individual sessions in the report.
+    case "$1" in
+        "retrying the link measurement"*|"48 kHz keeper started"*)
+            rate_log "$1" ;;
+    esac
+}
+
+rate_log() {
+    [ "$HOST" = hmgapi ] || return 0
+    log -p i -t EQEngine "output: $1" >/dev/null 2>&1 || :
 }
 
 # keep_note <state> <note>: what the app shows. state: 48k | 44k | held | mismatch | unsafe |
@@ -882,6 +1008,7 @@ keep_note() {
     K_NOTED="$1|$2|$_nf|$_nr|$_no"
     K_STATE=$1
     K_NOTE=$2
+    rate_log "state=$1 want=$K_WANT mixer=$K_OUT link=$_nr fps=$_nf"
     {
         echo "want=$K_WANT"
         echo "state=$1"
@@ -931,6 +1058,21 @@ r48_send() {
     # plays and the driver's line is read after the silence, so the silence lasts only seconds
     if [ -z "$R48_QUICK" ] && [ -n "$LR" ] && [ "$LR" = $_want ] && [ "$SR1" = $_want ]; then
         set -- $(link_of $K_TID 3000)
+        # A pause or a counter rollover inside the 3 s sample yields no
+        # reading. Allow one new window, without another setParameters call.
+        # Never retry an actual wrong speed or a different output/server.
+        if [ "$HOST" = hmgapi ] && [ "$_want" = 48000 ] && [ -z "$1" ] &&
+                [ "$ANS" = "status 0" ] && [ "$(ms_pid)" = "$K_PID" ] &&
+                [ "$(link_now "$K_TID")" = "$LP RUNNING $_want" ] &&
+                [ "$(main_out)" = "$K_IO $K_TID $_want" ]; then
+            out_log "retrying the link measurement once at 48000 Hz"
+            set -- $(link_of "$K_TID" 3000)
+            [ "$(ms_pid)" = "$K_PID" ] || { SEEN="the audio server stopped"; return 3; }
+            if [ "$1" != "$LP" ] || [ "$(link_now "$K_TID")" != "$LP RUNNING $_want" ] ||
+                    [ "$(main_out)" != "$K_IO $K_TID $_want" ]; then
+                set --
+            fi
+        fi
         [ -n "$1" ] && { LP=$1; LR=$2; LF=${3%%.*}; }
         # (after 0.7.6) the driver's own line is read by keep_change after the hold and the
         # buffer check (logcat takes seconds on the car)
@@ -1124,6 +1266,12 @@ af_scan() {
 
 # the installed app's package (Hold.java is in it)
 hold_apk() {
+    # Under HMG-API run the Hold class from the same signed mod as the
+    # service. The app slot can change while Android replaces the APK.
+    if [ "$HOST" = hmgapi ]; then
+        [ -f "$M/app/EQEngine.apk" ] && echo "$M/app/EQEngine.apk"
+        return
+    fi
     _apk=""
     for _f in $SYS/data/app/com.eqengine.app-*.apk; do
         [ -f "$_f" ] && _apk=$_f
@@ -1148,8 +1296,14 @@ hold_start() {
     _apk=$(hold_apk)
     [ -n "$_apk" ] || { HOLD_WHY="EQ Engine's app package was not found"; return 1; }
     rm -rf $HOLD_D
-    mkdir -p $HOLD_D
-    CLASSPATH=$_apk $APP_PROCESS /system/bin com.eqengine.app.Hold $HOLD_D $HOLD_MAX "$@" < /dev/null > $HOLD_D/out.txt 2>&1 &
+    mkd $HOLD_D
+    # The service can launch this child without a Dalvik JNI search path.
+    # Scope the factory paths to Hold, including its AudioEffect dependencies.
+    if [ "$HOST" = hmgapi ]; then
+        LD_LIBRARY_PATH=/vendor/lib:/system/lib CLASSPATH=$_apk $APP_PROCESS -Djava.library.path=/vendor/lib:/system/lib /system/bin com.eqengine.app.Hold $HOLD_D $HOLD_MAX "$@" < /dev/null > $HOLD_D/out.txt 2>&1 &
+    else
+        CLASSPATH=$_apk $APP_PROCESS /system/bin com.eqengine.app.Hold $HOLD_D $HOLD_MAX "$@" < /dev/null > $HOLD_D/out.txt 2>&1 &
+    fi
     echo $! > $HOLD_D/pid
     _i=0
     while [ $_i -lt 15 ]; do
@@ -1164,7 +1318,19 @@ hold_start() {
         HOLD_WHY=${_hs#failed }
         break
     done
-    [ -n "$HOLD_WHY" ] || HOLD_WHY="the helper did not answer within 15 s"
+    if [ -z "$HOLD_WHY" ]; then
+        HOLD_WHY="the helper did not answer within 15 s"
+        # Do not copy arbitrary VM stderr to the shared report.
+        if [ -s "$HOLD_D/out.txt" ]; then
+            while read -r _err; do
+                case "$_err" in
+                    *ClassNotFound*|*NoClassDefFound*) HOLD_WHY="the helper class was not found"; break ;;
+                    *"Permission denied"*) HOLD_WHY="the helper was denied access"; break ;;
+                    *dexopt*|*dalvik-cache*) HOLD_WHY="the helper could not load its dex cache"; break ;;
+                esac
+            done < "$HOLD_D/out.txt"
+        fi
+    fi
     hold_end
     return 1
 }
@@ -1367,6 +1533,19 @@ keep_change() {
             return 1
         fi
         K_TRIES=$((K_TRIES + 1))
+        case "$HOLD_WHY" in
+            *"filter is not loaded"*) _cause=missing_filter ;;
+            *"app package was not found"*) _cause=missing_apk ;;
+            *"helper class"*) _cause=missing_class ;;
+            *"denied access"*) _cause=access_denied ;;
+            *"dex cache"*) _cause=dex_cache ;;
+            *"did not answer"*) _cause=helper_timeout ;;
+            *"dump does not show"*) _cause=missing_buffers ;;
+            *"silent track"*) _cause=silent_track ;;
+            *"still play into"*) _cause=unheld_sessions ;;
+            *) _cause=audio_effect ;;
+        esac
+        rate_log "hold failed reason=$_cause attempt=$K_TRIES"
         out_log "no rate change: the main output's tracks could not be held for it ($HOLD_WHY)"
         # tried again (while music plays at the next check; after a silent try when music starts),
         # unless the filter is missing or the tries are used up
@@ -1616,11 +1795,13 @@ keep_loop() {
         _kp=""
         [ -f $KEEP_PID ] && read _kp < $KEEP_PID
         [ "$_kp" = $$ ] || exit 0
+        # HMG-API: the mod was removed (its folder is gone): nothing is made again
+        [ "$HOST" = hmgapi ] && [ ! -f $M/mod.json ] && exit 0
         [ $((_round % 3)) = 0 ] && cpw_guard > /dev/null 2>&1
         # 48 kHz wanted (the default) unless the setting is 0 or EQ Engine is off; read with no
         # subshell (every second for the whole drive; after 0.7.6)
         _w=1
-        [ -f $D/settings/rate48 ] && read _w < $D/settings/rate48
+        [ -f $SET/rate48 ] && read _w < $SET/rate48
         [ -f $S/disabled ] && _w=0
         case "$_w" in
             0) ;;
@@ -1920,7 +2101,7 @@ cp_libs() {
 carplay_probe() {
     _cpmode=$1
     rm -rf $CP_TMP
-    mkdir -p $CP_TMP
+    mkd $CP_TMP
     _cpp=$(cp_pid)
     if [ -z "$_cpp" ]; then
         echo "  the factory CarPlay app ($CP_APP) is not running"
@@ -2079,6 +2260,20 @@ CPW_ST=$S/cpwatch
 CPW_T=$SYS/system/lib/libCarPlayAndroid.so
 # the copy the watch loads (the same path as CPS_COPY in cpwatch.c)
 CPW_COPY=$D/lib/libCarPlayAndroid.car.so
+# HMG-API (CPW_HOOK=1): nothing is laid over the CarPlay app's library and no copy of it is made.
+# The mod's hook code (hmgapi/src), in the CarPlay app's own process, loads EQ Engine's layer
+# (cpwatch.c built with CPW_HOOK, which HMG-API puts in /system/lib) right after the app has loaded
+# its JNI library, when state/cpw_want says so and both of the app's CarPlay libraries are builds
+# it was checked on (conf/carplay.md5). The layer then points libCarPlayAudio.so's four TinyALSA
+# imports at itself, as it does with NEMESIS; HMG-API's own patches on that library (the Wireless
+# mod's) are in its code, never in that table (hmgapi/README.md). The app is never restarted for it.
+CPW_HOOK=0
+if [ "$HOST" = hmgapi ]; then
+    CPW_HOOK=1
+    CPW=$SYSL/eqe_cpwatch.so
+    CPWSUM=$M/conf/eqe_cpwatch.md5
+fi
+CPW_MD5S=$M/conf/carplay.md5
 CPW_RS=$S/cpw_restarts
 # "1 <md5 of the factory library that was checked> <the app's uid>" while the watch is on
 CPW_WANT=$S/cpw_want
@@ -2239,7 +2434,27 @@ cp_conn() {
 
 # 0 = the process $1 runs the watch (it has the copy of the factory library mapped)
 cpw_in() {
+    # HMG-API: the layer itself (it loads no copy)
+    [ $CPW_HOOK = 1 ] && { maps_has $1 ${CPW##*/}; return; }
     maps_has $1 ${CPW_COPY##*/}
+}
+
+# HMG-API: both of the CarPlay app's libraries are builds EQ on CarPlay was checked on
+# (conf/carplay.md5: "<file> <md5>" lines, the list the mod's hook code goes by too). CPL_WHY says
+# which one is not, else it is empty.
+cpw_libs_known() {
+    CPL_WHY=""
+    for _kl in libCarPlayAndroid.so libCarPlayAudio.so; do
+        _km=$(md5of $SYSL/$_kl)
+        _kok=0
+        if [ -f $CPW_MD5S ]; then
+            while read -r _kn _kv _krest; do
+                [ "$_kn" = "$_kl" ] && [ "$_kv" = "$_km" ] && _kok=1
+            done < $CPW_MD5S
+        fi
+        [ $_kok = 1 ] || { CPL_WHY="$_kl is not a build EQ on CarPlay was checked on (md5 ${_km:-none})"; return 1; }
+    done
+    return 0
 }
 
 # the watch's own state in the process $1 (its status file), "" before it wrote one
@@ -2292,6 +2507,15 @@ cpw_restart_stock() {
 # start, so CarPlay cannot work there) and nothing is connected or playing.
 cpw_takeoff() {
     rm -f $CPW_WANT $CPW_RS
+    if [ $CPW_HOOK = 1 ]; then
+        # HMG-API: the hook loads nothing at the app's next start; the app is never restarted for it
+        _tn="$2; taken off (the CarPlay app's next start is without it)"
+        [ -n "$1" ] && [ -d $PROC/$1 ] && _tn="$_tn; the CarPlay app running now (pid $1) keeps it until then, its EQ passing the music through"
+        cpw_state failed "" "$_tn"
+        cpw_result "taken off: $_tn"
+        cpw_fail_note "$2"
+        return 0
+    fi
     if ! cpw_unmount; then
         _tn="$2; turned off, but its mount could not be removed now (it is gone at the next car start); restart the car (parked)"
         cpw_state failed "" "$_tn"
@@ -2410,6 +2634,8 @@ cpw_run() {
 # namespace when it is another (cpw_tab).
 # 0 = EQ Engine's watch is the file there now (the top of anything mounted there).
 cpw_mounted() {
+    # HMG-API: "laid over" is "the hook is to load it"
+    [ $CPW_HOOK = 1 ] && { [ -f $CPW_WANT ]; return; }
     cpw_tab
     real_path $CPW_T $CPW_RT
     CPW_MP=$RP
@@ -2423,6 +2649,7 @@ cpw_mounted() {
 # is on /system's own filesystem (directly, or through LivePatch's stock view, a bind of /system).
 # Where /system is not a mount of its own (the tests' plain folders), nothing mounted on it.
 cpw_factory() {
+    [ $CPW_HOOK = 1 ] && return 0
     cpw_tab
     real_path $CPW_T $CPW_RT
     CPW_MP=$RP
@@ -2447,6 +2674,7 @@ cpw_foreign() {
 # (A mount of the watch hidden under a farm cannot be reached; it is not the app's file either,
 # and it goes at the next car start.)
 cpw_unmount() {
+    [ $CPW_HOOK = 1 ] && return 0
     _ui=0
     while cpw_mounted && [ $_ui -lt 4 ]; do
         cpw_run umount $CPW_MP 2>/dev/null || { [ -x $LABBIN ] && cpw_run $LABBIN umount $CPW_MP > /dev/null 2>&1; }
@@ -2458,6 +2686,7 @@ cpw_unmount() {
 
 # Makes CPW_COPY the same as the factory file, whose md5 is $1: 0 when it is
 cpw_copy() {
+    [ $CPW_HOOK = 1 ] && return 0
     if [ ! -f $CPW_COPY ] || [ "$(md5of $CPW_COPY)" != "$1" ]; then
         cat $CPW_T > $CPW_COPY.tmp 2>/dev/null && mv $CPW_COPY.tmp $CPW_COPY
         rm -f $CPW_COPY.tmp
@@ -2471,6 +2700,7 @@ cpw_copy() {
 # the app really opens (real_path), which mount would follow a farm's symlink to anyway; (0.8.0)
 # in the zygote's mount namespace when it is another (cpw_run).
 cpw_mount() {
+    [ $CPW_HOOK = 1 ] && return 0
     cpw_tab
     real_path $CPW_T $CPW_RT
     if ! cpw_run $MOUNT -o bind $CPW $RP || ! cpw_mounted; then
@@ -2509,6 +2739,7 @@ cpwatch_on() {
         return 1
     fi
     cpw_file_ok || { cpw_refuse "the CarPlay watch is not installed or failed its check"; return 1; }
+    [ $CPW_HOOK = 1 ] && { cpwatch_on_hook; return; }
     [ -x $LABBIN ] || { cpw_refuse "eqe_lab is not installed"; return 1; }
     _cpp=$(cp_pid)
     if cpw_foreign; then
@@ -2555,7 +2786,7 @@ cpwatch_on() {
         # notes, status and live file to was deleted with the old version: made again, as the app's
         # user, so the layer goes on there (it makes its live file again by itself)
         if [ ! -d $CPW_D ]; then
-            mkdir -p $CPW_D
+            mkd $CPW_D
             if chown $_cu:$_cu $CPW_D 2>/dev/null; then
                 chmod 755 $CPW_D
             else
@@ -2575,6 +2806,31 @@ cpwatch_on() {
     fi
     [ -n "$_cpp" ] && echo "EQE_CPW_NOTE the CarPlay app (pid $_cpp) has $(cp_conn $_cpp) now"
     cpw_result "on from the next car start; restart the car (parked) to start it. Nothing was restarted now"
+}
+
+# HMG-API's "cpwatch 1" (after the checks above): the CarPlay app's libraries are builds the layer
+# was checked on, and the choice is recorded for the app's next start, when the mod's hook loads the
+# layer. Nothing is restarted and nothing is laid over.
+cpwatch_on_hook() {
+    cpw_libs_known || { cpw_refuse "$CPL_WHY"; return 1; }
+    _cpp=$(cp_pid)
+    _cu=""
+    [ -n "$_cpp" ] && _cu=$(cp_uid $_cpp)
+    case "$_cu" in
+        ''|*[!0-9]*) _cu=1000 ;;
+    esac
+    echo "1 $(md5of $CPW_T) $_cu" > $CPW_WANT.tmp && mv $CPW_WANT.tmp $CPW_WANT
+    chmod 644 $CPW_WANT
+    rm -f $CPW_RS
+    [ -n "$_cpp" ] && echo "EQE_CPW_NOTE the CarPlay app (pid $_cpp) has $(cp_conn $_cpp) now"
+    if [ -n "$_cpp" ] && cpw_in $_cpp; then
+        # turned off and on again while the app runs with the layer: its EQ follows the switch at once
+        cpw_state on $_cpp "watching (still loaded since the CarPlay app started; turned on again)"
+        cpw_result "on: still loaded in the CarPlay app (pid $_cpp). Nothing was restarted"
+        return 0
+    fi
+    cpw_state pending "" "on from the CarPlay app's next start (the next car start)"
+    cpw_result "on from the CarPlay app's next start; restart the car (parked) to start it. Nothing was restarted now"
 }
 
 # act.sh cpwatch 0: the choice and the mount off. The app running now keeps the watch until the car
@@ -2612,10 +2868,38 @@ cpw_boot_fail() {
 # EQ on CarPlay's music (0.7.3): the folder the app writes the CarPlay watch's settings to
 # (share/cp_eq.bin, native/cpeq.h): the app's own, readable by the CarPlay app (another user)
 cpe_share() {
+    # HMG-API: the app makes that folder itself, in its own data folder
+    [ "$HOST" = hmgapi ] && return 0
     mkdir -p $D/share
     _so=$(owner_of $D/settings)
     [ -n "$_so" ] && chown $_so:$_so $D/share 2>/dev/null
     chmod 755 $D/share
+}
+
+# HMG-API's part of the car start: the checks, and the notes folder for the layer (as the CarPlay
+# app's user). The mod's hook loads the layer when the app loads its JNI library. $1 = that user.
+cpw_boot_hook() {
+    cpw_file_ok || { cpw_boot_fail "the CarPlay layer failed its check (HMG-API puts it in /system/lib: Apply changes there)"; return 1; }
+    cpw_libs_known || { cpw_boot_fail "$CPL_WHY (a software update?)"; return 1; }
+    _bp=$(cp_pid)
+    if [ -n "$_bp" ] && ! cpw_in $_bp && maps_has $_bp ${CPW_T##*/}; then
+        cpw_state pending "" "on from the CarPlay app's next start (it had already loaded its library without the layer)"
+        cpw_result "not loaded at this start: the CarPlay app (pid $_bp) had already loaded its library; on from its next start"
+        return 0
+    fi
+    if [ -z "$_bp" ] || ! cpw_in $_bp; then
+        rm -rf $CPW_D.prev
+        [ -d $CPW_D ] && mv $CPW_D $CPW_D.prev
+    fi
+    mkdir $CPW_D 2>/dev/null
+    if chown $1:$1 $CPW_D 2>/dev/null; then
+        chmod 755 $CPW_D
+    else
+        chmod 777 $CPW_D
+    fi
+    rm -f $CPW_RS
+    cpw_state waiting "" "the mod's hook loads it when the CarPlay app loads its JNI library"
+    cpw_result "set for this car start: the mod's hook loads it when the CarPlay app loads its JNI library (uptime $(uptime_s))"
 }
 
 cpw_boot() {
@@ -2627,6 +2911,7 @@ cpw_boot() {
     case "$_bu" in
         ''|*[!0-9]*) _bu=1000 ;;
     esac
+    [ $CPW_HOOK = 1 ] && { cpw_boot_hook $_bu; return; }
     # (after 0.7.8) not before the zygote runs (NEMESIS's LivePatch farms are built by then)
     cpw_zygote_wait || cpw_result "Android's zygote had not started after $CPW_ZWAIT s; laid over now (the keeper's guard lays it over again if a LivePatch farm hides it)"
     # already laid over at this car start (the boot step runs again when EQ Engine is turned on)
@@ -2666,7 +2951,7 @@ cpw_boot() {
         rm -rf $CPW_D.prev
         [ -d $CPW_D ] && mv $CPW_D $CPW_D.prev
     fi
-    mkdir -p $CPW_D
+    mkd $CPW_D
     cpe_share
     if chown $_bu:$_bu $CPW_D 2>/dev/null; then
         chmod 755 $CPW_D
@@ -2696,6 +2981,7 @@ cpw_boot() {
 # only, plus one ls while the path goes through a symlink; at most 3 tries per keeper.
 CPW_RELAYS=0
 cpw_relay() {
+    [ $CPW_HOOK = 1 ] && return 0
     [ $CPW_RELAYS -lt 3 ] || return 0
     [ -f $CPW_WANT ] && [ ! -f $S/disabled ] || return 0
     # (0.8.0) as the zygote sees it (a new zygote after a framework restart may have a new mount
@@ -2930,6 +3216,9 @@ report_checks() {
     _m=$(md5of $EFX_T)
     if [ ! -f $EFX_T ]; then
         check NO "effects list: $EFX_T is missing"
+    elif [ "$HOST" = hmgapi ]; then
+        if efx_listed; then check ok "effects list: HMG-API has EQ Engine's filter in it (md5 $_m)"
+        else check NO "effects list: EQ Engine's filter is not in it (md5 $_m): HMG-API has not applied the mod, or its audio guard took the effects out"; fi
     elif efx_mounted && ours $EFX_T $D/conf/audio_effects.conf; then
         check ok "effects list: EQ Engine's copy is laid over Android's (md5 $_m)"
     elif efx_mounted; then
@@ -3111,7 +3400,9 @@ report() {
             echo "  $(md5of $_f) $4 bytes $_f"
         done
         lab_watch_on && echo "  (the driver watch is laid over the driver; the factory driver's copy: $(md5of $HAL_COPY))"
-        if efx_mounted && ours $EFX_T $D/conf/audio_effects.conf; then
+        if [ "$HOST" = hmgapi ]; then
+            efx_listed && echo "  (HMG-API's \"effects\" change has EQ Engine's filter in Android's effects list)"
+        elif efx_mounted && ours $EFX_T $D/conf/audio_effects.conf; then
             echo "  (EQ Engine's effects list is laid over Android's)"
         elif efx_mounted; then
             echo "  (another package's file is laid over Android's effects list)"
@@ -3162,7 +3453,7 @@ report() {
             done
         fi
         report_section "EQ Engine: app log"
-        [ -f "$A/eqengine.log" ] && safe < "$A/eqengine.log"
+        app_file "$A/eqengine.log" && safe < "$A/eqengine.log"
         report_section "Kernel log: audio lines"
         dmesg_audio
     } > "$F.part" 2>&1
@@ -3323,6 +3614,12 @@ restart_lock() {
 # restart_now <converter: 4|3|0 or empty to keep>: stops Android's audio server and waits until
 # Android has reconnected to the new one; sets NP (the new pid). Call after restart_lock.
 restart_now() {
+    # HMG-API: never out of P (the audio server also runs the rear camera's service), whoever asks
+    if ! in_park; then
+        echo "EQE_WAIT"
+        echo "$PARK_WHY"
+        return 1
+    fi
     P=$(ms_pid)
     [ -n "$P" ] || { echo "Android's audio server was not found"; return 1; }
     M0=$(started_marker)
@@ -3510,6 +3807,14 @@ curve_ok() {
 
 # All logs: one file copied to the stick; a copy that could not be written is noted (SAVE_FAIL)
 save_cp() {
+    # never through a link (HMG-API: the app's own folders are the app's to change, so a file there
+    # is copied only when it is the app's own: app_file)
+    [ -L "$1" ] && return 0
+    if [ "$HOST" = hmgapi ]; then
+        case "$1" in
+            $APPROOT/*) app_file "$1" || return 0 ;;
+        esac
+    fi
     cat "$1" > "$2" 2>/dev/null || SAVE_FAIL=1
 }
 
@@ -3558,8 +3863,8 @@ curves_action() {
         mkdir -p "$_cd" || { echo "cannot write to $_cd"; return 1; }
         _cnum=0
         for _ci in 1 2 3 4; do
-            [ -f $D/settings/preset$_ci.txt ] || continue
-            cat $D/settings/preset$_ci.txt > "$_cd/user$_ci.txt" || { echo "cannot write $_cd/user$_ci.txt (the stick may be full)"; return 1; }
+            [ -f $SET/preset$_ci.txt ] && [ ! -L $SET/preset$_ci.txt ] || continue
+            cat $SET/preset$_ci.txt > "$_cd/user$_ci.txt" || { echo "cannot write $_cd/user$_ci.txt (the stick may be full)"; return 1; }
             _cnum=$((_cnum + 1))
         done
         {
@@ -3578,7 +3883,6 @@ curves_action() {
         ;;
     load)
         [ -d "$_cd" ] || { echo "the stick has no $CURVES_DIR folder (Save to stick makes one)"; return 1; }
-        _cown=$(owner_of $D/settings)
         _cnum=0
         _cbad=""
         for _ci in 1 2 3 4; do
@@ -3589,10 +3893,7 @@ curves_action() {
             fi
             # echo is safe here: the line holds only digits, x , : ; and - (curve_ok), and no
             # echo takes a word like "-500,..." for an option
-            echo "$CURVE_LINE" > $D/settings/preset$_ci.txt.tmp || { echo "cannot write the settings folder"; return 1; }
-            [ -n "$_cown" ] && chown $_cown:$_cown $D/settings/preset$_ci.txt.tmp 2>/dev/null
-            chmod 600 $D/settings/preset$_ci.txt.tmp
-            mv $D/settings/preset$_ci.txt.tmp $D/settings/preset$_ci.txt
+            set_put preset$_ci.txt "$CURVE_LINE" || { echo "cannot write the settings folder"; return 1; }
             _cnum=$((_cnum + 1))
         done
         _cmsg="Loaded $_cnum curve(s) from the stick into the user slots."
@@ -3634,12 +3935,12 @@ save)
     [ -d "$U" ] || { echo "no USB stick at $U"; exit 1; }
     O="$U/EQENGINE/$(date +%Y%m%d_%H%M%S)"
     mkdir -p "$O" && cd "$O" || { echo "cannot write to $O"; exit 1; }
-    [ -f "$A/eqengine.log" ] && save_cp "$A/eqengine.log" app.log
-    [ -f "$A/eqengine.old.log" ] && save_cp "$A/eqengine.old.log" app.old.log
+    app_file "$A/eqengine.log" && save_cp "$A/eqengine.log" app.log
+    app_file "$A/eqengine.old.log" && save_cp "$A/eqengine.old.log" app.old.log
     for f in $S/*; do
         [ -f "$f" ] && save_cp "$f" "state_${f##*/}.txt"
     done
-    for f in $D/settings/*; do
+    for f in $SET/*; do
         [ -f "$f" ] && save_cp "$f" "settings_${f##*/}"
     done
     for f in $DRV/*; do
@@ -3653,10 +3954,17 @@ save)
             *) save_cp "$f" "cpw_${f##*/}.txt" ;;
         esac
     done
-    cat /data/nemesis/logs/eqengine/boot.log > boot_step.log 2>&1
-    for f in /data/nemesis/logs/*.log; do
-        [ -f "$f" ] && save_cp "$f" "nemesis_${f##*/}"
-    done
+    if [ "$HOST" = hmgapi ]; then
+        # the mod's services' logs (hmgapid keeps them)
+        for f in $SYS/data/hmgapi/logs/eq-engine/*.log $SYS/data/hmgapi/logs/eq-engine/*.log.1; do
+            [ -f "$f" ] && save_cp "$f" "hmgapi_${f##*/}.txt"
+        done
+    else
+        cat /data/nemesis/logs/eqengine/boot.log > boot_step.log 2>&1
+        for f in /data/nemesis/logs/*.log; do
+            [ -f "$f" ] && save_cp "$f" "nemesis_${f##*/}"
+        done
+    fi
     cat /proc/mounts > mounts.txt
     cat /proc/meminfo > meminfo.txt
     getprop af.resampler.quality > converter_prop.txt
@@ -3669,7 +3977,11 @@ save)
         fi
     fi > converter_tables.txt
     ps > ps.txt 2>&1
-    ls -l $D $D/lib $D/conf $D/state $D/settings $D/bin > files.txt 2>&1
+    if [ "$HOST" = hmgapi ]; then
+        ls -l $M $M/lib $M/conf $M/bin $D $S $SET $SHARE $SYSL/soundfx/libeqengine.so $VHQLIB $CPW > files.txt 2>&1
+    else
+        ls -l $D $D/lib $D/conf $D/state $D/settings $D/bin > files.txt 2>&1
+    fi
     TOMB=$SYS/data/tombstones
     ls -l $TOMB > tombstones_list.txt 2>&1
     for t in $LAB/trace_*; do
@@ -3682,7 +3994,7 @@ save)
     if [ "$4" = 1 ]; then
         # Only the tombstones written since this install (act.sh is written by the install): the
         # older ones were in earlier saves. All of them are listed in tombstones_list.txt.
-        REF=$D/bin/act.sh
+        REF=$M/bin/act.sh
         TN=""
         for f in $TOMB/tombstone_*; do
             [ -f "$f" ] || continue
@@ -3738,6 +4050,8 @@ restart)
     ;;
 lab)
     # act.sh lab <watch 0|1>: the driver watch, in memory until the next car start.
+    # HMG-API: not in this port (it lays a file over the car's audio driver in /system/lib/hw).
+    [ "$HOST" = hmgapi ] && { echo "the driver watch is not part of EQ Engine for HMG-API"; exit 2; }
     lab_action "$2" || exit $?
     ;;
 cpwatch)
@@ -3761,9 +4075,17 @@ report)
     report "$2" "$3" "$4" || exit 1
     ;;
 off)
-    echo "turned off in the app" > $D/state/disabled
+    echo "turned off in the app" > $S/disabled
     chmod 644 $S/disabled
     setprop af.resampler.quality 0
+    if [ "$HOST" = hmgapi ]; then
+        # Nothing is laid over: the filter stays in Android's effects list (HMG-API's change, there
+        # until the mod is removed) and passes the sound through untouched while EQ Engine is off
+        # (the app attaches it to nothing). The boot step sees state/disabled within 5 s.
+        cpw_all_off
+        echo "off"
+        exit 0
+    fi
     # the boot step notices within 5 s; make sure the overlay is gone either way
     sleep 6
     i=0
@@ -3780,8 +4102,13 @@ off)
 on)
     rm -f $S/disabled $S/strikes $S/lastboot $S/expected_restart
     # stop first: a leftover instance would make "start" do nothing
-    $NEM service stop eqengine/boot > /dev/null 2>&1
-    $NEM service start eqengine/boot
+    if [ "$HOST" = hmgapi ]; then
+        # the mod's boot service, through hmgapid (it stops the old one's whole group first)
+        "$HMGAPID" service-restart eq-engine boot > /dev/null 2>&1
+    else
+        $NEM service stop eqengine/boot > /dev/null 2>&1
+        $NEM service start eqengine/boot
+    fi
     i=0
     while [ $i -lt 10 ]; do
         sleep 1
@@ -3810,7 +4137,7 @@ trace)
     esac
     [ $N -gt 300 ] && N=300
     T=$LAB/trace_$(date +%Y%m%d_%H%M%S)
-    mkdir -p $T && cd $T || { echo "cannot create $T"; exit 1; }
+    { mkd $LAB && mkd $T && cd $T; } || { echo "cannot create $T"; exit 1; }
     # (after 0.7.6) a trace holds the whole system log: root only from the start (All logs copies
     # it as root; the app only lists the trace folders' names and reads alsa_summary.txt)
     chmod 700 $T
@@ -3821,7 +4148,7 @@ trace)
     sleep $N
     kill $LP 2>/dev/null
     snapshot after
-    $D/bin/alsactl_dump 2>&1 | {
+    $M/bin/alsactl_dump 2>&1 | {
         read _a
         read _b
         echo "$_a; $_b"

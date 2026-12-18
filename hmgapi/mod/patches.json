@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {"type": "add", "path": "/system/lib/soundfx/libeqengine.so", "src": "lib/libeqengine.so", "mode": "644", "stock": "absent"},
+    {"type": "effects", "path": "/system/etc/audio_effects.conf", "stock": "any",
+     "libraries": {"eqengine": "/system/lib/soundfx/libeqengine.so"},
+     "effects": {"eqengine": {"library": "eqengine", "uuid": "64b3439e-9662-4040-9fd1-83f116f74988"}}},
+    {"type": "add", "path": "/system/lib/libaudio-resampler.so", "src": "lib/libaudio-resampler.so", "mode": "644", "stock": "absent"},
+    {"type": "add", "path": "/system/lib/eqe_cpwatch.so", "src": "lib/eqe_cpwatch.so", "mode": "644", "stock": "absent"}
+  ]
+}

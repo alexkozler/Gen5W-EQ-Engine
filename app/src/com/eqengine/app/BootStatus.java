@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** What the NEMESIS boot step reported (/data/eqengine/state/status). Everything is read in read(). */
 final class BootStatus {
-    static final String STATE_DIR = "/data/eqengine/state";
+    static final String STATE_DIR = Host.STATE_DIR;
 
     final Map<String, String> v;
     private final boolean disabled;

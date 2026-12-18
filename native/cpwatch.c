@@ -1120,13 +1120,22 @@ static void sleep_ms(int ms) {
     }
 }
 
+/* how this build is loaded, for the log's first line */
+#ifndef CPW_HOW
+#ifdef CPW_HOOK
+#define CPW_HOW "loaded by HMG-API's hook beside libCarPlayAndroid.so"
+#else
+#define CPW_HOW "in place of libCarPlayAndroid.so"
+#endif
+#endif
+
 static void *logger(void *arg) {
     (void)arg;
     prctl(PR_SET_NAME, (unsigned long)"eqe-cpwatch", 0, 0, 0);
     char st[40], b[EVLEN + 200];
     process_name();
     stamp(st, sizeof(st));
-    snprintf(b, sizeof(b), "%s EQ Engine CarPlay watch %d (in place of libCarPlayAndroid.so) in pid %d (%s), uid %d; TinyALSA: %d of %d functions%s%s",
+    snprintf(b, sizeof(b), "%s EQ Engine CarPlay watch %d (" CPW_HOW ") in pid %d (%s), uid %d; TinyALSA: %d of %d functions%s%s",
              st, CPW_VERSION, (int)getpid(), g_name, (int)getuid(), g_found, NREAL, g_missing[0] ? ", missing: " : "", g_missing);
     log_write(b);
     int quiet = 0;
@@ -1831,6 +1840,49 @@ static void hmgapi_check(void) {
 
 typedef int (*onload_fn)(void *, void *);
 
+#ifdef CPW_HOOK
+/* HMG-API (built with CPW_HOOK, hmgapi/mod/build.sh): nothing is laid over the app's JNI library and no
+   copy of it is made. The mod's hook code (hmgapi/mod/src: com.eqengine.hmgapi.Hooks), in the CarPlay app's
+   process only, loads this file with System.load right after the app's own
+   Runtime.loadLibrary("CarPlayAndroid") has returned, when act.sh has it on and both CarPlay
+   libraries are the builds it was checked on (their md5s). Its JNI_OnLoad then does step 3 above and
+   starts the EQ: the app's library and its JNI_OnLoad were already loaded by Dalvik as always.
+   HMG-API's own patches on libCarPlayAudio.so (the Wireless mod's) change its code and an in-memory
+   program header, never its import table (the table's page is not one they write). It always
+   returns a valid version, so the hook's load never fails the app. */
+#define CPW_JNI_VERSION 0x10004 /* JNI_VERSION_1_4 */
+static int lib_loaded(const char *name) {
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (f == NULL) return 0;
+    struct mline m;
+    int found = 0;
+    while (!found && maps_next(f, &m))
+        if (path_is(m.path, name)) found = 1;
+    fclose(f);
+    return found;
+}
+
+EXPORT int JNI_OnLoad(void *vm, void *reserved) {
+    (void)vm;
+    (void)reserved;
+    static int done;
+    if (__atomic_exchange_n(&done, 1, __ATOMIC_SEQ_CST)) return CPW_JNI_VERSION;
+    pthread_once(&g_log_once, start_logger);
+    need();
+    hmgapi_check();
+    if (!lib_loaded("libCarPlayAndroid.so") || !lib_loaded(CPS_TARGET)) {
+        note("loaded by EQ Engine's HMG-API hook (HMG-API's hook library in this process: %s)", g_hmgapi ? "yes" : "no");
+        g_state = "failed";
+        note("the factory CarPlay libraries are not loaded in this process: nothing is watched");
+        return CPW_JNI_VERSION;
+    }
+    note("loaded by EQ Engine's HMG-API hook after the app loaded libCarPlayAndroid.so (HMG-API's hook library in this process: %s)",
+         g_hmgapi ? "yes" : "no");
+    swap_imports();
+    if (g_slots > 0) pthread_once(&g_eqt_once, start_eq);
+    return CPW_JNI_VERSION;
+}
+#else
 /* Dalvik calls this when CarPlayService loads "CarPlayAndroid" (see the top). */
 EXPORT int JNI_OnLoad(void *vm, void *reserved) {
     uint64_t t0 = now_us();
@@ -1867,6 +1919,7 @@ EXPORT int JNI_OnLoad(void *vm, void *reserved) {
     if (g_slots > 0) pthread_once(&g_eqt_once, start_eq);
     return v;
 }
+#endif
 
 /* ------------------------------------------------------------------ the check before use */
 

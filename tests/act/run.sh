@@ -117,7 +117,7 @@ if [ -f $T/zygote_in ]; then
         echo "150 (zygote) S 1 150 0 0 -1 4194560 9000 0 4 0 300 120 0 0 20 0 60 0 300 893760000 18277 4294967295" > $T/proc/150/stat
     else echo $n > $T/zygote_in; fi
 fi
-[ -d $T/data/eqengine/state/hold ] && /bin/sleep 0.03
+{ [ -d $T/data/eqengine/state/hold ] || [ -d $T/data/eqengine/var/state/hold ]; } && /bin/sleep 0.03
 # music that starts a moment after a switch made while nothing played (start_after_set)
 if [ -f $T/start_in ]; then
     n=$(($(cat $T/start_in) - 1))
@@ -616,7 +616,12 @@ S
     # a silent track of its own (session 990) that runs the main link (unless wake_fail)
     cat > $T/stubs/app_process <<'S'
 #!/bin/sh
-# CLASSPATH=<apk> app_process /system/bin com.eqengine.app.Hold <dir> <seconds> [wake] <session>...
+# Fail the simulated switch if KitKat would have no factory JNI search path.
+if [ -n "$HMGAPI_MOD_DIR" ]; then
+    [ "$LD_LIBRARY_PATH" = /vendor/lib:/system/lib ] || exit 1
+    [ "$1" = -Djava.library.path=/vendor/lib:/system/lib ] || exit 1
+    shift
+fi
 T=/tmp/eqeact; A=$T/af
 [ -f "$CLASSPATH" ] && [ "$2" = com.eqengine.app.Hold ] || exit 1
 d=$3; shift 4
@@ -712,6 +717,34 @@ run lab 0
 ok "off while the audio server has the driver loaded (umount busy, as on the car): detached, then one restart" "[ $(rc) = 0 ] && ! grep -q \" $HALT \" $T/proc/mounts && grep -q \"umount $HALT\" $T/umount.log && [ \"\$(md5sum < $HALT | cut -c1-32)\" = 4e23b3753aecde59b180b374745653a7 ] && [ $(nkills) = 2 ]"
 
 # --- the 48 kHz keeper
+# HMG-API uses a signed mod APK and a private var/ directory. Exercise the
+# production keeper with the existing mocked AudioFlinger and ALSA counters.
+hmg_keep() (
+    labsetup
+    export HMGAPI_MOD_DIR=$T/data/eqengine
+    mkdir -p "$HMGAPI_MOD_DIR"/{app,var} "$T/data/data/com.eqengine.app/eqengine/settings"
+    touch "$HMGAPI_MOD_DIR/mod.json" "$HMGAPI_MOD_DIR/app/EQEngine.apk"
+    mv "$T/data/app" "$T/data/old-app"
+    mv "$LS" "$HMGAPI_MOD_DIR/var/state"
+    LS=$HMGAPI_MOD_DIR/var/state
+    echo '#!/bin/sh' > "$T/stubs/log"
+    echo 'echo "$@" >> "$HMGAPI_MOD_DIR/var/logger"' >> "$T/stubs/log"
+    chmod +x "$T/stubs/log"
+    echo "$1" > "$T/rate_none"
+    echo "$2" > "$T/driver48"
+    if [ "$3" = missing ]; then mv "$HMGAPI_MOD_DIR/app" "$T/none"; fi
+    keep 10
+)
+hlog=$T/data/eqengine/var/logger
+hmg_keep 1 accept
+ok "HMG: one lost measurement rechecks without a second switch" "[ $(nsets) = 1 ] && grep -q 'state=48k want=1 mixer=48000 link=48000 fps=48000' $hlog && [ $(grep -c 'retrying the link' $hlog) = 1 ]"
+hmg_keep 2 accept
+ok "HMG: two lost measurements restore 44100" "[ $(nsets) = 2 ] && grep -q 'state=held want=1 mixer=44100' $hlog && [ $(grep -c 'retrying the link' $hlog) = 1 ]"
+hmg_keep 0 slowclock
+ok "HMG: a measured wrong rate rolls back immediately" "[ $(nsets) = 2 ] && grep -q 'state=held want=1 mixer=44100' $hlog && ! grep -q 'retrying the link' $hlog"
+hmg_keep 0 accept missing
+ok "HMG: missing mod APK is diagnosed without switching" "[ $(nsets) = 0 ] && grep -q 'hold failed reason=missing_apk' $hlog"
+
 labsetup
 MIX0=$(cat $T/af/mix)
 rm -f $T/hal_held.log
