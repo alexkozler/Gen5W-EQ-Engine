@@ -131,7 +131,7 @@ set_put() {
     _sp_o=$(owner_of $SET)
     echo "$2" > $S/.set_put.$$ || { rm -f $S/.set_put.$$; return 1; }
     [ -n "$_sp_o" ] && chown $_sp_o:$_sp_o $S/.set_put.$$ 2>/dev/null
-    chmod 644   # (as before: the app reads it) $S/.set_put.$$
+    chmod 644 $S/.set_put.$$   # the app reads it
     if [ "$HOST" = hmgapi ]; then
         # the app may change its own folders at any moment: from inside the folder itself (the shell's
         # current folder stays that folder whatever its name points to later), and only when no part of

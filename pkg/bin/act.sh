@@ -3461,7 +3461,7 @@ report() {
         report_section "Checks"
         report_checks
         report_section "CarPlay at the start"
-        echo "Compare eq_buffers on the same watch and stream during music. Dry means microphone bypass."
+        echo "Compare eq_buffers on the same watch and stream during music. Dry means microphone bypass or the watch was switched off."
         echo "pcm_hz is the open CarPlay stream rate, independent of the Android mixer."
         report_carplay
         report_section "Audio hardware at the start"
@@ -3692,6 +3692,27 @@ restart_lock() {
     return 0
 }
 
+# Field 22 of /proc/PID/stat identifies this instance even if the PID is reused.
+# The comm in parentheses can contain spaces.
+restart_instance() {
+    read -r _ri_line < "$PROC/$P/stat" || return 1
+    set -- ${_ri_line##*) }
+    case "${20}" in ''|*[!0-9]*) return 1 ;; esac
+    echo "${20}"
+}
+
+# Never retry while about to signal. A shift, unreadable gear or replaced
+# process invalidates the original request, including escalation after TERM.
+restart_ready() {
+    _rr_gear=$("$HMGAPID" vehicle gear.park 2>/dev/null) || _rr_gear=""
+    if [ "$_rr_gear" = "gear.park 1" ] && [ "$(restart_instance)" = "$_rr_instance" ]; then
+        return 0
+    fi
+    echo EQE_WAIT
+    echo "Restart interrupted. Check that the car is in P and the audio server is ready."
+    return 1
+}
+
 # restart_now <converter: 4|3|0 or empty to keep>: stops Android's audio server and waits until
 # Android has reconnected to the new one; sets NP (the new pid). Call after restart_lock.
 restart_now() {
@@ -3703,8 +3724,18 @@ restart_now() {
     fi
     P=$(ms_pid)
     [ -n "$P" ] || { echo "Android's audio server was not found"; return 1; }
+    if [ "$HOST" = hmgapi ]; then
+        _rr_instance=$(restart_instance) || { echo "Cannot identify the audio server"; return 1; }
+        [ "$(ms_pid)" = "$P" ] || { echo "The audio server changed"; return 1; }
+    fi
     M0=$(started_marker)
     BEFORE=$(playing_clients)
+    if [ "$HOST" = hmgapi ] && [ -n "$1" ]; then
+        _rr_quality=$(getprop af.resampler.quality)
+        _rr_vhq=0
+        [ -f $S/vhq_load ] && _rr_vhq=1
+        restart_ready || return 1
+    fi
     case "$1" in
         4) echo 1 > $S/vhq_load; chmod 644 $S/vhq_load ;;
         0|3) rm -f $S/vhq_load ;;
@@ -3712,17 +3743,36 @@ restart_now() {
     case "$1" in
         0|3|4) setprop af.resampler.quality $1 ;;
     esac
-    echo "$NOW" > $S/expected_restart
+    [ "$HOST" = hmgapi ] || echo "$NOW" > $S/expected_restart
     # AudioService's lines from here on (and what its log still holds: the last marker is M0)
     rs_start
     trap 'rm -rf $L; rs_stop' EXIT
+    if [ "$HOST" = hmgapi ]; then
+        if ! restart_ready; then
+            if [ -n "$1" ]; then
+                setprop af.resampler.quality "$_rr_quality"
+                if [ "$_rr_vhq" = 1 ]; then
+                    echo 1 > $S/vhq_load; chmod 644 $S/vhq_load
+                else
+                    rm -f $S/vhq_load
+                fi
+            fi
+            return 1
+        fi
+        uptime_s > $S/expected_restart
+    fi
     kill $P
     i=0
     while [ -d $PROC/$P ] && [ $i -lt 3 ]; do
         sleep 1
         i=$((i + 1))
     done
-    [ -d $PROC/$P ] && kill -9 $P
+    if [ -d $PROC/$P ]; then
+        if [ "$HOST" = hmgapi ]; then
+            restart_ready || return 1
+        fi
+        kill -9 $P
+    fi
     # wait for the new audio server, then for Android to report it has reconnected
     T0=$(uptime_s)
     NP=""

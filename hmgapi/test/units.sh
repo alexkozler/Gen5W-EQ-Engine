@@ -84,12 +84,52 @@ chmod +x "$ST/hmgapid.late"; cp "$ST/hmgapid" "$ST/hmgapid.std"; cp "$ST/hmgapid
 rm -f "$T/hmgapid.log"
 echo 5 > "$T/sleeps"
 act restart
-ok "no reading at first, then P: the restart goes on (pid 167)" 'grep -q "^kill 167$" $T/kill.log && [ "$(grep -c "^vehicle gear.park$" $T/hmgapid.log)" = 3 ]'
+ok "no reading at first, then P: the restart goes on (pid 167)" 'grep -q "^kill 167$" $T/kill.log && [ "$(grep -c "^vehicle gear.park$" $T/hmgapid.log)" = 4 ]'
 cp "$ST/hmgapid.std" "$ST/hmgapid"; rm -f "$T/kill.log"
 echo "gear.park 1" > "$T/gear"
 echo 3 > "$T/sleeps"
 act restart
 ok "in P: the audio server is stopped (pid 167)" 'grep -q "^kill 167$" $T/kill.log'
+# Simulate gear and PID changes while dumpsys blocks or TERM is pending.
+unit
+echo "gear.park 1" > "$T/gear"
+printf '#!/bin/sh\necho "gear.park 0" > %s/gear\n' "$T" > "$ST/dumpsys"
+echo 12 > "$T/sleeps"
+act restart 3
+ok "left P during dumpsys: no signal, property or restart marker" '[ $rc != 0 ] && grep -q EQE_WAIT $T/out && [ ! -f $T/kill.log ] && [ ! -f $T/setprop.log ] && [ ! -f $M/var/state/expected_restart ]'
+unit
+echo "gear.park 1" > "$T/gear"
+printf '#!/bin/sh\nsed -i "s/ 293 / 294 /" %s/proc/167/stat\n' "$R" > "$ST/dumpsys"
+echo 12 > "$T/sleeps"
+act restart
+ok "same PID, different process after dumpsys: no signal" '[ $rc != 0 ] && grep -q EQE_WAIT $T/out && [ ! -f $T/kill.log ]'
+unit
+echo "gear.park 1" > "$T/gear"
+echo 4 > "$T/props/af.resampler.quality"
+echo 1 > "$M/var/state/vhq_load"
+echo "echo gear.park 0 > $T/gear" >> "$ST/setprop"
+echo 12 > "$T/sleeps"
+act restart 3
+ok "left P while changing quality: restored settings, no signal" '[ $rc != 0 ] && grep -q EQE_WAIT $T/out && [ "$(cat $T/props/af.resampler.quality)" = 4 ] && [ -f $M/var/state/vhq_load ] && [ ! -f $T/kill.log ] && [ ! -f $M/var/state/expected_restart ]'
+for transition in shift unknown reuse; do
+    unit
+    echo "gear.park 1" > "$T/gear"
+    case "$transition" in
+        shift) echo "echo gear.park 0 > $T/gear" >> "$R/stubs/kill" ;;
+        unknown) echo "rm -f $T/gear" >> "$R/stubs/kill" ;;
+        reuse) echo "sed -i 's/ 293 / 294 /' $R/proc/167/stat" >> "$R/stubs/kill" ;;
+    esac
+    echo 12 > "$T/sleeps"
+    act restart
+    ok "$transition after TERM: no forced stop" '[ $rc != 0 ] && grep -q EQE_WAIT $T/out && [ "$(cat $T/kill.log)" = "kill 167" ]'
+done
+unit
+echo "gear.park 1" > "$T/gear"
+# Advance the clock synchronously. dumpsys runs concurrently with the simulated sleep clock.
+printf '#!/bin/sh\necho "200.10 50.00" > %s/proc/uptime\necho "gear.park 1"\n' "$R" > "$ST/hmgapid"
+echo 12 > "$T/sleeps"
+act restart
+ok "still in P: forced stop allowed, marker uses the signal time" 'grep -q "^kill -9 167$" $T/kill.log && [ "$(cat $M/var/state/expected_restart)" -ge 200 ]'
 unit
 echo "gear.park 1" > "$T/gear"
 act lab 1
