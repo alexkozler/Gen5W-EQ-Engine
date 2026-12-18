@@ -1,12 +1,13 @@
 #!/bin/bash
 # Build of EQ Engine's HMG-API mod (hmgapi/): built with our HMG-API 2.0's mod SDK,
-# signed with developer-supplied keys, and plan-tested on the selected map with the car's real product id.
+# signed with developer-supplied keys, and plan-tested on each selected map with its product id.
 #   hmgapi/package.sh       ->  dist/eq-engine-<mod.json version>.zip
 # Build environment: HMGAPI_SDK (the unpacked mod SDK of the HMG-API the car
 # runs), ANDROID_HOME, NDK (r25c), PY_NUMPY (a python3 with numpy, for the converter tables),
 # MOD_KEY (HMG-API author key, <key>.pub beside it), SIGN_KS (PKCS12), SIGN_PASS_FILE, SIGN_ALIAS
 # (the APK's key), PRODUCT (ro.build.product), CAR_MAP (its map folder), STOCK (the car's stock
 # /system, private: read for the md5 gates and to link the app, never copied into the package).
+# Optional EXTRA_TARGETS names a TSV file of additional PRODUCT, CAR_MAP, STOCK rows.
 # Keys stay where they are: nothing of them is copied into the repo or the package.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,44 +33,8 @@ ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$M
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail=0
 
-echo "== stock gates ($STOCK)"
-# what patches.json and conf/carplay.md5 expect of the car, against the car's own files
-python3 - "$M" "$STOCK" "$HMGAPI_SDK/maps/$CAR_MAP/car.json" "$PRODUCT" "$W/target.json" <<'PY'
-import hashlib, json, os, sys
-mod, stock, car_map, product, output = sys.argv[1:]
-car = json.load(open(car_map))
-model, region, *_, firmware = product.split('.')
-if firmware != car['firmware'] or model+'.'+region+'.' not in car['products']:
-    sys.exit("product does not match the SDK map")
-bad = 0
-def md5(p): return hashlib.md5(open(p, 'rb').read()).hexdigest()
-# HMG-API takes an "effects" change only with "stock": "any" (it merges its entries onto the file as
-# found and puts the found bytes back at removal); the stock list it is made for is checked here
-EFFECTS_STOCK = '4d98c1b38bd1d9eaf929d9b616c0d118'
-if md5(os.path.join(stock, 'framework/framework.odex')) != car['files']['/system/framework/framework.odex']:
-    sys.exit("stock framework does not match the SDK map")
-for c in json.load(open(os.path.join(mod, 'patches.json')))['changes']:
-    p = os.path.join(stock, c['path'][len('/system/'):])
-    want = c.get('stock')
-    if c['type'] == 'effects' and want == 'any': want = EFFECTS_STOCK
-    got = md5(p) if os.path.isfile(p) else 'absent'
-    ok = want == got
-    print(('ok    ' if ok else 'FAIL  ') + '%s %s: stock gate %s, the car has %s' % (c['type'], c['path'], want, got))
-    bad |= not ok
-for l in open(os.path.join(mod, 'conf/carplay.md5')):
-    name, want = l.split()
-    path = os.path.join(stock, 'lib', name)
-    if not os.path.isfile(path) or md5(path) != want:
-        print("CarPlay EQ unavailable on this firmware. Runtime checks both libraries.")
-        break
-if bad:
-    sys.exit("stock checks failed")
-manifest = json.load(open(os.path.join(mod, 'mod.json')))
-manifest["system"] = [dict(model=model, region=region, firmware=firmware)]
-with open(output, 'w') as f:
-    json.dump(manifest, f, indent=2)
-    f.write(chr(10))
-PY
+echo "== stock gates"
+python3 "$ROOT/hmgapi/targets.py" "$M" "$HMGAPI_SDK/maps" "$W" "$PRODUCT" "$CAR_MAP" "$STOCK" "${EXTRA_TARGETS:-}"
 
 echo "== build ($ID $V)"
 B=$W/build
@@ -106,8 +71,10 @@ cmp "$W/target.json" "$W/v/mod.json"
 java -cp "$HMGAPI_SDK/lib/hmgapi-engine.jar" hmgapi.engine.Signing verify "$W/v" | sed 's/^/  /'
 if unzip -l "$Z" | grep -qiE '\.(key|p12|jks|pem|pfx|keystore)$'; then echo "a key in the package"; exit 1; fi
 # none of the car's files in the package (only md5s of them)
-if [ -d "$STOCK" ]; then
-    find "$STOCK" -type f -size +0 -exec md5sum {} + 2>/dev/null | cut -c1-32 | sort -u > "$W/stock.md5"
+{
+    while IFS=$'\t' read -r _ _ tree; do
+        find "$tree" -type f -size +0 -exec md5sum {} +
+    done < "$W/units.tsv" | cut -c1-32 | sort -u > "$W/stock.md5"
     # every file in the package, and every file inside its archives (the source, the app, the jars)
     rm -rf "$W/x"; mkdir -p "$W/x/src"
     tar -xzf "$W/v/source/eq-engine-src.tar.gz" -C "$W/x/src"
@@ -120,7 +87,7 @@ if [ -d "$STOCK" ]; then
     common=$(comm -12 "$W/stock.md5" "$W/pkg.md5")
     [ -z "$common" ] || { echo "the package holds a file the car has: $common"; exit 1; }
     echo "  no file of the car's in the package, its source, its app or its jars ($n files unpacked)"
-fi
+}
 
 echo "== plan ($PRODUCT, $(cat "$HMGAPI_SDK/VERSION") $(cut -c1-8 "$HMGAPI_SDK/BUILD"))"
 set +u   # lib.sh's own variables
@@ -129,33 +96,37 @@ plan_test "$W/v" > "$W/plan-all.txt"
 grep -c '^ok' "$W/plan-all.txt" | sed 's/^/  every map its "system" names: /; s/$/ checks ok/'
 grep -E '^(FAIL|skip)' "$W/plan-all.txt" | sed 's/^/  /' || true
 grep -q '^FAIL' "$W/plan-all.txt" && fail=1
-R=$W/unit
-if plan_unit "$CAR_MAP" "$PRODUCT" "$W/v"; then
-    check "$PRODUCT: no problems in the plan" "" "$(plan_problems)"
-    check "$PRODUCT: $ID's \"system\" takes this unit" "" "$(plan_system "$W/v" || true)"
-    check "$PRODUCT: HMG-API uses the car's map" "" "$(printf '%s\n' "$out" | grep '^hooks are off' || true)"
-    check "$PRODUCT: the hook point is mapped" "" "$(plan_unmapped "$W/v" framework.Runtime.loadLibrary)"
-    check "$PRODUCT: $ID's hooks load" "" "$(printf '%s\n' "$out" | grep "^hooks *$ID won't load" || true)"
-    check "$PRODUCT: the boot service runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/boot as root," || true)"
-    check "$PRODUCT: the root channel runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/root as root," || true)"
-fi
-printf '%s\n' "$out" > "$W/plan-target.txt"
-# the same unit with the car's own files where EQ Engine's changes go (the stand-ins above are a line
-# of text each): every change must plan as it will apply on the car
-if [ -d "$STOCK" ] && [ -d "$R/system" ]; then
-    for f in etc/audio_effects.conf lib/libCarPlayAndroid.so lib/libCarPlayAudio.so; do
-        [ -f "$STOCK/$f" ] || continue
-        mkdir -p "$R/system/$(dirname $f)"; cp "$STOCK/$f" "$R/system/$f"
-    done
-    rm -f "$R/system/lib/soundfx/libeqengine.so" "$R/system/lib/libaudio-resampler.so" "$R/system/lib/eqe_cpwatch.so"
-    plan_eng plan
-    printf '%s\n' "$out" > "$W/plan-target-stock.txt"
-    check "$PRODUCT, the car's files: no problems at all in the plan" "" "$(printf '%s\n' "$out" | sed -n '/^nothing changed: /,$p')"
-    for p in /system/lib/soundfx/libeqengine.so /system/etc/audio_effects.conf /system/lib/libaudio-resampler.so /system/lib/eqe_cpwatch.so; do
-        check "$PRODUCT, the car's files: $p is in the plan" "1" "$(printf '%s\n' "$out" | grep -c "^change   $p \\[eq-engine\\]" || true)"
-    done
-    cat "$W/plan-target-stock.txt" >> "$W/plan-target.txt"
-fi
+while IFS=$'\t' read -r PRODUCT CAR_MAP STOCK <&4; do
+    R=$W/unit
+    if plan_unit "$CAR_MAP" "$PRODUCT" "$W/v"; then
+        check "$PRODUCT: no problems in the plan" "" "$(plan_problems)"
+        check "$PRODUCT: $ID's \"system\" takes this unit" "" "$(plan_system "$W/v" || true)"
+        check "$PRODUCT: HMG-API uses the car's map" "" "$(printf '%s\n' "$out" | grep '^hooks are off' || true)"
+        check "$PRODUCT: the hook point is mapped" "" "$(plan_unmapped "$W/v" framework.Runtime.loadLibrary)"
+        check "$PRODUCT: $ID's hooks load" "" "$(printf '%s\n' "$out" | grep "^hooks *$ID won't load" || true)"
+        check "$PRODUCT: the boot service runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/boot as root," || true)"
+        check "$PRODUCT: the root channel runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/root as root," || true)"
+    else
+        exit 1
+    fi
+    printf '%s\n' "$out" >> "$W/plan-target.txt"
+    # the same unit with the car's own files where EQ Engine's changes go (the stand-ins above are a line
+    # of text each): every change must plan as it will apply on the car
+    if [ -d "$STOCK" ] && [ -d "$R/system" ]; then
+        for f in etc/audio_effects.conf lib/libCarPlayAndroid.so lib/libCarPlayAudio.so; do
+            [ -f "$STOCK/$f" ] || continue
+            mkdir -p "$R/system/$(dirname $f)"; cp "$STOCK/$f" "$R/system/$f"
+        done
+        rm -f "$R/system/lib/soundfx/libeqengine.so" "$R/system/lib/libaudio-resampler.so" "$R/system/lib/eqe_cpwatch.so"
+        plan_eng plan
+        printf '%s\n' "$out" > "$W/plan-target-stock.txt"
+        check "$PRODUCT, the car's files: no problems at all in the plan" "" "$(printf '%s\n' "$out" | sed -n '/^nothing changed: /,$p')"
+        for p in /system/lib/soundfx/libeqengine.so /system/etc/audio_effects.conf /system/lib/libaudio-resampler.so /system/lib/eqe_cpwatch.so; do
+            check "$PRODUCT, the car's files: $p is in the plan" "1" "$(printf '%s\n' "$out" | grep -c "^change   $p \\[eq-engine\\]" || true)"
+        done
+        cat "$W/plan-target-stock.txt" >> "$W/plan-target.txt"
+    fi
+done 4< "$W/units.tsv"
 [ "$fail" = 0 ] || { echo "plan test failed"; cat "$W/plan-target.txt"; exit 1; }
 set -u
 
