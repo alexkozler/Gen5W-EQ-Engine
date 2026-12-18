@@ -24,7 +24,7 @@ These observations come from a development fork on a Creta Electric India 260902
   resampler reported quality 4. CarPlay audio processing and the wired format
   still need verification.
 - On this snapshot `bash hmgapi/test/run.sh` passed 65 channel checks, seven
-  CarPlay hook checks and 37 simulated unit checks in each of mksh and dash.
+  CarPlay hook checks and 40 simulated unit checks in each of mksh and dash.
   The action harness uses separate temporary units and waits for the simulated
   wake failure before starting playback. Other vehicle models still need testing.
 

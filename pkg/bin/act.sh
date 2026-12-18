@@ -3762,6 +3762,12 @@ restart_now() {
         uptime_s > $S/expected_restart
     fi
     kill $P
+    # TERM starts a restart even when a later gear/PID check cancels escalation.
+    # The normal completion path extends this cooldown after reconnection.
+    if [ "$HOST" = hmgapi ]; then
+        uptime_s > $S/last_restart
+        chmod 644 $S/last_restart
+    fi
     i=0
     while [ -d $PROC/$P ] && [ $i -lt 3 ]; do
         sleep 1

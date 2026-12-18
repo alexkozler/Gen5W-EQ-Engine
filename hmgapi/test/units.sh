@@ -85,7 +85,7 @@ rm -f "$T/hmgapid.log"
 echo 5 > "$T/sleeps"
 act restart
 ok "no reading at first, then P: the restart goes on (pid 167)" 'grep -q "^kill 167$" $T/kill.log && [ "$(grep -c "^vehicle gear.park$" $T/hmgapid.log)" = 4 ]'
-cp "$ST/hmgapid.std" "$ST/hmgapid"; rm -f "$T/kill.log"
+unit  # A separate first restart, independent of the previous cooldown.
 echo "gear.park 1" > "$T/gear"
 echo 3 > "$T/sleeps"
 act restart
@@ -122,6 +122,9 @@ for transition in shift unknown reuse; do
     echo 12 > "$T/sleeps"
     act restart
     ok "$transition after TERM: no forced stop" '[ $rc != 0 ] && grep -q EQE_WAIT $T/out && [ "$(cat $T/kill.log)" = "kill 167" ]'
+    echo "gear.park 1" > "$T/gear"
+    act restart
+    ok "$transition after TERM: immediate retry refused by cooldown" '[ $rc != 0 ] && grep -q "Android.s audio was restarted" "$T/out" && [ "$(cat $T/kill.log)" = "kill 167" ]'
 done
 unit
 echo "gear.park 1" > "$T/gear"
