@@ -14,9 +14,9 @@ SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 CF="-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-sign-compare -fPIC"
 NOW="-Wl,-z,now -Wl,-z,relro"
 gcc $CF $SAN -shared -o $O/lib/libtinyalsa.so $CT/fake_tinyalsa.c
-gcc $CF $SAN -shared $NOW -I$N -o $O/lib/libCarPlayAudio.so $CT/fake_cpaudio.c -L$O/lib -ltinyalsa -lm
+gcc $CF $SAN -shared $NOW -I$N -o $O/lib/libCarPlayAudio.so $HERE/test_audio.c -L$O/lib -ltinyalsa -lm
 gcc $CF $SAN -shared $NOW -DNEEDS_AUDIO -Wl,--no-as-needed -o $O/app/libCarPlayAndroid.so $CT/fake_cpandroid.c -L$O/lib -lCarPlayAudio
-W="-shared -fvisibility=hidden -DCPW_HOOK=1 -DCPW_WINDOW_MS=300 -DCPW_TICK_MS=100 -DCPE_TICK_MS=20 -I$N/../tests"
+W="-shared -fvisibility=hidden -DCPW_HOOK=1 -DCPW_WANT=\"$O/share/cpw_want\" -DCPW_WINDOW_MS=300 -DCPW_TICK_MS=100 -DCPE_TICK_MS=20 -I$N/../tests"
 gcc $CF $SAN $W -DCPW_DIR="\"$O/notes\"" -DCPE_CTL="\"$O/share/cp_eq.bin\"" -DCPE_OFF="\"$O/share/disabled\"" \
     -o $O/eqe_cpwatch.so $N/cpwatch.c -ldl -lpthread -lm
 gcc $CF $SAN $W -DCPW_DIR="\"$O/notes2\"" -DCPE_CTL="\"$O/share/cp_eq.bin\"" -DCPE_OFF="\"$O/share/disabled\"" \
@@ -27,6 +27,8 @@ export LD_LIBRARY_PATH=$O/lib
 pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "  ok   $1"; else fail=$((fail+1)); echo "  FAIL $1"; fi; }
 
+export CPE_TEST_CTL=$O/share/cp_eq.bin CPW_TEST_WANT=$O/share/cpw_want
+echo "1 fixture 1000" > "$CPW_TEST_WANT"
 echo "== the layer loaded by the hook after the app's own library"
 $O/test_hook $O/app/libCarPlayAndroid.so $O/eqe_cpwatch.so 1.2 || fail=$((fail+1))
 L=$(ls $O/notes/cpw_*.log 2>/dev/null | head -n 1)

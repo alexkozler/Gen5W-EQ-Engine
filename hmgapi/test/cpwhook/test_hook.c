@@ -67,6 +67,10 @@ int main(int argc, char **argv) {
     void *q = dlsym(a, "cpa_play");
     memcpy(&play, &q, sizeof(q));
     fails += play(secs);
+    int (*guard)(void);
+    q = dlsym(a, "cpa_guard");
+    memcpy(&guard, &q, sizeof(q));
+    CHECK(guard != NULL && guard() == 0, "guard revocation during a live stream");
     usleep(600000);
     return fails ? 1 : 0;
 }

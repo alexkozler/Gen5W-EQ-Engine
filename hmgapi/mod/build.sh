@@ -26,7 +26,7 @@ python3 "$R/hmgapi/tools/mkicons.py" "$O/icons"
 echo "== native (HMG-API paths)"
 EQE_OUT=$W/native EQE_NO_DRV=1 \
 EQE_FX_DEFS="-DVHQ_MARK=\"$V/state/vhq_load\" -DVHQ_LIB=\"/system/lib/libaudio-resampler.so\"" \
-EQE_CPW_DEFS="-DCPW_HOOK=1 -DCPW_DIR=\"$V/cpw\" -DCPE_OFF=\"$V/state/disabled\" -DCPE_CTL=\"/data/data/com.eqengine.app/eqengine/share/cp_eq.bin\"" \
+EQE_CPW_DEFS="-DCPW_HOOK=1 -DCPW_WANT=\"$V/state/cpw_want\" -DCPW_DIR=\"$V/cpw\" -DCPE_OFF=\"$V/state/disabled\" -DCPE_CTL=\"/data/data/com.eqengine.app/eqengine/share/cp_eq.bin\"" \
     sh "$R/native/build.sh" > "$W/native.log" 2>&1 || { cat "$W/native.log"; exit 1; }
 cp "$W/native/libeqengine.so" "$W/native/libaudio-resampler.so" "$W/native/eqe_cpwatch.so" "$O/lib/"
 cp "$W/native/alsactl_dump" "$W/native/eqe_lab" "$W/native/eqe_shot" "$O/bin/"

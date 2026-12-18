@@ -756,6 +756,20 @@ static int32_t eq_block(const int16_t *src, int16_t *dst, unsigned int n, int64_
 
 /* ---- the control thread */
 
+#ifdef CPW_HOOK
+/* The HMG guard removes cpw_want on repeated app restarts. An already loaded
+   watch must also yield, even if the EQ app never reopens to update cp_eq.bin.
+   Match the Java hook's "1 " check here, outside the audio thread and lock. */
+static int watch_wanted(void) {
+    int fd = open(CPW_WANT, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    char prefix[2];
+    ssize_t n = read(fd, prefix, sizeof(prefix));
+    close(fd);
+    return n == 2 && prefix[0] == '1' && prefix[1] == ' ';
+}
+#endif
+
 /* the whole control file into b (room for n bytes); its length, or 0 when it is missing, longer
    than n or cannot be read */
 static size_t read_ctl(int32_t *b, size_t n) {
@@ -828,6 +842,9 @@ static void *eq_thread(void *arg) {
                   len == (CPE_HDR + CPE_NSET3) * sizeof(int32_t)) && (uint32_t)b[0] == CPE_MAGIC &&
                  b[1] == CPE_VERSION && settings_from((const char *)(b + CPE_HDR), (uint32_t)(len - CPE_HDR * sizeof(int32_t)), &s);
         int off = access(CPE_OFF, F_OK) == 0;
+#ifdef CPW_HOOK
+        int wanted = watch_wanted();
+#endif
         int64_t now = now_ns();
         int live = ok && (int32_t)(b[4] - (int32_t)(now / 1000000LL)) > 0;
         /* the live view's buffers are made here, never in the audio thread (only this thread sets spec) */
@@ -836,6 +853,9 @@ static void *eq_thread(void *arg) {
         if (fresh != NULL) g_eq.spec = fresh;
         if (live) g_eq.spec_wanted_ns = now;
         int on = ok ? b[3] != 0 : g_on;
+#ifdef CPW_HOOK
+        if (!wanted) on = 0;  /* existing streams fade to dry, new streams pass through */
+#endif
         /* 0.7.6: what the settings say, not their number: the app writes the file again every second
            while the live view is shown (a new seq, the same settings), and each of those used to
            redesign every band under the lock */
@@ -1092,6 +1112,11 @@ static void write_status(void) {
     int set_ok = g_set_ok, on = g_on, is_proc = g_proc != NULL;
     uint32_t eq_bufs = g_eq.blk_seq;
     pthread_mutex_unlock(&g_eq_lock);
+#ifdef CPW_HOOK
+    if (pid_ && is_proc && why == CPE_WHY_SWITCH)
+        len += (size_t)snprintf(b + len, sizeof(b) - len, "eq=processing s%d (dry: watch switched off)\n", pid_);
+    else
+#endif
     if (pid_ && is_proc)
         len += (size_t)snprintf(b + len, sizeof(b) - len, "eq=processing s%d%s\n", pid_, mics ? " (dry: the microphone is open)" : "");
     else if (pid_)

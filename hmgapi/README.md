@@ -24,7 +24,7 @@ These observations come from a development fork on a Creta Electric India 260902
   resampler reported quality 4. CarPlay audio processing and the wired format
   still need verification.
 - On this snapshot `bash hmgapi/test/run.sh` passed 65 channel checks, seven
-  CarPlay hook checks and 30 simulated unit checks in each of mksh and dash.
+  CarPlay hook checks and 37 simulated unit checks in each of mksh and dash.
   The action harness uses separate temporary units and waits for the simulated
   wake failure before starting playback. Other vehicle models still need testing.
 
@@ -64,7 +64,9 @@ These observations come from a development fork on a Creta Electric India 260902
   the app's own `Runtime.loadLibrary("CarPlayAndroid")` (point `framework.Runtime.loadLibrary`,
   observe, optional), when `act.sh cpwatch 1` has it on, EQ Engine isn't off, and both CarPlay
   libraries' md5s are in `conf/carplay.md5`. The layer then points libCarPlayAudio.so's four
-  TinyALSA import slots at itself, as upstream does. `hmgapi/test/cp_overlap.py` shows on the car's
+  TinyALSA import slots at itself, as upstream does. If the guard removes
+  `cpw_want`, the control thread fades the current stream to bypass and lets
+  new streams pass through even while the EQ settings app is closed. `hmgapi/test/cp_overlap.py` shows on the car's
   file that Wireless's in-memory patch on the same library touches none of the bytes the layer
   reads or writes, and no page that holds an import slot.
 - **Root actions.** NEMESIS's `root -c` is replaced by the mod's root channel: a root service
@@ -77,7 +79,9 @@ These observations come from a development fork on a Creta Electric India 260902
 - **Audio restarts only in P.** Every audio-server restart goes through `restart_now`, which asks
   `hmgapid vehicle gear.park` and refuses unless it says 1: "Shift to P first, with the car
   switched on (READY)". The Creta reports P only once it is READY. Nothing restarts audio on
-  its own.
+  its own. The HMG path checks Park again after the audio probes and before
+  either restart signal. It checks the audio server's PID and process start
+  time to avoid signalling a replacement process.
 - **Lab driver watch** (a bind mount over the car's audio driver): not in this port; `act.sh lab`
   says so.
 - **Removal.** HMG-API has no uninstall hook for mods, so EQ Engine keeps its state in the mod's
@@ -132,8 +136,8 @@ settings change when a target is added.
 While playing music, open **Status → Diagnostics → Save to USB → Report**.
 Keep playback going through the capture. Compare the two CarPlay snapshots
 only when `pid`, `since_s` and `stream` match. Look for `eq=processing` and
-an increasing `eq_buffers` count. A microphone session can put the stream in
-`dry` bypass. The open stream's `pcm_hz` can differ from the Android mixer
+an increasing `eq_buffers` count. A microphone session or a disabled watch can put
+the stream in `dry` bypass. The open stream's `pcm_hz` can differ from the Android mixer
 rate. Capture wired and wireless sessions separately.
 
 The report also records the requested Hold library paths and whether the
