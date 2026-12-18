@@ -1,7 +1,7 @@
 # EQ Engine as an HMG-API 2.0 mod (no NEMESIS)
 
 EQ Engine 0.8.7 by alexkozler, ported to an [HMG-API](https://github.com/Open-HMG/HMG-API) 2.0
-mod for head units that run HMG-API without NEMESIS. The package builder selects firmware through its SDK map and stock audio files.
+mod for head units that run HMG-API without NEMESIS. The package builder checks each target against its SDK map and stock audio files.
 The mod template carries the original Creta example for SDK development.
 Use the package builder below to select and verify the actual target.
 
@@ -25,8 +25,8 @@ These observations come from a development fork on a Creta Electric India 260902
   still need verification.
 - On this snapshot `bash hmgapi/test/run.sh` passed 65 channel checks, seven
   CarPlay hook checks and 30 simulated unit checks in each of mksh and dash.
-  The separate action suite had timing-dependent failures in both the upstream
-  baseline and the port. Cross-vehicle compatibility remains unverified.
+  The action harness uses separate temporary units and waits for the simulated
+  wake failure before starting playback. Other vehicle models still need testing.
 
 ## What is where
 
@@ -45,9 +45,9 @@ These observations come from a development fork on a Creta Electric India 260902
 - **The EQ.** `libeqengine.so` goes to `/system/lib/soundfx` (an `add`, stock `absent`) and into
   Android's effects list through HMG-API's `effects` change. HMG-API takes an `effects` change
   only with `"stock": "any"` (it merges its entries onto the list as found, refuses a stock name
-  or uuid, and puts the found bytes back at removal); the list it was made for, md5
-  `4d98c1b3…`, is checked against the car's stock file by `hmgapi/package.sh`, and `"system"` limits
-  the mod to that build. No bind mounts. HMG-API test-loads the library before it goes in the
+  or uuid, and puts the found bytes back at removal); the builder checks the effects file
+  (MD5 `4d98c1b3…`) in each supplied tree. The manifest pairs SDK product prefixes
+  with qualifying firmware. The effects hash check happens at build time. No bind mounts. HMG-API test-loads the library before it goes in the
   list, and its audio guard turns effects off after audio-server crashes.
 - **Converter tables.** `libaudio-resampler.so` (EQ Engine's own build, `vhq/`) goes to
   `/system/lib` (stock `absent`), where Android's sinc converter finds it by name; the tables are
@@ -101,10 +101,52 @@ The build generates the four HMG-API tile icons using `hmgapi/tools/mkicons.py`.
 
 Set `PRODUCT` to the product reported by HMG-API and `CAR_MAP` to its SDK map
 (e.g. `SU2IEV.IND.0000.V103.001.260902` and `hyundai/su2iev/ind/260902`).
-The build checks the framework against the map and the effects file against
-the supported configuration. A different CarPlay library pair leaves CarPlay
-processing unavailable on that build. Each package targets one qualified
-product and firmware. Only the Creta has been tried here.
+For one target, leave `EXTRA_TARGETS` unset. For a shared installer, set it to
+a local TSV file containing one additional target per line. Each row has
+three tab-separated fields in this order.
 
-Run `bash hmgapi/package.sh` from a clean checkout. For off-car checks, run
-`bash hmgapi/test/run.sh` and see the upstream suites in `tests/`.
+1. Product reported by HMG-API
+2. Map directory relative to the SDK's `maps/`
+3. Absolute path to that target's stock system directory
+
+Keep the file outside the checkout. For example, with 260902 as the primary
+target, add a second firmware with the following commands.
+
+```sh
+export EXTRA_TARGETS="$HOME/eq-extra.tsv"
+printf '%s\t%s\t%s\n' 'SU2IEV.IND.0000.V102.001.260430' 'hyundai/su2iev/ind/260430' "$HOME/stock/260430/system" > "$EXTRA_TARGETS"
+```
+
+Run `bash hmgapi/package.sh` from a clean checkout. Every target must match its
+map and framework hash, the supported effects configuration and the expected
+empty library destinations. The build fails if any target fails these checks.
+The package runs through the SDK planner for each supplied target.
+
+CarPlay checks both factory libraries independently of Android EQ. In the
+two Creta fixtures, 260902 matches the pair and 260430 has a different
+`libCarPlayAudio.so`. Android EQ qualifies on both. No DSP or rate conversion
+settings change when a target is added.
+
+### Checking playback
+
+While playing music, open **Status → Diagnostics → Save to USB → Report**.
+Keep playback going through the capture. Compare the two CarPlay snapshots
+only when `pid`, `since_s` and `stream` match. Look for `eq=processing` and
+an increasing `eq_buffers` count. A microphone session can put the stream in
+`dry` bypass. The open stream's `pcm_hz` can differ from the Android mixer
+rate. Capture wired and wireless sessions separately.
+
+The report also records the requested Hold library paths and whether the
+JNI files are readable. These checks alone cannot demonstrate a successful
+load. Review the report before sharing it.
+
+### Off-car tests
+
+```sh
+python3 -B hmgapi/test/targets.py
+bash hmgapi/test/run.sh
+dash tests/act/diagnostics.sh
+mksh tests/act/diagnostics.sh
+```
+
+See `tests/act/run.sh` for the full simulated action suite.

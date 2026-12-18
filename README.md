@@ -61,8 +61,9 @@ EQ Engine is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for the Ge
 
 ![The EQ page with the live view on](images/eq-live.png)
 
-It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HMG-API; it works
-alongside it, including HMG-API's wireless CarPlay and Android Auto package
+The NEMESIS package works without HMG-API. This branch also provides a separate
+[HMG-API 2.0 build](hmgapi/README.md). Choose one EQ Engine package. The NEMESIS build
+can run alongside HMG-API’s wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
 **Current version: 0.8.7**: 0.8.6 plus a decimal point in a typed Q or frequency in
