@@ -1324,6 +1324,8 @@ hold_start() {
         if [ -s "$HOLD_D/out.txt" ]; then
             while read -r _err; do
                 case "$_err" in
+                    *audioeffect_jni*|*UnsatisfiedLinkError*|*"dlopen failed"*)
+                        HOLD_WHY=$_err; break ;;
                     *ClassNotFound*|*NoClassDefFound*) HOLD_WHY="the helper class was not found"; break ;;
                     *"Permission denied"*) HOLD_WHY="the helper was denied access"; break ;;
                     *dexopt*|*dalvik-cache*) HOLD_WHY="the helper could not load its dex cache"; break ;;
@@ -1331,8 +1333,20 @@ hold_start() {
             done < "$HOLD_D/out.txt"
         fi
     fi
+    # Hold.java can also report the loader exception through its state file.
+    case "$HOLD_WHY" in
+        *audioeffect_jni*|*UnsatisfiedLinkError*|*"dlopen failed"*) HOLD_WHY=$(hold_link_error "$HOLD_WHY") ;;
+    esac
     hold_end
     return 1
+}
+
+hold_link_error() {
+    case "$1" in
+        *audioeffect_jni*"tried []"*) echo "audioeffect_jni lookup failed (empty search path)" ;;
+        *audioeffect_jni*) echo "audioeffect_jni load failed" ;;
+        *) echo "the helper could not load a native library" ;;
+    esac
 }
 
 # hold_end: Hold.java releases its filters and stops (or is stopped after 5 s: Android then
@@ -1536,6 +1550,9 @@ keep_change() {
         case "$HOLD_WHY" in
             *"filter is not loaded"*) _cause=missing_filter ;;
             *"app package was not found"*) _cause=missing_apk ;;
+            *audioeffect_jni*"empty search path"*) _cause=jni_empty_path ;;
+            *audioeffect_jni*) _cause=audioeffect_jni ;;
+            *"load a native library"*) _cause=native_library ;;
             *"helper class"*) _cause=missing_class ;;
             *"denied access"*) _cause=access_denied ;;
             *"dex cache"*) _cause=dex_cache ;;
@@ -3340,6 +3357,63 @@ flat() {
     echo "$*"
 }
 
+# Only a status file belonging to the running watcher. The PCM rate comes
+# from the stream named by eq=, which can differ from the newest main output.
+# Keep this in the report path, outside the audio and rate-keeper loops.
+report_carplay() (
+    pid=$(cp_pid) || { echo "CarPlay app not running"; return; }
+    cpw_in "$pid" || { echo "CarPlay watch not mapped"; return; }
+    file=$CPW_D/status.$pid
+    [ -f "$file" ] || { echo "CarPlay watch mapped, awaiting status"; return; }
+    owner= start= stream= buffers= rate= state=unknown
+    while IFS='=' read -r k v; do
+        case "$k" in
+            pid) owner=$v ;;
+            since_s) start=$v ;;
+            eq_buffers) buffers=$v ;;
+            eq)
+                case "$v" in
+                    "processing s"*| "untouched s"*)
+                        stream=${v#* }; stream=${stream%% *}; stream=${stream%:}
+                        case "$v" in
+                            *"(dry:"*) state=dry ;;
+                            processing*) state=processing ;;
+                            *) state=untouched ;;
+                        esac ;;
+                    idle:*) state=idle ;;
+                esac ;;
+            s[0-9]*)
+                [ "$k" = "$stream" ] || continue
+                case "$v" in
+                    *" dir=out rate="*" state=open "*)
+                        rate=${v#* rate=}; rate=${rate%% *} ;;
+                esac ;;
+        esac
+    done < "$file"
+    [ "$owner" = "$pid" ] || { echo "CarPlay status PID mismatch"; return; }
+    case "$stream" in s[0-9]*) ;; *) stream=- ;; esac
+    case "${stream#s}" in *[!0-9]*) stream=- ;; esac
+    case "$buffers" in ''|*[!0-9]*) buffers=? ;; esac
+    case "$start" in ''|*[!0-9]*) start=? ;; esac
+    case "$rate" in ''|*[!0-9]*) rate=? ;; esac
+    echo "CarPlay pid=$pid since_s=$start stream=$stream pcm_hz=$rate eq=$state eq_buffers=$buffers"
+)
+
+report_hold() {
+    if [ "$HOST" = hmgapi ]; then
+        echo "Hold LD_LIBRARY_PATH and java.library.path requested: /vendor/lib:/system/lib"
+    else
+        echo "Hold uses the default library search paths"
+    fi
+    for _dir in /vendor/lib /system/lib; do
+        if [ -r "${EQE_TEST_ROOT:-}$_dir/libaudioeffect_jni.so" ]; then
+            echo "$_dir/libaudioeffect_jni.so readable"
+        else
+            echo "$_dir/libaudioeffect_jni.so absent or unreadable"
+        fi
+    done
+}
+
 report_section() {
     echo
     echo "==================== $*"
@@ -3386,6 +3460,10 @@ report() {
         done
         report_section "Checks"
         report_checks
+        report_section "CarPlay at the start"
+        echo "Compare eq_buffers on the same watch and stream during music. Dry means microphone bypass."
+        echo "pcm_hz is the open CarPlay stream rate, independent of the Android mixer."
+        report_carplay
         report_section "Audio hardware at the start"
         echo "-- who plays on each output link"
         link_owners
@@ -3430,6 +3508,7 @@ report() {
         echo "-- events"
         [ -f $S/events.log ] && safe < $S/events.log
         report_section "EQ Engine: 48 kHz output"
+        report_hold
         [ -f $OUTST ] && cat $OUTST
         echo "-- what the keeper did"
         [ -f $S/output.prev.log ] && { echo "(the previous car start)"; safe < $S/output.prev.log; echo "(this car start)"; }
@@ -3460,6 +3539,8 @@ report() {
     # let the audio log run for the time asked for
     sleep $N
     {
+        report_section "CarPlay at the end"
+        report_carplay
         report_section "Audio hardware after $N s (link rate measured over 3 s)"
         echo "-- who plays on each output link"
         link_owners
