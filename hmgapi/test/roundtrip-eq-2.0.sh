@@ -1,10 +1,8 @@
 #!/bin/bash
-# Off-car /system round trip of EQ Engine's HMG-API mod on the Creta 260902 stock tree, from
-# creta-aa-test/uninstall-check/roundtrip-2.0.sh (HMG-API 2.0.0-alpha.1, build 50e70fd0; the
-# original is left as it is): install HMG-API's core (its install.sh), install EQ Engine only (with
-# WL=1 also Wireless CarPlay + Android Auto creta.2, for the two together), apply, check that EQ
-# Engine's changes are there and nothing else of the car's audio changed, then uninstall (engine
-# restore, then uninstall.sh --purge). /system must come back byte for byte to the stock reference.
+# Simulate install, apply, restore and uninstall on the 260902 stock test tree.
+# The resulting /system must match the stock reference byte for byte.
+# WL=1 includes Wireless CarPlay + Android Auto. Set WLZ to select a specific zip
+# if the stick has multiple versions.
 #   ENG=<2.0 engine classes> LP=<2.0 lpatch-host> STICK=<stick A> bash roundtrip-eq-2.0.sh <ref tree> <work dir> <eq zip>
 # Optional PREVIOUS_EQ: absolute path to a package with all four original changes, signed
 # with the same author key. Apply it first to check removal of its two obsolete libraries.
@@ -17,7 +15,20 @@ set -u
 REF=$1; W=$2; EQ=$(readlink -f "$3")
 STICK=${STICK:?the HMG-API 2.0 stick (sticks-2.0/A-move-2.0)}
 PL=$STICK/HMGAPI/install/payload
-WLZ=$STICK/HMGAPI/updates/wireless-carplay-aa-3.0.0-beta.1.creta.2.zip
+ZIPS=("$EQ")
+if [ -n "${WL:-}" ]; then
+    if [ -z "${WLZ:-}" ]; then
+        wireless=("$STICK"/HMGAPI/updates/wireless-carplay-aa-*.zip)
+        if [ "${#wireless[@]}" -ne 1 ] || [ ! -f "${wireless[0]}" ]; then
+            echo "Set WLZ to one Wireless package when the stick has no unique match." >&2
+            exit 1
+        fi
+        WLZ=${wireless[0]}
+    fi
+    [ -f "$WLZ" ] || { echo "Missing Wireless package: $WLZ" >&2; exit 1; }
+    WLZ=$(readlink -f "$WLZ") || exit 1
+    ZIPS+=("$WLZ")
+fi
 ENG=${ENG:?engine classes of the 2.0 build}; LP=${LP:?lpatch-host of the 2.0 build}
 pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "ok    $1"; else fail=$((fail+1)); echo "FAIL  $1"; fi; }
@@ -51,13 +62,12 @@ run $T/payload/install.sh $T/payload
 ok "core installs on the 260902 tree" 'grep -q "installed. Restart" $T/out'
 [ $fail = 0 ] || { cat $T/out; exit 1; }
 CORE=$(tree $R/system)
-# 2. EQ Engine (and with WL=1 Wireless creta.2), as the engine on the car does it
+# 2. Install EQ Engine and optionally Wireless using the engine.
 if [ -n "${PREVIOUS_EQ:-}" ]; then
     eng install "$PREVIOUS_EQ" && eng apply || { cat "$T/eng.out"; exit 1; }
     ok "previous package added both libraries" '[ -f $R/system/lib/libaudio-resampler.so ] && [ -f $R/system/lib/eqe_cpwatch.so ]'
 fi
-ZIPS=$EQ; [ -n "${WL:-}" ] && ZIPS="$EQ $WLZ"
-for z in $ZIPS; do
+for z in "${ZIPS[@]}"; do
     eng install "$z"; rc=$?
     ok "install ${z##*/}" '[ $rc = 0 ]'
     [ $rc = 0 ] || cat $T/eng.out

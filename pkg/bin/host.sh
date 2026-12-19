@@ -91,9 +91,7 @@ EOL
     fi
 }
 
-# The car is in P (HMG-API's gear.park reading, 1). On the Creta Electric the car answers P only
-# once it is switched on (READY): before that the reading is 0. With NEMESIS there is no reading:
-# the owner is asked to be parked, as before.
+# Only gear.park=1 confirms P. Some vehicles return 0 until switched on (READY).
 # No reading yet ("-", or HMG-API's vehicle service not up: it starts a little after the head
 # unit, and the first read after a start can miss its 3 s) is asked again, up to about 15 s, and
 # is never taken for P. PARK_WHY then says which of the two it was.
