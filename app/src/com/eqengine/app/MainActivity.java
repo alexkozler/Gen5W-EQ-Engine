@@ -48,9 +48,9 @@ import java.util.Locale;
 public class MainActivity extends Activity implements Engine.Listener, EqPanel.Listener, NavRail.Listener,
         CarView.Listener, HSlider.Listener, XPanel.Listener, LoudGraph.Listener {
     static final String VERSION = "0.8.7";
-    private static final String ACT = "sh /data/eqengine/bin/act.sh";
+    private static final String ACT = Host.ACT;
     private static final String STATE = BootStatus.STATE_DIR;
-    private static final String LAB = "/data/eqengine/lab";
+    private static final String LAB = Host.LAB;
     private static final int TRACE_SECONDS = 120;
     private static final int REPORT_SECONDS = 30;
     private static final String SS = "com.android.soundsettings/";
@@ -164,6 +164,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         super.onCreate(savedInstanceState);
         EqLog.init(getFilesDir());
         installCrashHandler();
+        Host.prepare(this);
         engine = Engine.get(this);
         s = engine.settings().copy();
         L.init(this, s.lang);
@@ -2099,7 +2100,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         }
     }
 
-    private static final String CPW = "/data/eqengine/cpw";
+    private static final String CPW = Host.CPW;
 
     /** On the background thread. */
     private static CpwState readCpw() {

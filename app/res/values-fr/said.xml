@@ -177,4 +177,22 @@
     <string name="said_moved_left">%1$s ms vers la gauche</string>
     <string name="said_moved_right">%1$s ms vers la droite</string>
     <string name="said_silent">silence</string>
+    <string name="said_hmg_missing">le mod EQ Engine n’est pas installé</string>
+    <string name="said_hmg_park">Véhicule en marche (READY), passez d’abord en P. Redémarrer l’audio relance aussi le service de la caméra de recul.</string>
+    <string name="said_hmg_gear">HMG-API ne peut pas encore lire le rapport engagé. Laissez le véhicule en marche (READY) en P et réessayez dans une minute.</string>
+    <string name="said_hmg_interrupted">Redémarrage interrompu. Vérifiez que le véhicule est en P et que le serveur audio est prêt.</string>
+    <string name="said_hmg_server">Impossible d’identifier le serveur audio</string>
+    <string name="said_hmg_changed">Le serveur audio a changé</string>
+    <string name="said_hmg_library">la bibliothèque du filtre manque dans /system/lib/soundfx. À l’arrêt, appliquez les changements dans HMG-API.</string>
+    <string name="said_hmg_list">filtre absent des effets Android. Le mod est en attente ou la protection audio a retiré les effets après des pannes. Vérifiez dans HMG-API.</string>
+    <string name="said_hmg_confirm">filtre EQ Engine ajouté aux effets Android (HMG-API). Confirmation dans %1$s s</string>
+    <string name="said_hmg_late">filtre ajouté après le démarrage du serveur audio. À l’arrêt, redémarrez l’audio Android pour activer EQ Engine.</string>
+    <string name="said_hmg_cp_unknown">l’égaliseur CarPlay n’a pas été testé avec cette version de %1$s (md5 %2$s)</string>
+    <string name="said_hmg_cp_update">%1$s (mise à jour logicielle ?)</string>
+    <string name="said_hmg_cp_off">%1$s. Désactivé au prochain démarrage de CarPlay</string>
+    <string name="said_hmg_cp_bypass">%1$s. D’ici là, CarPlay (pid %2$s) garde le module et lit la musique sans correction</string>
+    <string name="said_hmg_cp_on">surveillance réactivée, module chargé depuis le démarrage de CarPlay</string>
+    <string name="said_hmg_cp_next">actif au prochain démarrage de CarPlay, au démarrage du véhicule</string>
+    <string name="said_hmg_cp_pending">actif au prochain démarrage de CarPlay (bibliothèque déjà chargée sans le module)</string>
+    <string name="said_hmg_cp_wait">le mod le charge quand CarPlay charge sa bibliothèque JNI</string>
 </resources>

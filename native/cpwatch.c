@@ -756,6 +756,20 @@ static int32_t eq_block(const int16_t *src, int16_t *dst, unsigned int n, int64_
 
 /* ---- the control thread */
 
+#ifdef CPW_HOOK
+/* The HMG guard removes cpw_want on repeated app restarts. An already loaded
+   watch must also yield, even if the EQ app never reopens to update cp_eq.bin.
+   Match the Java hook's "1 " check here, outside the audio thread and lock. */
+static int watch_wanted(void) {
+    int fd = open(CPW_WANT, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    char prefix[2];
+    ssize_t n = read(fd, prefix, sizeof(prefix));
+    close(fd);
+    return n == 2 && prefix[0] == '1' && prefix[1] == ' ';
+}
+#endif
+
 /* the whole control file into b (room for n bytes); its length, or 0 when it is missing, longer
    than n or cannot be read */
 static size_t read_ctl(int32_t *b, size_t n) {
@@ -828,6 +842,9 @@ static void *eq_thread(void *arg) {
                   len == (CPE_HDR + CPE_NSET3) * sizeof(int32_t)) && (uint32_t)b[0] == CPE_MAGIC &&
                  b[1] == CPE_VERSION && settings_from((const char *)(b + CPE_HDR), (uint32_t)(len - CPE_HDR * sizeof(int32_t)), &s);
         int off = access(CPE_OFF, F_OK) == 0;
+#ifdef CPW_HOOK
+        int wanted = watch_wanted();
+#endif
         int64_t now = now_ns();
         int live = ok && (int32_t)(b[4] - (int32_t)(now / 1000000LL)) > 0;
         /* the live view's buffers are made here, never in the audio thread (only this thread sets spec) */
@@ -836,6 +853,9 @@ static void *eq_thread(void *arg) {
         if (fresh != NULL) g_eq.spec = fresh;
         if (live) g_eq.spec_wanted_ns = now;
         int on = ok ? b[3] != 0 : g_on;
+#ifdef CPW_HOOK
+        if (!wanted) on = 0;  /* existing streams fade to dry, new streams pass through */
+#endif
         /* 0.7.6: what the settings say, not their number: the app writes the file again every second
            while the live view is shown (a new seq, the same settings), and each of those used to
            redesign every band under the lock */
@@ -1092,6 +1112,11 @@ static void write_status(void) {
     int set_ok = g_set_ok, on = g_on, is_proc = g_proc != NULL;
     uint32_t eq_bufs = g_eq.blk_seq;
     pthread_mutex_unlock(&g_eq_lock);
+#ifdef CPW_HOOK
+    if (pid_ && is_proc && why == CPE_WHY_SWITCH)
+        len += (size_t)snprintf(b + len, sizeof(b) - len, "eq=processing s%d (dry: watch switched off)\n", pid_);
+    else
+#endif
     if (pid_ && is_proc)
         len += (size_t)snprintf(b + len, sizeof(b) - len, "eq=processing s%d%s\n", pid_, mics ? " (dry: the microphone is open)" : "");
     else if (pid_)
@@ -1120,13 +1145,22 @@ static void sleep_ms(int ms) {
     }
 }
 
+/* how this build is loaded, for the log's first line */
+#ifndef CPW_HOW
+#ifdef CPW_HOOK
+#define CPW_HOW "loaded by HMG-API's hook beside libCarPlayAndroid.so"
+#else
+#define CPW_HOW "in place of libCarPlayAndroid.so"
+#endif
+#endif
+
 static void *logger(void *arg) {
     (void)arg;
     prctl(PR_SET_NAME, (unsigned long)"eqe-cpwatch", 0, 0, 0);
     char st[40], b[EVLEN + 200];
     process_name();
     stamp(st, sizeof(st));
-    snprintf(b, sizeof(b), "%s EQ Engine CarPlay watch %d (in place of libCarPlayAndroid.so) in pid %d (%s), uid %d; TinyALSA: %d of %d functions%s%s",
+    snprintf(b, sizeof(b), "%s EQ Engine CarPlay watch %d (" CPW_HOW ") in pid %d (%s), uid %d; TinyALSA: %d of %d functions%s%s",
              st, CPW_VERSION, (int)getpid(), g_name, (int)getuid(), g_found, NREAL, g_missing[0] ? ", missing: " : "", g_missing);
     log_write(b);
     int quiet = 0;
@@ -1831,6 +1865,49 @@ static void hmgapi_check(void) {
 
 typedef int (*onload_fn)(void *, void *);
 
+#ifdef CPW_HOOK
+/* HMG-API (built with CPW_HOOK, hmgapi/mod/build.sh): nothing is laid over the app's JNI library and no
+   copy of it is made. The mod's hook code (hmgapi/mod/src: com.eqengine.hmgapi.Hooks), in the CarPlay app's
+   process only, loads this file with System.load right after the app's own
+   Runtime.loadLibrary("CarPlayAndroid") has returned, when act.sh has it on and both CarPlay
+   libraries are the builds it was checked on (their md5s). Its JNI_OnLoad then does step 3 above and
+   starts the EQ: the app's library and its JNI_OnLoad were already loaded by Dalvik as always.
+   HMG-API's own patches on libCarPlayAudio.so (the Wireless mod's) change its code and an in-memory
+   program header, never its import table (the table's page is not one they write). It always
+   returns a valid version, so the hook's load never fails the app. */
+#define CPW_JNI_VERSION 0x10004 /* JNI_VERSION_1_4 */
+static int lib_loaded(const char *name) {
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (f == NULL) return 0;
+    struct mline m;
+    int found = 0;
+    while (!found && maps_next(f, &m))
+        if (path_is(m.path, name)) found = 1;
+    fclose(f);
+    return found;
+}
+
+EXPORT int JNI_OnLoad(void *vm, void *reserved) {
+    (void)vm;
+    (void)reserved;
+    static int done;
+    if (__atomic_exchange_n(&done, 1, __ATOMIC_SEQ_CST)) return CPW_JNI_VERSION;
+    pthread_once(&g_log_once, start_logger);
+    need();
+    hmgapi_check();
+    if (!lib_loaded("libCarPlayAndroid.so") || !lib_loaded(CPS_TARGET)) {
+        note("loaded by EQ Engine's HMG-API hook (HMG-API's hook library in this process: %s)", g_hmgapi ? "yes" : "no");
+        g_state = "failed";
+        note("the factory CarPlay libraries are not loaded in this process: nothing is watched");
+        return CPW_JNI_VERSION;
+    }
+    note("loaded by EQ Engine's HMG-API hook after the app loaded libCarPlayAndroid.so (HMG-API's hook library in this process: %s)",
+         g_hmgapi ? "yes" : "no");
+    swap_imports();
+    if (g_slots > 0) pthread_once(&g_eqt_once, start_eq);
+    return CPW_JNI_VERSION;
+}
+#else
 /* Dalvik calls this when CarPlayService loads "CarPlayAndroid" (see the top). */
 EXPORT int JNI_OnLoad(void *vm, void *reserved) {
     uint64_t t0 = now_us();
@@ -1867,6 +1944,7 @@ EXPORT int JNI_OnLoad(void *vm, void *reserved) {
     if (g_slots > 0) pthread_once(&g_eqt_once, start_eq);
     return v;
 }
+#endif
 
 /* ------------------------------------------------------------------ the check before use */
 

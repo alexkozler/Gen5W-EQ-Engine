@@ -443,4 +443,9 @@
     <string name="msg_shot_failed">EQ Engine: 스크린샷 실패 (%1$s)</string>
     <string name="msg_report_saved">차량 보고서를 USB 메모리에 저장했습니다: EQENGINE/%1$s</string>
     <string name="msg_logs_saved">로그를 USB 메모리의 EQENGINE 폴더에 저장했습니다.</string>
+    <string name="root_hmg_unavailable">EQ Engine이 루트 서비스에 연결할 수 없습니다. HMG-API에서 EQ Engine을 켜고 변경 사항을 적용한 후 헤드 유닛을 다시 시작하세요.</string>
+    <string name="root_hmg_listener">루트 서비스 대신 다른 앱이 대기 중입니다. 아무것도 전송하지 않았습니다. 헤드 유닛을 다시 시작하세요. 문제가 계속되면 모르는 앱을 삭제하세요.</string>
+    <string name="root_hmg_invalid">EQ Engine이 이 작업 요청을 보낼 수 없습니다.</string>
+    <string name="root_hmg_refused">루트 서비스가 작업을 거부했습니다.</string>
+    <string name="root_hmg_timeout">루트 서비스 응답 시간이 초과되었습니다.</string>
 </resources>

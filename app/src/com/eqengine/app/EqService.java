@@ -14,6 +14,7 @@ public class EqService extends Service {
         super.onCreate();
         EqLog.init(getFilesDir());
         EqLog.i("EQ service created");
+        Host.prepare(this);
         Engine.get(this).start(this);
     }
 
