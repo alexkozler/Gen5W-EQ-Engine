@@ -8,13 +8,15 @@ import hmgapi.hook.ModEntry;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.io.FileInputStream;
+import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * EQ on CarPlay for HMG-API: loads EQ Engine's CarPlay layer (native/cpwatch.c built with
- * CPW_HOOK, /system/lib/eqe_cpwatch.so through patches.json) into the factory CarPlay app, right
+ * CPW_HOOK, from the installed mod directory) into the factory CarPlay app, right
  * after the app has loaded its own JNI library (framework.Runtime.loadLibrary "CarPlayAndroid",
  * an observe hook). Nothing is laid over the app's library, no copy of it is made, and the app is
  * never restarted for it.
@@ -27,11 +29,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Hooks extends ModEntry {
     static final String DIPO = "com.daudio.app.dipo";
     static final String POINT = "framework.Runtime.loadLibrary";
-    static final String LAYER = "/system/lib/eqe_cpwatch.so";
+    static final String LAYER = "/data/hmgapi/mods/eq-engine/lib/eqe_cpwatch.so";
     static final String STATE = "/data/hmgapi/mods/eq-engine/var/state/";
     static final String[] LIBS = {"libCarPlayAndroid.so", "libCarPlayAudio.so"};
 
-    /** Read in the zygote (root): the mod's folder isn't readable by the CarPlay app. */
+    /** Read in the zygote (root): the mod's conf folder isn't readable by the CarPlay app. */
     static final Set<String> KNOWN = new HashSet<String>();
     static volatile String layerMd5;
     static final AtomicBoolean TRIED = new AtomicBoolean();
@@ -46,9 +48,8 @@ public final class Hooks extends ModEntry {
             for (String l : lines(new File(mod.dir, "conf/eqe_cpwatch.md5"))) {
                 if (l.trim().matches("[0-9a-f]{32}")) layerMd5 = l.trim();
             }
-            // md5s of the CarPlay libraries and the layer, once here (ModContext keeps them for every app)
+            // md5s of the factory CarPlay libraries, once here (ModContext keeps them for every app)
             for (String l : LIBS) ModContext.md5("/system/lib/" + l);
-            ModContext.md5(LAYER);
         } catch (Throwable t) {
             mod.error("reading the CarPlay checks", t);
         }
@@ -83,9 +84,25 @@ public final class Hooks extends ModEntry {
             String md5 = ModContext.md5("/system/lib/" + l);
             if (md5 == null || !KNOWN.contains(l + " " + md5)) return l + " is not a build it was checked on (md5 " + md5 + ")";
         }
-        String lm = ModContext.md5(LAYER);
+        String lm = layerDigest();
         if (layerMd5 == null || !layerMd5.equals(lm)) return "the layer " + LAYER + " is not this package's (md5 " + lm + ")";
         return null;
+    }
+
+    // ModContext caches hashes across forks. The installed mod may have changed
+    // since zygoteInit, so check the actual readable file in the app process.
+    static String layerDigest() {
+        try (FileInputStream in = new FileInputStream(LAYER)) {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) md.update(buf, 0, n);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : md.digest()) hex.append(Integer.toHexString(256 + (b & 255)).substring(1));
+            return hex.toString();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     static void load(ModContext mod, String when) {

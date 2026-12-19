@@ -74,9 +74,17 @@ class Targets(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.generate()
 
+    def test_mod_libraries_do_not_claim_system_paths(self):
+        for name in ('libaudio-resampler.so', 'eqe_cpwatch.so'):
+            (self.second_stock / 'lib' / name).write_text('factory file')
+        self.generate()
+        changes = json.loads((hmgapi / 'mod/patches.json').read_text())['changes']
+        self.assertCountEqual([c['path'] for c in changes],
+                              ['/system/lib/soundfx/libeqengine.so', '/system/etc/audio_effects.conf'])
+
     def test_stock_checks(self):
         for name in ('framework/framework.odex', 'etc/audio_effects.conf',
-                     'lib/libaudio-resampler.so', 'lib/eqe_cpwatch.so', 'lib/soundfx/libeqengine.so'):
+                     'lib/soundfx/libeqengine.so'):
             file = self.second_stock / name
             file.parent.mkdir(exist_ok=True)
             saved = file.read_bytes() if file.exists() else None

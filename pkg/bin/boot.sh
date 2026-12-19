@@ -77,42 +77,18 @@ GOOD_AFTER=45
     [ -n "$EQE_CPW_CMD" ] && CPW_CMD=$EQE_CPW_CMD
 }
 PROC=${EQE_PROC:-/proc}
-# HMG-API (hmgapi/): run by hmgapid as the mod's service "boot" (HMGAPI_MOD_DIR = the mod's folder).
-# HMG-API puts EQ Engine's filter into Android's effects list itself (patches.json "effects", with a
-# stock checksum gate, a backup and the stock bytes back at removal) and the libraries into /system,
-# so this step lays nothing over anything: it checks that the change is in place and does the rest
-# as with NEMESIS (strikes, crash watch, converter, 48 kHz keeper, the app's service). EQ Engine's
-# state is in the mod's folder (var/), the settings in the app's (act.sh says why).
 HOST=nemesis
+vhq_mapped() { maps_has "$1" libaudio-resampler.so; }
 M=$D
+put_setting() { mv $S/.set_put.$$ "$SET/$1" || { rm -f $S/.set_put.$$; return 1; }; }
+first_install() { :; }
+share_libraries() { :; }
 if [ -n "$HMGAPI_MOD_DIR" ]; then
-    HOST=hmgapi
-    M=$HMGAPI_MOD_DIR
-    # removed while starting: nothing is made again
-    [ -f $M/mod.json ] || exit 0
-    D=$M/var
-    S=$D/state
-    SYSL=${EQE_TEST_ROOT:-}/system/lib
-    LIB=$SYSL/soundfx/libeqengine.so
-    VHQLIB=$SYSL/libaudio-resampler.so
-    VHQSUM=$M/conf/libaudio-resampler.md5
-    SET=${EQE_TEST_ROOT:-}/data/data/com.eqengine.app/eqengine/settings
-    SET_REAL=/data/data/com.eqengine.app/eqengine/settings
-    [ -n "$EQE_TEST_ROOT" ] && SET_REAL=$(cd -P "$EQE_TEST_ROOT" && pwd -P)$SET_REAL
-    OURS=""
-    KEEP_CMD="sh $M/bin/act.sh keep"
-    CPW_CMD="sh $M/bin/act.sh cpwboot"
-    [ -n "$EQE_KEEP_CMD" ] && KEEP_CMD=$EQE_KEEP_CMD
-    [ -n "$EQE_CPW_CMD" ] && CPW_CMD=$EQE_CPW_CMD
+    [ -f "$HMGAPI_MOD_DIR/mod.json" ] || exit 0
+    . "$HMGAPI_MOD_DIR/bin/host.sh" || exit 1
+    [ "$HOST" = hmgapi ] || exit 1
+    boot_paths
 fi
-
-# HMG-API: EQ Engine's filter is in Android's effects list on disk (HMG-API's "effects" change)
-listed() {
-    while read -r _ll _lr; do
-        [ "$_ll" = path ] && [ "$_lr" = /system/lib/soundfx/libeqengine.so ] && return 0
-    done < $TARGET
-    return 1
-}
 
 # the owner of a file or folder (toolbox ls -l: the 2nd field, or the 3rd after a link count)
 owner_of() {
@@ -132,14 +108,7 @@ set_put() {
     echo "$2" > $S/.set_put.$$ || { rm -f $S/.set_put.$$; return 1; }
     [ -n "$_sp_o" ] && chown $_sp_o:$_sp_o $S/.set_put.$$ 2>/dev/null
     chmod 644 $S/.set_put.$$   # the app reads it
-    if [ "$HOST" = hmgapi ]; then
-        # the app may change its own folders at any moment: from inside the folder itself (the shell's
-        # current folder stays that folder whatever its name points to later), and only when no part of
-        # its path is a link
-        ( cd -P "$SET" 2>/dev/null && [ "$(pwd -P)" = "$SET_REAL" ] && mv $S/.set_put.$$ "./$1" ) || { rm -f $S/.set_put.$$; return 1; }
-        return 0
-    fi
-    mv $S/.set_put.$$ "$SET/$1" || { rm -f $S/.set_put.$$; return 1; }
+    put_setting "$1"
 }
 # (after 0.7.6) the bind mount runs Android's own mount program: NEMESIS puts a `mount` script first
 # in its services' PATH that only handles "remount" and starts this same program for anything else,
@@ -795,17 +764,7 @@ elif [ $STRIKES -ge 2 ]; then
 elif [ -f $VENDOR ]; then
     NM_STATE=refused; NM_REASON="this unit has $VENDOR, which Android reads instead; not applying"; NM_PHASE=refused
 elif [ "$HOST" = hmgapi ]; then
-    if [ ! -f $LIB ]; then
-        NM_STATE=refused; NM_REASON="the filter library is not in /system/lib/soundfx: HMG-API has not applied the mod yet (Apply changes, parked)"; NM_PHASE=refused
-    elif ! listed; then
-        NM_STATE=refused; NM_REASON="EQ Engine's filter is not in Android's effects list: HMG-API has not applied the mod yet, or its audio guard took the effects out after audio crashes (HMG-API's app says which)"; NM_PHASE=refused
-    else
-        PHASE=applied
-        [ $FRESH = 1 ] && PHASE=installed
-        echo "$BID $PHASE" > $S/lastboot
-        up_at
-        T_MOUNT=$UP_AT
-    fi
+    check_effects
 elif mounted && ours $TARGET $OURS; then
     # Already applied during this start (the service was restarted, for example by a reinstall).
     # Only EQ Engine's own list counts (after 0.7.6): another package's file laid over it goes on
@@ -848,9 +807,7 @@ else
 fi
 
 # ---- Housekeeping (after the mount)
-# HMG-API: the mod's folder is root's (700); the audio server (the converter mark) and the CarPlay
-# app (its layer's notes and the off switch) need to pass through it to var/ (only var/ is listed)
-[ "$HOST" = hmgapi ] && chmod 711 $M
+share_libraries
 chmod 755 $D $S
 # Stage 1 left some of these writable by everyone. The crash logs (raw system and kernel logs,
 # with personal data) stay readable by root only (0.7.6: they were made 644 here too), and so (after
@@ -940,31 +897,7 @@ MSPID=$(ms_pid)
 FRESH_MS=""
 [ $FRESH = 1 ] && FRESH_MS=$MSPID
 event "audio server pid ${MSPID:-not found yet}"
-# HMG-API: a new mod folder (an install or an update; HMG-API makes a new one each time, as the
-# NEMESIS package's install starts state/ over) turns EQ on CarPlay on, as the NEMESIS install does,
-# unless the app's settings say it is off (cp_eq=0)
-if [ "$HOST" = hmgapi ] && [ ! -f $S/installed ]; then
-    echo "$VER" > $S/installed
-    chmod 644 $S/installed
-    _cpeq=1
-    if [ -f $SET/current.txt ] && [ ! -L $SET/current.txt ]; then
-        while IFS='=' read -r _ck _cv; do
-            [ "$_ck" = cp_eq ] && [ "$_cv" = 0 ] && _cpeq=0
-        done < $SET/current.txt
-    fi
-    if [ $_cpeq = 1 ]; then
-        _cpo=$(EQE_CPW_NOTIFY=1 ${CPW_CMD%cpwboot}cpwatch 1 2>/dev/null)
-        while read -r _cpl; do
-            case "$_cpl" in
-                "EQE_CPW "*) event "EQ on CarPlay (new install): ${_cpl#EQE_CPW }" ;;
-            esac
-        done <<EOL
-$_cpo
-EOL
-    else
-        event "EQ on CarPlay (new install): off in the settings"
-    fi
-fi
+first_install
 # The CarPlay watch, when it is on (0.6.10): laid over the CarPlay app's JNI library now, before
 # Android starts the app (about 10 s after power-on), so the app is never restarted for it.
 if [ -f $S/cpw_want ]; then
@@ -1101,7 +1034,7 @@ while :; do
                 event "EQ Engine's filter is not loaded in the audio server ($MSPID): it read its effects list before the overlay. Restart Android audio once (parked)"
             fi
         elif [ "$CONV" = 4 ] && [ -n "$MSPID" ]; then
-            if maps_has $MSPID libaudio-resampler.so; then
+            if vhq_mapped $MSPID; then
                 event "very high quality converter: EQ Engine's tables are loaded in the audio server ($MSPID)"
             else
                 event "very high quality converter: EQ Engine's tables are not loaded in the audio server ($MSPID); it uses high quality's"

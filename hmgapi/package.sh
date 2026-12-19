@@ -49,6 +49,8 @@ unzip -p "$B/app/EQEngine.apk" classes.dex | grep -ca 'eqengine-root' > /dev/nul
 strings "$B/lib/eqe_cpwatch.so" | grep -c 'loaded by EQ Engine.s HMG-API hook' > /dev/null || { echo "the CarPlay layer is not the hook build"; exit 1; }
 strings "$B/lib/libeqengine.so" | grep -c '^/data/hmgapi/mods/eq-engine/var/state/vhq_load$' > /dev/null || { echo "libeqengine.so has not the HMG-API paths"; exit 1; }
 
+strings "$B/lib/libeqengine.so" | grep -cxF '/data/hmgapi/mods/eq-engine/lib/libaudio-resampler.so' > /dev/null || { echo "wrong converter library path"; exit 1; }
+
 echo "== checks (SDK)"
 # Upstream's act.sh gives the static check four findings that aren't commands the car lacks: words
 # after a ";" inside quoted messages ("...; not starting", "...; removed it", "...; restart the car"),
@@ -117,11 +119,12 @@ while IFS=$'\t' read -r PRODUCT CAR_MAP STOCK <&4; do
             [ -f "$STOCK/$f" ] || continue
             mkdir -p "$R/system/$(dirname $f)"; cp "$STOCK/$f" "$R/system/$f"
         done
-        rm -f "$R/system/lib/soundfx/libeqengine.so" "$R/system/lib/libaudio-resampler.so" "$R/system/lib/eqe_cpwatch.so"
+        rm -f "$R/system/lib/soundfx/libeqengine.so"
         plan_eng plan
         printf '%s\n' "$out" > "$W/plan-target-stock.txt"
         check "$PRODUCT, the car's files: no problems at all in the plan" "" "$(printf '%s\n' "$out" | sed -n '/^nothing changed: /,$p')"
-        for p in /system/lib/soundfx/libeqengine.so /system/etc/audio_effects.conf /system/lib/libaudio-resampler.so /system/lib/eqe_cpwatch.so; do
+        check "$PRODUCT: only two EQ Engine system changes" "2" "$(grep -c '^change   .*\[eq-engine\]' "$W/plan-target-stock.txt" || true)"
+        for p in /system/lib/soundfx/libeqengine.so /system/etc/audio_effects.conf; do
             check "$PRODUCT, the car's files: $p is in the plan" "1" "$(printf '%s\n' "$out" | grep -c "^change   $p \\[eq-engine\\]" || true)"
         done
         cat "$W/plan-target-stock.txt" >> "$W/plan-target.txt"

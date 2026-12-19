@@ -16,7 +16,10 @@ unit() {
         "$R/stubs" "$ST" "$R/data/data/com.eqengine.app/eqengine/settings" "$T/props"
     echo '{"id": "eq-engine"}' > "$M/mod.json"
     mkdir -p "$M/var/state"   # (the boot step makes it at the first start)
-    cp "$R0/pkg/bin/act.sh" "$R0/pkg/bin/boot.sh" "$M/bin/"
+    cp "$R0/pkg/bin/act.sh" "$R0/pkg/bin/boot.sh" "$R0/pkg/bin/host.sh" "$M/bin/"
+    mkdir -p "$M/lib"
+    touch "$M/lib/eqe_cpwatch.so" "$M/lib/libaudio-resampler.so" "$M/lib/private"
+    chmod 700 "$M" "$M/lib" "$M/lib/"*
     echo lib > "$R/system/lib/soundfx/libeqengine.so"
     # the effects list as HMG-API leaves it (its "effects" change: the entries last in each block)
     printf 'libraries {\n  bundle {\n    path /system/lib/soundfx/libbundlewrapper.so\n  }\n  eqengine {\n    path /system/lib/soundfx/libeqengine.so\n  }\n}\neffects {\n  eqengine {\n    library eqengine\n    uuid 64b3439e-9662-4040-9fd1-83f116f74988\n  }\n}\n' \
@@ -63,6 +66,30 @@ boot() {   # $1: how many sleeps before the step is stopped
     rm -f "$T/sleeps"
 }
 st() { sed -n "s/^$1=//p" "$M/var/state/status"; }
+echo "== $SH: HMG-API CarPlay hook uses the signed mod folder, never an overlay"
+unit
+mapped() {
+    echo "a-b r-xp 0 00:00 1 $1" > "$R/proc/167/maps"
+    HMGAPI_MOD_DIR=$M EQE_TEST_ROOT=$R PROC=$R/proc "$SH" -c '. "$HMGAPI_MOD_DIR/bin/host.sh" && vhq_mapped 167'
+}
+ok "a same-named factory converter does not count" '! mapped /system/lib/libaudio-resampler.so'
+ok "the mod converter counts, even after an update" 'mapped "$M/lib/libaudio-resampler.so" && mapped "$M/lib/libaudio-resampler.so (deleted)"'
+md5sum "$M/lib/eqe_cpwatch.so" | cut -d' ' -f1 > "$M/conf/eqe_cpwatch.md5"
+for lib in libCarPlayAndroid.so libCarPlayAudio.so; do
+    echo "$lib" > "$R/system/lib/$lib"
+    echo "$lib $(md5sum "$R/system/lib/$lib" | cut -d' ' -f1)" >> "$M/conf/carplay.md5"
+done
+act cpwatch 1
+ok "checked library pair enables the hook without eqe_lab" '[ "$rc" = 0 ] && [ -s "$M/var/state/cpw_want" ] && [ ! -e "$T/mount.log" ]'
+act cpwboot
+ok "boot prepares the hook without mounting" 'grep -q "state=waiting" "$M/var/state/cpwatch" && [ ! -e "$T/mount.log" ]'
+echo changed >> "$R/system/lib/libCarPlayAudio.so"
+act cpwboot
+ok "firmware change turns the hook off" '[ ! -f "$M/var/state/cpw_want" ] && grep -q "libCarPlayAudio.so" "$T/out"'
+: > "$M/bin/host.sh"
+act restart
+ok "incomplete host adapter never falls back to NEMESIS" '[ "$rc" != 0 ] && [ ! -e "$T/kill.log" ]'
+
 
 echo "== $SH: audio restarts only in P (HMG-API's gear.park)"
 unit
@@ -151,6 +178,7 @@ echo "act \$*" >> $T/cpw.log
 S
 chmod +x "$ST/keeper" "$ST/act"
 boot 40
+ok "the app and audio server can load the two mod libraries, other files stay private" '[ "$(stat -c %a $M/lib)" = 711 ] && [ "$(stat -c %a $M/lib/eqe_cpwatch.so)" = 644 ] && [ "$(stat -c %a $M/lib/libaudio-resampler.so)" = 644 ] && [ "$(stat -c %a $M/lib/private)" = 700 ]'
 ok "applied, as HMG-API's change" '[ "$(st state)" = applied ] && grep -q "filter is in Android.s effects list (HMG-API" $M/var/state/events.log'
 ok "nothing mounted or unmounted" '[ ! -f $T/mount.log ]'
 ok "the converter set (very high quality falls back to high: no tables here)" 'grep -q "^af.resampler.quality=3$" $T/setprop.log'

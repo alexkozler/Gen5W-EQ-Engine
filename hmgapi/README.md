@@ -5,6 +5,13 @@ mod for head units that run HMG-API without NEMESIS. The package builder checks 
 The mod template carries the original Creta example for SDK development.
 Use the package builder below to select and verify the actual target.
 
+This is a draft targeting HMG-API 2.0.0-alpha.1. Recheck the final hook and
+effects contracts before release. The port changes two system paths. It edits
+`/system/etc/audio_effects.conf` and adds `/system/lib/soundfx/libeqengine.so`.
+The current HMG-API effects validator requires a library added by the mod under
+`/system/lib/soundfx` or `/vendor/lib/soundfx`. Moving the filter to `/data`
+would need support in the validator, test loader and crash guard.
+
 > **Licence.** EQ Engine is AGPL-3.0-or-later (`LICENSE`); parts from AOSP are Apache-2.0
 > (`third_party/`). This port is a modified version. **Anyone who distributes the mod package
 > must make the complete corresponding source available with it** (AGPL-3.0 sections 4-6 and
@@ -23,11 +30,6 @@ These observations come from a development fork on a Creta Electric India 260902
   factory app with four of four imports and zero music buffers at export. The
   resampler reported quality 4. CarPlay audio processing and the wired format
   still need verification.
-- On this snapshot `bash hmgapi/test/run.sh` passed 65 channel checks, seven
-  CarPlay hook checks and 40 simulated unit checks in each of mksh and dash.
-  The action harness uses separate temporary units and waits for the simulated
-  wake failure before starting playback. Other vehicle models still need testing.
-
 ## What is where
 
 | Path | What |
@@ -35,7 +37,8 @@ These observations come from a development fork on a Creta Electric India 260902
 | `hmgapi/mod/` | the mod folder: `mod.json`, `patches.json`, `conf/carplay.md5`, `src/` (hooks.jar), `build.sh` (the build step HMG-API's `build-mod.sh` runs) |
 | `hmgapi/rootd/` | the root channel (`RootChannel`, `ChannelCore`), built into `bin/rootd.jar` |
 | `app/src/.../Host.java`, `ActCommand.java` | the app's paths per host (`Host.HMGAPI`, set to true by the mod build) and the channel's request format and allowlist |
-| `pkg/bin/act.sh`, `boot.sh` | the same scripts as the NEMESIS package; `HMGAPI_MOD_DIR` (set by hmgapid) switches them to HMG-API mode |
+| `pkg/bin/act.sh`, `boot.sh` | shared actions and boot sequence |
+| `pkg/bin/host.sh` | HMG-API paths and operations sourced by both scripts when hmgapid supplies `HMGAPI_MOD_DIR` |
 | `native/` | unchanged but for build options (`EQE_OUT`, `EQE_FX_DEFS`, `EQE_CPW_DEFS`, `EQE_NO_DRV`) and the layer's `CPW_HOOK` mode; unset, the build is byte for byte the upstream release's |
 | `hmgapi/test/` | the port's own tests (`run.sh`) |
 | `hmgapi/package.sh` | signed build with plan tests on the selected SDK map |
@@ -49,17 +52,17 @@ These observations come from a development fork on a Creta Electric India 260902
   (MD5 `4d98c1b3…`) in each supplied tree. The manifest pairs SDK product prefixes
   with qualifying firmware. The effects hash check happens at build time. No bind mounts. HMG-API test-loads the library before it goes in the
   list, and its audio guard turns effects off after audio-server crashes.
-- **Converter tables.** `libaudio-resampler.so` (EQ Engine's own build, `vhq/`) goes to
-  `/system/lib` (stock `absent`), where Android's sinc converter finds it by name; the tables are
-  used at `af.resampler.quality` 4 only. The boot step sets the property from the app's
-  setting before music starts, steps it down after unexpected audio-server restarts, and
-  resets it to 0 when EQ Engine is off.
+- **Converter tables.** The filter loads
+  `/data/hmgapi/mods/eq-engine/lib/libaudio-resampler.so` when Very high is
+  selected and the library passes its check. The boot service sets
+  `af.resampler.quality`, lowers it after unexpected audio-server restarts
+  and resets it to 0 when EQ Engine is off.
 - **48 kHz keeper.** `act.sh keep`, started by the boot step, as upstream. It never restarts
   Android's audio. Wireless CarPlay + Android Auto 3.0 creta.2 changes no audio policy or
   effects file, so there is nothing for the two to disagree on (the round trip with both checks
   their changed files).
 - **EQ on CarPlay.** No copy of the car's library, nothing laid over it. The layer
-  (`native/cpwatch.c` built with `CPW_HOOK`, `/system/lib/eqe_cpwatch.so`) is loaded by the
+  (`native/cpwatch.c` built with `CPW_HOOK`, `/data/hmgapi/mods/eq-engine/lib/eqe_cpwatch.so`) is loaded by the
   mod's hook (`hmgapi/mod/src`) in the CarPlay app (`com.daudio.app.dipo`) only, right after
   the app's own `Runtime.loadLibrary("CarPlayAndroid")` (point `framework.Runtime.loadLibrary`,
   observe, optional), when `act.sh cpwatch 1` has it on, EQ Engine isn't off, and both CarPlay
@@ -122,8 +125,8 @@ printf '%s\t%s\t%s\n' 'SU2IEV.IND.0000.V102.001.260430' 'hyundai/su2iev/ind/2604
 ```
 
 Run `bash hmgapi/package.sh` from a clean checkout. Every target must match its
-map and framework hash, the supported effects configuration and the expected
-empty library destinations. The build fails if any target fails these checks.
+map and framework hash, the supported effects configuration and an empty
+filter destination. The build fails if any target fails these checks.
 The package runs through the SDK planner for each supplied target.
 
 CarPlay checks both factory libraries independently of Android EQ. In the
@@ -133,12 +136,15 @@ settings change when a target is added.
 
 ### Checking playback
 
-While playing music, open **Status → Diagnostics → Save to USB → Report**.
-Keep playback going through the capture. Compare the two CarPlay snapshots
-only when `pid`, `since_s` and `stream` match. Look for `eq=processing` and
-an increasing `eq_buffers` count. A microphone session or a disabled watch can put
-the stream in `dry` bypass. The open stream's `pcm_hz` can differ from the Android mixer
-rate. Capture wired and wireless sessions separately.
+Check wired and wireless playback separately. Play music continuously and
+save two log exports to USB. In the watch status files, compare samples
+with matching `pid`, `since_s` and stream number. Look for `eq=processing`
+and a rising `eq_buffers` count. A microphone session can put the stream
+in dry bypass. Read the rate from the matching open output stream.
+
+Keep the existing CarPlay allowlist until each additional library pair has
+passed import-layout checks and sustained playback tests. A new SDK map
+alone does not qualify a CarPlay build.
 
 The report also records the requested Hold library paths and whether the
 JNI files are readable. These checks alone cannot demonstrate a successful

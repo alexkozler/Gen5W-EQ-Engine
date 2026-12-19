@@ -742,6 +742,8 @@ ok "off while the audio server has the driver loaded (umount busy, as on the car
 hmg_keep() (
     labsetup
     export HMGAPI_MOD_DIR=$T/data/eqengine
+    mkdir -p "$HMGAPI_MOD_DIR/bin"
+    cp "$R/pkg/bin/host.sh" "$HMGAPI_MOD_DIR/bin/"
     mkdir -p "$HMGAPI_MOD_DIR"/{app,var} "$T/data/data/com.eqengine.app/eqengine/settings"
     touch "$HMGAPI_MOD_DIR/mod.json" "$HMGAPI_MOD_DIR/app/EQEngine.apk"
     mv "$T/data/app" "$T/data/old-app"
