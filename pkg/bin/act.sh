@@ -3051,6 +3051,48 @@ flat() {
     echo "$*"
 }
 
+# Only a status file belonging to the running watcher. The PCM rate comes
+# from the stream named by eq=, which can differ from the newest main output.
+# Keep this in the report path, outside the audio and rate-keeper loops.
+report_carplay() (
+    pid=$(cp_pid) || { echo "CarPlay app not running"; return; }
+    cpw_in "$pid" || { echo "CarPlay watch not mapped"; return; }
+    file=$CPW_D/status.$pid
+    [ -f "$file" ] || { echo "CarPlay watch mapped, awaiting status"; return; }
+    owner= start= stream= buffers= rate= state=unknown
+    while IFS='=' read -r k v; do
+        case "$k" in
+            pid) owner=$v ;;
+            since_s) start=$v ;;
+            eq_buffers) buffers=$v ;;
+            eq)
+                case "$v" in
+                    "processing s"*| "untouched s"*)
+                        stream=${v#* }; stream=${stream%% *}; stream=${stream%:}
+                        case "$v" in
+                            *"(dry:"*) state=dry ;;
+                            processing*) state=processing ;;
+                            *) state=untouched ;;
+                        esac ;;
+                    idle:*) state=idle ;;
+                esac ;;
+            s[0-9]*)
+                [ "$k" = "$stream" ] || continue
+                case "$v" in
+                    *" dir=out rate="*" state=open "*)
+                        rate=${v#* rate=}; rate=${rate%% *} ;;
+                esac ;;
+        esac
+    done < "$file"
+    [ "$owner" = "$pid" ] || { echo "CarPlay status PID mismatch"; return; }
+    case "$stream" in s[0-9]*) ;; *) stream=- ;; esac
+    case "${stream#s}" in *[!0-9]*) stream=- ;; esac
+    case "$buffers" in ''|*[!0-9]*) buffers=? ;; esac
+    case "$start" in ''|*[!0-9]*) start=? ;; esac
+    case "$rate" in ''|*[!0-9]*) rate=? ;; esac
+    echo "CarPlay pid=$pid since_s=$start stream=$stream pcm_hz=$rate eq=$state eq_buffers=$buffers"
+)
+
 report_section() {
     echo
     echo "==================== $*"
@@ -3097,6 +3139,10 @@ report() {
         done
         report_section "Checks"
         report_checks
+        report_section "CarPlay at the start"
+        echo "Compare eq_buffers on the same watch and stream during music. Dry means microphone bypass or the watch was switched off."
+        echo "pcm_hz is the open CarPlay stream rate, independent of the Android mixer."
+        report_carplay | safe
         report_section "Audio hardware at the start"
         echo "-- who plays on each output link"
         link_owners
@@ -3169,6 +3215,8 @@ report() {
     # let the audio log run for the time asked for
     sleep $N
     {
+        report_section "CarPlay at the end"
+        report_carplay | safe
         report_section "Audio hardware after $N s (link rate measured over 3 s)"
         echo "-- who plays on each output link"
         link_owners

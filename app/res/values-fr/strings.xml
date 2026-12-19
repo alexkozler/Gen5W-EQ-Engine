@@ -361,7 +361,8 @@
     <string name="op_off">Désactivation d\'EQ Engine…</string>
     <string name="op_trace">Enregistrement de %1$s secondes. Changez maintenant les réglages sonores, le volume ou la source.</string>
     <string name="op_report">Création du rapport du véhicule (environ %1$s s). Laissez la musique jouer et la clé branchée.</string>
-    <string name="op_logs">Enregistrement des journaux sur USB (environ 15 secondes). Laissez la clé branchée.</string>
+    <string name="op_logs">Enregistrement des journaux sur USB. Laissez la clé branchée.</string>
+    <string name="last_log_export">Dernier export réussi · %1$s</string>
 
     <!-- ==== Messages -->
     <string name="msg_just_installed">EQ Engine vient d\'être installé. Redémarrez l\'unité centrale (véhicule stationné : coupez le contact, puis remettez-le) pour que l\'audio Android le charge; d\'ici là, l\'EQ n\'est pas appliqué.</string>

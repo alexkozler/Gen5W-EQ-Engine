@@ -542,7 +542,8 @@
     <!-- %1$s: seconds -->
     <string name="op_trace">Recording %1$s seconds. Change sound settings, volume or sources now.</string>
     <string name="op_report">Making the car report (about %1$s s). Keep the music playing and leave the stick in.</string>
-    <string name="op_logs">Saving logs to USB (about 15 seconds). Leave the stick in.</string>
+    <string name="op_logs">Saving logs to USB. Leave the stick in.</string>
+    <string name="last_log_export">Last successful export · %1$s</string>
 
     <!-- ==== Messages at the bottom right for a few seconds (18 sp, about 60 letters a line, 4 lines at most; two lines are
          best). -->

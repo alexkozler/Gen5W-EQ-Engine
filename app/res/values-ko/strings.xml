@@ -360,7 +360,8 @@
     <string name="op_off">EQ Engine을 끄는 중…</string>
     <string name="op_trace">%1$s초 동안 기록합니다. 지금 음향 설정이나 음량, 소스를 바꿔 보세요.</string>
     <string name="op_report">차량 보고서를 만드는 중입니다(약 %1$s초). 음악을 계속 재생하고 USB 메모리를 빼지 마세요.</string>
-    <string name="op_logs">로그를 USB에 저장하는 중입니다(약 15초). USB 메모리를 빼지 마세요.</string>
+    <string name="op_logs">로그를 USB에 저장하는 중입니다. USB 메모리를 빼지 마세요.</string>
+    <string name="last_log_export">마지막 내보내기 성공 · %1$s</string>
 
     <!-- Messages -->
     <string name="msg_just_installed">EQ Engine이 방금 설치되었습니다. 주차 상태에서 헤드유닛을 재시작하면(시동을 껐다 켜세요) Android 오디오에 로드됩니다. 그때까지 EQ는 적용되지 않습니다.</string>
