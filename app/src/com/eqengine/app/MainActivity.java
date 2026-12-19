@@ -148,7 +148,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
     private final TextView[] tileValue = new TextView[6];
     private final TextView[] tileDetail = new TextView[6];
     private TextView logView, logLevel, traceStatus, traceInfo;
-    private TextView traceBtn, shotBtn, lastLogExport;
+    private TextView traceBtn, shotBtn;
     private static final int SHOT_SECONDS = 5;
     private static long shotAt;
 
@@ -2871,12 +2871,6 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
         });
     }
 
-    private void showLogExport(String folder) {
-        if (lastLogExport == null) return;
-        lastLogExport.setVisibility(folder.isEmpty() ? View.GONE : View.VISIBLE);
-        if (!folder.isEmpty()) lastLogExport.setText(L.s(R.string.last_log_export, "EQENGINE/" + folder));
-    }
-
     private void saveLogs() {
         withUsb(new Usb() {
             public void found(List<String> roots) {
@@ -2889,20 +2883,7 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
                 if (refusedBusy()) return;
                 EqLog.i("saving logs to USB");
                 rootAsync(ACT + " save '" + roots.get(0) + "' '" + appDir + "' 1",
-                        begin(R.string.op_logs), L.s(R.string.msg_logs_saved), 0, new Done() {
-                    public void done(boolean ok, String out) {
-                        if (!ok) return;
-                        for (String line : out.split("\n")) {
-                            String path = line.trim();
-                            if (!path.matches("saved to .*/EQENGINE/[0-9]{8}_[0-9]{6}")) continue;
-                            String folder = path.substring(path.lastIndexOf('/') + 1);
-                            getPreferences(MODE_PRIVATE).edit().putString("lastLogExport", folder).apply();
-                            showLogExport(folder);
-                            EqLog.i("Saved logs to EQENGINE/" + folder);
-                            break;
-                        }
-                    }
-                });
+                        begin(R.string.op_logs), L.s(R.string.msg_logs_saved), 0, null);
             }
         });
     }
@@ -3930,9 +3911,6 @@ public class MainActivity extends Activity implements Engine.Listener, EqPanel.L
             }
         }), lp(WRAP, dp(46), 0));
         logs.addView(Ui.actionRow(this, L.s(R.string.diag_save), L.s(R.string.diag_save_sub), saveBtns));
-        lastLogExport = Ui.text(this, "", 14, Ui.ON_SURFACE_VAR, false);
-        logs.addView(lastLogExport);
-        showLogExport(getPreferences(MODE_PRIVATE).getString("lastLogExport", ""));
         shotBtn = Ui.button(this, L.s(R.string.diag_shot_in, SHOT_SECONDS), Ui.TONAL, new View.OnClickListener() {
             public void onClick(View v) {
                 takeShot();

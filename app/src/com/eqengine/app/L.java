@@ -175,7 +175,8 @@ final class L {
     private static List<Said> table() {
         List<Said> l = new ArrayList<Said>();
         for (Field f : R.string.class.getFields()) {
-            if (!f.getName().startsWith("said_")) continue;
+            // Root also returns English strings for the log. Translate those at display time.
+            if (!f.getName().startsWith("said_") && !f.getName().startsWith("root_hmg_")) continue;
             try {
                 Said q = new Said();
                 q.id = f.getInt(null);

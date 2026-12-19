@@ -361,8 +361,7 @@
     <string name="op_off">Désactivation d\'EQ Engine…</string>
     <string name="op_trace">Enregistrement de %1$s secondes. Changez maintenant les réglages sonores, le volume ou la source.</string>
     <string name="op_report">Création du rapport du véhicule (environ %1$s s). Laissez la musique jouer et la clé branchée.</string>
-    <string name="op_logs">Enregistrement des journaux sur USB. Laissez la clé branchée.</string>
-    <string name="last_log_export">Dernier export réussi · %1$s</string>
+    <string name="op_logs">Enregistrement des journaux sur USB (environ 15 secondes). Laissez la clé branchée.</string>
 
     <!-- ==== Messages -->
     <string name="msg_just_installed">EQ Engine vient d\'être installé. Redémarrez l\'unité centrale (véhicule stationné : coupez le contact, puis remettez-le) pour que l\'audio Android le charge; d\'ici là, l\'EQ n\'est pas appliqué.</string>
@@ -445,4 +444,9 @@
     <string name="msg_shot_failed">EQ Engine : échec de la capture d\'écran (%1$s)</string>
     <string name="msg_report_saved">Rapport du véhicule enregistré sur la clé : EQENGINE/%1$s</string>
     <string name="msg_logs_saved">Journaux enregistrés sur la clé USB, dans le dossier EQENGINE.</string>
+    <string name="root_hmg_unavailable">Service root inaccessible. Activez EQ Engine dans HMG-API, appliquez les changements et redémarrez le système multimédia.</string>
+    <string name="root_hmg_listener">Une autre appli répond à la place du service root. Aucun envoi. Redémarrez le système multimédia. Si le problème persiste, supprimez les applis inconnues.</string>
+    <string name="root_hmg_invalid">EQ Engine n’a pas pu envoyer cette commande.</string>
+    <string name="root_hmg_refused">Le service root a refusé cette commande.</string>
+    <string name="root_hmg_timeout">Le service root a mis trop de temps à répondre.</string>
 </resources>

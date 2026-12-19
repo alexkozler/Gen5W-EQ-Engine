@@ -25,10 +25,6 @@ final class Root {
     /** NEMESIS's root channel refuses longer commands (SU_MAX_ARG 768, including the terminator). */
     static final int MAX_COMMAND = 767;
 
-    /** What the screen says when the HMG-API mod's root channel is not there. */
-    static final String CHANNEL_DOWN_HMGAPI = "EQ Engine could not reach its root service. In HMG-API, check that the EQ "
-            + "Engine mod is on and its changes are applied, then restart the head unit.";
-
     /** Runs a shell command as root; returns its output with "(exit N)" appended. */
     static String run(String command) {
         if (Host.HMGAPI) return runChannel(command);
@@ -74,7 +70,7 @@ final class Root {
         ActCommand c = ActCommand.parse(command);
         if (c == null) {
             EqLog.w("not an act.sh action: " + command);
-            return "internal error: not an act.sh action\n(exit 2)";
+            return L.en(R.string.root_hmg_invalid) + "\n(exit 2)";
         }
         android.net.LocalSocket s = new android.net.LocalSocket();
         try {
@@ -83,7 +79,7 @@ final class Root {
             String not = ActCommand.serverRefusal(s.getPeerCredentials().getUid());
             if (not != null) {
                 EqLog.w("root service: " + not);
-                return not + "\n(exit 13)";
+                return L.en(R.string.root_hmg_listener) + "\n(exit 13)";
             }
             s.getOutputStream().write(c.encode());
             s.getOutputStream().flush();
@@ -91,14 +87,21 @@ final class Root {
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = r.readLine()) != null) {
+                if (line.startsWith("refused: ") || line.startsWith("act.sh could not be started: ")) {
+                    EqLog.w("root service: " + line);
+                    line = L.en(R.string.root_hmg_refused);
+                } else if (line.startsWith("stopped after ") && line.endsWith(" s")) {
+                    EqLog.w("root service: " + line);
+                    line = L.en(R.string.root_hmg_timeout);
+                }
                 if (sb.length() < 9000) sb.append(line).append('\n');
             }
             String out = sb.toString();
-            if (out.length() == 0) return CHANNEL_DOWN_HMGAPI + "\n(exit 1)";
+            if (out.length() == 0) return L.en(R.string.root_hmg_unavailable) + "\n(exit 1)";
             return out;
         } catch (Throwable t) {
             EqLog.w("EQ Engine's root service: " + t);
-            return CHANNEL_DOWN_HMGAPI + "\n(exit 1)";
+            return L.en(R.string.root_hmg_unavailable) + "\n(exit 1)";
         } finally {
             try {
                 s.close();

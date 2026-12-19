@@ -542,8 +542,7 @@
     <!-- %1$s: seconds -->
     <string name="op_trace">Recording %1$s seconds. Change sound settings, volume or sources now.</string>
     <string name="op_report">Making the car report (about %1$s s). Keep the music playing and leave the stick in.</string>
-    <string name="op_logs">Saving logs to USB. Leave the stick in.</string>
-    <string name="last_log_export">Last successful export · %1$s</string>
+    <string name="op_logs">Saving logs to USB (about 15 seconds). Leave the stick in.</string>
 
     <!-- ==== Messages at the bottom right for a few seconds (18 sp, about 60 letters a line, 4 lines at most; two lines are
          best). -->
@@ -655,4 +654,9 @@
     <!-- %1$s: the file's name in the folder EQENGINE -->
     <string name="msg_report_saved">Car report saved to the stick: EQENGINE/%1$s</string>
     <string name="msg_logs_saved">Logs saved to the USB stick, in the EQENGINE folder.</string>
+    <string name="root_hmg_unavailable">EQ Engine cannot reach its root service. In HMG-API, enable EQ Engine and apply changes. Then restart the head unit.</string>
+    <string name="root_hmg_listener">Another app is listening instead of the root service. Nothing was sent. Restart the head unit. If this persists, remove unfamiliar apps.</string>
+    <string name="root_hmg_invalid">EQ Engine could not send this action.</string>
+    <string name="root_hmg_refused">The root service refused this action.</string>
+    <string name="root_hmg_timeout">The root service took too long to respond.</string>
 </resources>

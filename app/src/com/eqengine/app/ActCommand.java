@@ -173,8 +173,8 @@ final class ActCommand {
      */
     static String serverRefusal(int uid) {
         if (uid == 0) return null;
-        return "EQ Engine's root service is not the one listening (the socket @" + SOCKET + " belongs to user " + uid
-                + ", not root): nothing was sent. Restart the head unit; if this stays, remove apps you don't know.";
+        // Log detail only. Root supplies the message shown in the app.
+        return "socket @" + SOCKET + " belongs to uid " + uid + ", not root";
     }
 
     static int timeLimit(ActCommand c) {

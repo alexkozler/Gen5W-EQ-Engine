@@ -178,4 +178,22 @@
     <string name="said_moved_left">%1$s ms a la izquierda</string>
     <string name="said_moved_right">%1$s ms a la derecha</string>
     <string name="said_silent">silencio</string>
+    <string name="said_hmg_missing">el mod de EQ Engine no está instalado</string>
+    <string name="said_hmg_park">Con el vehículo encendido (READY), cambia primero a P. Al reiniciar el audio también se reinicia el servicio de la cámara trasera.</string>
+    <string name="said_hmg_gear">HMG-API aún no puede leer la marcha. Deja el vehículo encendido (READY) en P y vuelve a intentarlo en un minuto.</string>
+    <string name="said_hmg_interrupted">Se interrumpió el reinicio. Comprueba que el vehículo está en P y el servidor de audio está listo.</string>
+    <string name="said_hmg_server">No se puede identificar el servidor de audio</string>
+    <string name="said_hmg_changed">El servidor de audio cambió</string>
+    <string name="said_hmg_library">falta la biblioteca del filtro en /system/lib/soundfx. Con el vehículo estacionado, aplica los cambios en HMG-API.</string>
+    <string name="said_hmg_list">el filtro no figura en los efectos de Android. Falta aplicar el mod o la protección de audio retiró los efectos tras varios fallos. Consulta HMG-API.</string>
+    <string name="said_hmg_confirm">filtro de EQ Engine añadido a los efectos de Android (HMG-API). Confirmación en %1$s s</string>
+    <string name="said_hmg_late">el filtro se añadió después de iniciar el servidor de audio. Con el vehículo estacionado, reinicia el audio de Android para activar EQ Engine.</string>
+    <string name="said_hmg_cp_unknown">el ecualizador de CarPlay no se ha probado con esta versión de %1$s (md5 %2$s)</string>
+    <string name="said_hmg_cp_update">%1$s (¿actualización de software?)</string>
+    <string name="said_hmg_cp_off">%1$s. Se desactivará la próxima vez que se inicie CarPlay</string>
+    <string name="said_hmg_cp_bypass">%1$s. Hasta entonces CarPlay (pid %2$s) mantiene el módulo y reproduce la música sin procesarla</string>
+    <string name="said_hmg_cp_on">supervisión reactivada con el módulo cargado al iniciar CarPlay</string>
+    <string name="said_hmg_cp_next">se activará al iniciar CarPlay la próxima vez que arranque el vehículo</string>
+    <string name="said_hmg_cp_pending">se activará al reiniciar CarPlay (la biblioteca ya se había cargado sin el módulo)</string>
+    <string name="said_hmg_cp_wait">el mod lo carga cuando CarPlay carga su biblioteca JNI</string>
 </resources>
