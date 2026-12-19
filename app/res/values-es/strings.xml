@@ -362,7 +362,8 @@
     <string name="op_off">Desactivando EQ Engine…</string>
     <string name="op_trace">Grabando %1$s segundos. Cambie ahora ajustes de sonido, volumen o fuentes.</string>
     <string name="op_report">Creando el informe del vehículo (unos %1$s s). Deje sonar la música y no retire la memoria USB.</string>
-    <string name="op_logs">Guardando los registros en USB (unos 15 segundos). No retire la memoria USB.</string>
+    <string name="op_logs">Guardando los registros en USB. No retire la memoria USB.</string>
+    <string name="last_log_export">Última exportación correcta · %1$s</string>
 
     <!-- ==== Messages -->
     <string name="msg_just_installed">EQ Engine se acaba de instalar. Reinicie la unidad principal (estacionado: apague y vuelva a encender el vehículo) para que el audio de Android lo cargue; hasta entonces el EQ no se aplica.</string>

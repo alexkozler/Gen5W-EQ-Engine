@@ -121,6 +121,7 @@ eqp_shelf	1bf5eaa62f	54681074e2	57dbed5723	1bf5eaa62f
 hslider_left	8ae1c34bd3	2df94c8444	d8be759fef	666ac60aa3
 hslider_off	e3de5ab0ca	66770937be	f7da0f9b24	4e4026ee4a
 hslider_right	954daa8b00	16f66ac24b	c73d793d93	13b8c9dde5
+last_log_export	919e4004e8	1c96f2d611	c56472a2df	8167512824
 lgraph_bass	99cb7df6d0	30b192ad0b	a5e87ccf8b	a5e87ccf8b
 lgraph_low	7207af9a0b	b754b10978	d11ae45b61	3c88efab0d
 lgraph_normal	65cf9269a2	bfa56b03bb	65cf9269a2	65cf9269a2
@@ -235,7 +236,7 @@ op_cp_off	d79b0f200d	55079f4ea2	19c96557b0	3011c91ae1
 op_cp_on	0490d81df2	816266b746	6138076c17	96ddcb9fb2
 op_curves_load	ec69753a3f	1d4e077cbf	91bdf657d8	e894f455ba
 op_curves_save	7cec71915c	b54b62e716	3fd7b64ca6	281c673eaa
-op_logs	9d33d78f36	436f6d3826	bf8e3ccc7c	59349df2cd
+op_logs	3e8865fa9f	5333d20562	e1a8a0161a	3bb4247629
 op_off	1ebbcac04e	0f867ecf46	22a5e55bcb	7c2bc1e6b6
 op_on	9696775fc4	8168cb32b3	e3370ea966	e26f85873e
 op_report	f37e56e1ff	ab60bb1e0c	086d991c80	ff2fd1e840
