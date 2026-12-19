@@ -3208,6 +3208,11 @@ flat() {
     echo "$*"
 }
 
+report_section() {
+    echo
+    echo "==================== $*"
+}
+
 report_hold() {
     if [ "$HOST" = hmgapi ]; then
         echo "Hold LD_LIBRARY_PATH and java.library.path requested: /vendor/lib:/system/lib"
@@ -3221,11 +3226,6 @@ report_hold() {
             echo "$_dir/libaudioeffect_jni.so absent or unreadable"
         fi
     done
-}
-
-report_section() {
-    echo
-    echo "==================== $*"
 }
 
 report() {

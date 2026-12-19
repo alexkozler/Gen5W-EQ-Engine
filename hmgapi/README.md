@@ -155,8 +155,8 @@ load. Review the report before sharing it.
 ```sh
 python3 -B hmgapi/test/targets.py
 bash hmgapi/test/run.sh
-dash tests/act/diagnostics.sh
-mksh tests/act/diagnostics.sh
+dash tests/act/hold-diagnostics.sh
+mksh tests/act/hold-diagnostics.sh
 ```
 
 See `tests/act/run.sh` for the full simulated action suite.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host tests for the report readers, including stale files and microphone bypass.
+# Check Hold library paths and keep private JNI errors out of the report.
 set -eu
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d)
