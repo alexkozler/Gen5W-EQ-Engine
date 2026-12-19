@@ -3059,11 +3059,13 @@ report_carplay() (
     cpw_in "$pid" || { echo "CarPlay watch not mapped"; return; }
     file=$CPW_D/status.$pid
     [ -f "$file" ] || { echo "CarPlay watch mapped, awaiting status"; return; }
-    owner= start= stream= buffers= rate= state=unknown
+    owner= start= stream= buffers= rate= state=unknown switch= settings=
     while IFS='=' read -r k v; do
         case "$k" in
             pid) owner=$v ;;
             since_s) start=$v ;;
+            eq_switch) switch=$v ;;
+            eq_settings) settings=${v%% *} ;;
             eq_buffers) buffers=$v ;;
             eq)
                 case "$v" in
@@ -3085,6 +3087,15 @@ report_carplay() (
         esac
     done < "$file"
     [ "$owner" = "$pid" ] || { echo "CarPlay status PID mismatch"; return; }
+    # A stream opened with EQ keeps its processing slot and buffer counter
+    # even when eq_apply() bypasses it. Read the whole snapshot first.
+    if [ "$state" = processing ]; then
+        if [ -f "$S/disabled" ] || [ "$switch" = off ] || [ "$settings" = none ]; then
+            state=dry
+        elif [ "$switch" != on ] || [ "$settings" != ok ]; then
+            state=unknown
+        fi
+    fi
     case "$stream" in s[0-9]*) ;; *) stream=- ;; esac
     case "${stream#s}" in *[!0-9]*) stream=- ;; esac
     case "$buffers" in ''|*[!0-9]*) buffers=? ;; esac
@@ -3140,7 +3151,8 @@ report() {
         report_section "Checks"
         report_checks
         report_section "CarPlay at the start"
-        echo "Compare eq_buffers on the same watch and stream during music. Dry means microphone bypass or the watch was switched off."
+        echo "Compare eq_buffers on the same watch and stream. Buffers also count during bypass."
+        echo "Dry means a microphone is open, EQ is off or settings are unavailable."
         echo "pcm_hz is the open CarPlay stream rate, independent of the Android mixer."
         report_carplay | safe
         report_section "Audio hardware at the start"
