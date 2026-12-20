@@ -121,7 +121,7 @@ eqp_shelf	1bf5eaa62f	54681074e2	57dbed5723	1bf5eaa62f
 hslider_left	8ae1c34bd3	2df94c8444	d8be759fef	666ac60aa3
 hslider_off	e3de5ab0ca	66770937be	f7da0f9b24	4e4026ee4a
 hslider_right	954daa8b00	16f66ac24b	c73d793d93	13b8c9dde5
-last_log_export	919e4004e8	1c96f2d611	c56472a2df	8167512824
+last_log_export	6f18c91368	099ed1a2c1	a2f8797d21	0ae21d42a3
 lgraph_bass	99cb7df6d0	30b192ad0b	a5e87ccf8b	a5e87ccf8b
 lgraph_low	7207af9a0b	b754b10978	d11ae45b61	3c88efab0d
 lgraph_normal	65cf9269a2	bfa56b03bb	65cf9269a2	65cf9269a2
