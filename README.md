@@ -1,8 +1,11 @@
 # EQ Engine
 
 **[Wiki (the manual)](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** · [Install](#install) · [Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting) ·
-[Releases](https://github.com/alexkozler/Gen5W-EQ-Engine/releases) · [Verified vehicles](#verified-vehicles) ·
-**[Sponsor this project](https://github.com/sponsors/alexkozler)**
+[Releases](https://github.com/alexkozler/Gen5W-EQ-Engine/releases) · [Verified vehicles](#verified-vehicles)
+
+EQ Engine is free. If it is useful to you, you can support the work on it; sponsoring is entirely optional.
+
+[![Sponsor via GitHub](https://img.shields.io/badge/Sponsor%20via%20GitHub-FAFAFA?style=for-the-badge&logo=githubsponsors&logoColor=black)](https://github.com/sponsors/alexkozler)
 
 > [!NOTE]
 > **English** · The app is in English, Korean, French and Spanish. It uses the head unit's language; to change
@@ -66,9 +69,9 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.8**: 0.8.7 plus EQ on CarPlay no longer staying off when another package already
-stands in front of CarPlay's sound ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)), NEMESIS 1.17
-and later offering the head unit restart after an install, and the app's own icon in Android.
+**Current version: 0.8.8**: 0.8.7 plus EQ on CarPlay working alongside other packages that use CarPlay's music
+([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)), NEMESIS 1.17 and later offering the head
+unit restart after an install, and the app's own icon in Android.
 0.8.8 was tested on the Ioniq 5 below with CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles

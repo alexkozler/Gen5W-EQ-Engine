@@ -4,33 +4,32 @@
 
 All the changes from 0.8.7. Tested on the Ioniq 5 (260903) with CarPlay.
 
-### Android showed its default icon for EQ Engine
+### EQ on CarPlay works alongside other packages that use CarPlay's music
 
-- The problem, in every version up to 0.8.7: the app had no icon of its own, so Android showed its default one wherever
-  it names the app, such as its app list. Only the NEMESIS package had EQ Engine's icon (since 0.7.7).
-- The fix: the app has the same icon as the package.
+- EQ Engine now goes in front of a package that already stands between the CarPlay audio library and TinyALSA, Android's
+  sound library (one that taps CarPlay's music, for example to make lights follow it), and hands each call on to it:
+  the music gets the EQ, and the other package gets it with the EQ.
+- A call that points anywhere other than a library's code is still left alone. A call another package changes after EQ
+  Engine took it is left as that package set it, and All logs say so.
+- Before, in every version with EQ on CarPlay up to 0.8.7: EQ Engine took over a call only while it went straight to
+  TinyALSA. With another package in front, CarPlay's music played without the EQ, and Diagnostics said EQ Engine's
+  CarPlay layer "found no audio to work on".
 
-### EQ on CarPlay stayed off when another package reached CarPlay's sound first
+### NEMESIS offers the head unit restart after an install or update
 
-- The problem, in every version with EQ on CarPlay up to 0.8.7: it takes over the CarPlay audio library's calls that open the
-  speaker link and write the music to it, but only while each call still goes straight to TinyALSA, Android's sound
-  library. When another package already stood in front of TinyALSA there (one that taps CarPlay's music, for example
-  to make lights follow it), EQ Engine left that call alone: CarPlay's music played without the EQ, and Diagnostics
-  said EQ Engine's CarPlay layer "found no audio to work on".
-- The fix: EQ Engine takes the call in front of the other package and hands each call on to it: the music
-  gets the EQ, and the other package gets it with the EQ. A call that points anywhere other than a library's code
-  is still left alone. A call another package changes after EQ Engine took it is left as that package set it, and All
-  logs say so.
+- On NEMESIS 1.17 and later, EQ Engine asks NEMESIS for the restart when it is installed, and NEMESIS Manager offers it
+  once the install has finished ("Restart Now", or "Later"; with no answer it restarts after its countdown). The install
+  notes on the stick say whether it was asked for.
+- NEMESIS 1.16 would restart at once, in the middle of the install, so there EQ Engine does not ask, and you restart the
+  head unit yourself.
+- Before, in every version up to 0.8.7: EQ Engine only said that a restart was needed (the README, the package's
+  description, the app). Without it, a new install was not loaded, and an update kept running the old version's filter.
 
-### The head unit restart an install needs was left to the owner to remember
+### EQ Engine has its own icon in Android
 
-- The problem, in every version up to 0.8.7: an install or update of EQ Engine takes effect only after the head unit
-  restarts, and EQ Engine only said so (the README, the package's description, the app). Without the
-  restart, a new install was not loaded, and an update kept running the old version's filter.
-- The fix: on NEMESIS 1.17 and later, EQ Engine asks NEMESIS for the restart when it is installed, and NEMESIS Manager
-  offers it once the install has finished ("Restart Now", or "Later"; with no answer it restarts after its countdown).
-  NEMESIS 1.16 would restart at once, in the middle of the install, so there EQ Engine does not ask, and the restart
-  stays the owner's. The install notes on the stick say which.
+- The app has the same icon as the NEMESIS package, wherever Android names the app, such as its app list.
+- Before, in every version up to 0.8.7: Android showed its default icon. Only the NEMESIS package had EQ Engine's (since
+  0.7.7).
 
 ## 0.8.7
 
