@@ -21,15 +21,25 @@
  *   2. hands the call on to the copy's JNI_OnLoad (which registers the app's native methods)
  *      and returns its result,
  *   3. points four entries of libCarPlayAudio.so's import table (pcm_open, pcm_close, pcm_write,
- *      pcm_read) at the pass-through functions below, after checking that each still holds
- *      TinyALSA's own function. The table is read-only after loading (BIND_NOW, RELRO): it is made
- *      writable for the change and read-only again. No code is changed, and nothing outside this
- *      one app is touched. HMG-API patches the CarPlay libraries after the load returns, by path
- *      and md5; those files are not changed, so its patches go in as before.
+ *      pcm_read) at the pass-through functions below, after checking what each holds: TinyALSA's
+ *      own function, or (after 0.8.7) another library's code that already stood in front of it
+ *      (another package that taps CarPlay's sound, by a changed library file or a library loaded
+ *      into every app). Anything else (an address in no library's code) is left alone. The table is
+ *      read-only after loading (BIND_NOW, RELRO): it is made writable for the change and read-only
+ *      again. No code is changed, and nothing outside this one app is touched. HMG-API patches the
+ *      CarPlay libraries after the load returns, by path and md5; those files are not changed, so
+ *      its patches go in as before.
  * Nothing else imports anything from libCarPlayAndroid.so, and Dalvik needs only its JNI_OnLoad.
  *
- * Each call is handed on, with the same arguments, to the function of the same name in the car's
- * libtinyalsa.so (dlsym on that library's own handle), and its result is returned as it came. The
+ * Each call is handed on, with the same arguments, to what its import held: the function of the
+ * same name in the car's libtinyalsa.so (dlsym on that library's own handle), or the other library's
+ * function, which the audio library was calling with those same arguments (so that package keeps
+ * working, and gets the music as EQ Engine sends it to the speakers); its result is returned as it
+ * came. An import that another package changes after this layer took it is left as that package set
+ * it (it may hand the call on to this layer; putting this layer in front again could then process the
+ * music twice): the notes say so. If that package was the one this layer hands the call on to, the
+ * call comes back here on the same thread: it then goes straight to TinyALSA (enter/leave), so the
+ * two never hand it round in a circle. The
  * sound is not touched: this only writes down each stream opened, and measures the writes and reads
  * (calls, frames per second, the gaps between calls, the time spent inside the call, the peak level
  * of 16-bit streams, errors). The other TinyALSA functions are not wrapped.
@@ -169,6 +179,32 @@ static int g_found;
 static char g_missing[200];
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 
+/* (after 0.8.7) what each call is handed on to, in the order pcm_open, pcm_close, pcm_write,
+   pcm_read: TinyALSA's own function (from resolve()), or the other library's function the audio
+   library's import held when this layer took it (swap_imports). Set before the import is pointed
+   here; read with acquire in the pass-through functions. */
+static void *n_fn[4];
+/* the stream questions w_open asks (ready, error, buffer size): TinyALSA's, of the streams its own
+   pcm_open made. When pcm_open is another library's (g_open_other), its streams may not be
+   TinyALSA's: they are asked what the audio library itself asks them, through its own imports of
+   pcm_is_ready, pcm_get_error and pcm_get_buffer_size (g_ask_slot, read at each open); without its
+   pcm_is_ready import, an open that returns a stream counts as opened, its buffer by its settings */
+static void *g_ask_ready, *g_ask_error, *g_ask_bufsize;
+static void **g_ask_slot[3];
+static int g_open_other;
+static char g_open_by[64];
+/* a call that comes back into its pass-through function on the same thread (the code it was handed
+   on to hands it back: another package that put itself in front of this layer again, and kept this
+   layer as its next) is handed straight to TinyALSA instead of round again; bit i per call, in a
+   thread-specific value (no __thread: on Android 4.4 that is emulated with an allocation) */
+static pthread_key_t g_in_key;
+static int g_in_ok;
+static unsigned g_looped; /* the calls that came back (bits), noted once by the logger */
+
+static void *next_fn(int i) {
+    return __atomic_load_n(&n_fn[i], __ATOMIC_ACQUIRE);
+}
+
 static void *sym(void *h, const char *name, void *self) {
     void *p = dlsym(h, name);
     /* never this library's own function: that would call itself */
@@ -204,6 +240,15 @@ static void resolve(void) {
     memcpy(&r_get_error, &p, sizeof(p));
     p = sym(h, "pcm_get_buffer_size", NULL);
     memcpy(&r_get_buffer_size, &p, sizeof(p));
+    g_in_ok = pthread_key_create(&g_in_key, NULL) == 0;
+    /* until swap_imports finds another library in front of TinyALSA, everything goes to TinyALSA */
+    memcpy(&n_fn[0], &r_open, sizeof(void *));
+    memcpy(&n_fn[1], &r_close, sizeof(void *));
+    memcpy(&n_fn[2], &r_write, sizeof(void *));
+    memcpy(&n_fn[3], &r_read, sizeof(void *));
+    memcpy(&g_ask_ready, &r_is_ready, sizeof(void *));
+    memcpy(&g_ask_error, &r_get_error, sizeof(void *));
+    memcpy(&g_ask_bufsize, &r_get_buffer_size, sizeof(void *));
 }
 
 static inline void need(void) {
@@ -306,6 +351,14 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
    library did not load: CarPlay does not work in this start of the app) */
 static const char *volatile g_state = "loading";
 static int g_slots, g_slots_want;   /* imports pointed here, of those found */
+/* (after 0.8.7) the imports pointed here that held another library's code ("pcm_write:libx.so ...",
+   for the status file), and those another package changed afterwards; both under g_lock */
+static char g_chained[200], g_replaced[200];
+/* the import slots pointed here, what was put in them and which function: checked once a tick */
+static void **g_tslot[16];
+static void *g_tmine[16];
+static int g_twhich[16], g_tnoted[16];
+static int g_tn;
 static int g_hmgapi = -1;           /* HMG-API's hook library is in this process: 1, 0, -1 not known */
 
 static struct stream *find(struct pcm *p) {
@@ -476,6 +529,7 @@ static void thread_name(int tid, char *b, size_t n) {
 
 static void note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void sleep_ms(int ms);
+static void imports_check(void);
 
 static pthread_mutex_t g_eq_lock = PTHREAD_MUTEX_INITIALIZER;
 static eqe_ctx g_eq;                /* the filter of the one processed stream (under g_eq_lock) */
@@ -1080,6 +1134,8 @@ static void write_status(void) {
                             "untracked=%u\nimports=%d of %d\nhmgapi=%s\n", CPW_VERSION, (int)getpid(), g_name, g_state,
                             (unsigned long long)(g_since / 1000000u), g_ids, open_n, __atomic_load_n(&g_untracked, __ATOMIC_RELAXED),
                             g_slots, g_slots_want, g_hmgapi == 1 ? "yes" : g_hmgapi == 0 ? "no" : "?");
+    if (g_chained[0]) len += (size_t)snprintf(b + len, sizeof(b) - len, "chained=%s\n", g_chained);
+    if (g_replaced[0]) len += (size_t)snprintf(b + len, sizeof(b) - len, "replaced=%s\n", g_replaced);
     if (m != NULL) {
         status_fields(m, __atomic_load_n(&m->pcm, __ATOMIC_ACQUIRE) != NULL, now, line, sizeof(line));
         len += (size_t)snprintf(b + len, sizeof(b) - len, "main=s%d %s\n", m->id, line);
@@ -1108,6 +1164,7 @@ static void write_status(void) {
         len += (size_t)snprintf(b + len, sizeof(b) - len, "s%d=%s\n", g_st[i].id, line);
     }
     pthread_mutex_unlock(&g_lock);
+    if (len > sizeof(b) - 1) len = sizeof(b) - 1; /* snprintf counts what did not fit */
     int ok = write(fd, b, len) == (ssize_t)len;
     close(fd);
     if (ok) rename(tmp, path);
@@ -1205,6 +1262,7 @@ static void *logger(void *arg) {
             write_status();
             quiet = 0;
         }
+        imports_check();
         sleep_ms(CPW_TICK_MS);
     }
     return NULL;
@@ -1222,26 +1280,66 @@ static void start_logger(void) {
 
 /* ------------------------------------------------------------------ TinyALSA's functions */
 
-static struct pcm *w_open(unsigned int card, unsigned int device, unsigned int flags, struct pcm_config *config) {
+/* (after 0.8.7) 0 when this thread is already inside the pass-through function for call i */
+static int enter(int i) {
+    if (!g_in_ok) return 1;
+    uintptr_t m = (uintptr_t)pthread_getspecific(g_in_key);
+    if (m & (1u << i)) return 0;
+    pthread_setspecific(g_in_key, (void *)(m | (1u << i)));
+    return 1;
+}
+
+static void leave(int i) {
+    if (!g_in_ok) return;
+    int e = errno;
+    uintptr_t m = (uintptr_t)pthread_getspecific(g_in_key);
+    pthread_setspecific(g_in_key, (void *)(m & ~(uintptr_t)(1u << i)));
+    errno = e;
+}
+
+static struct pcm *w_open_in(unsigned int card, unsigned int device, unsigned int flags, struct pcm_config *config) {
     need();
-    if (r_open == NULL) {
+    open_fn nopen;
+    void *np = next_fn(0);
+    memcpy(&nopen, &np, sizeof(np));
+    if (nopen == NULL) {
         errno = ENOSYS;
         return NULL;
     }
+    ready_fn ask_ready;
+    error_fn ask_error;
+    bufsize_fn ask_bufsize;
+    int other = __atomic_load_n(&g_open_other, __ATOMIC_ACQUIRE);
+    void *q[3];
+    if (other) {
+        for (int k = 0; k < 3; k++) {
+            void **sl = __atomic_load_n(&g_ask_slot[k], __ATOMIC_ACQUIRE);
+            q[k] = sl != NULL ? __atomic_load_n(sl, __ATOMIC_ACQUIRE) : NULL;
+        }
+    } else {
+        q[0] = __atomic_load_n(&g_ask_ready, __ATOMIC_ACQUIRE);
+        q[1] = __atomic_load_n(&g_ask_error, __ATOMIC_ACQUIRE);
+        q[2] = __atomic_load_n(&g_ask_bufsize, __ATOMIC_ACQUIRE);
+    }
+    memcpy(&ask_ready, &q[0], sizeof(q[0]));
+    memcpy(&ask_error, &q[1], sizeof(q[1]));
+    memcpy(&ask_bufsize, &q[2], sizeof(q[2]));
+    int guess = other && ask_ready == NULL;
     struct pcm_config c;
     memset(&c, 0, sizeof(c));
     if (config != NULL) c = *config;
     uint64_t t0 = now_us();
-    struct pcm *p = r_open(card, device, flags, config);
+    struct pcm *p = nopen(card, device, flags, config);
     uint64_t t1 = now_us();
-    int ready = p != NULL && r_is_ready != NULL ? r_is_ready(p) : 0;
+    /* (after 0.8.7) opened by another library's pcm_open and no way to ask: counted as opened */
+    int ready = p == NULL ? 0 : guess ? 1 : ask_ready != NULL ? ask_ready(p) : 0;
     char err[160];
     err[0] = 0;
-    if (!ready && p != NULL && r_get_error != NULL) {
-        const char *e = r_get_error(p);
+    if (!ready && p != NULL && ask_error != NULL) {
+        const char *e = ask_error(p);
         if (e != NULL) snprintf(err, sizeof(err), "%s", e);
     }
-    unsigned int bs = ready && r_get_buffer_size != NULL ? r_get_buffer_size(p) : 0;
+    unsigned int bs = !ready ? 0 : ask_bufsize != NULL ? ask_bufsize(p) : other ? c.period_size * c.period_count : 0;
     int tid = (int)syscall(SYS_gettid);
     char tn[20];
     thread_name(tid, tn, sizeof(tn));
@@ -1290,8 +1388,16 @@ static struct pcm *w_open(unsigned int card, unsigned int device, unsigned int f
     tmp.cfg = c;
     stream_desc(&tmp, d, sizeof(d));
     if (ready && s != NULL) {
-        event_l("open s%d: %s, start %u stop %u -> ok, buffer %u frames, %.1f ms, thread %d (%s)", s->id, d,
-                c.start_threshold, c.stop_threshold, bs, (double)(t1 - t0) / 1000.0, tid, tn);
+        if (guess)
+            event_l("open s%d: %s, start %u stop %u -> a stream from %s (not asked whether it opened), buffer %u frames by its "
+                    "settings, %.1f ms, thread %d (%s)", s->id, d, c.start_threshold, c.stop_threshold, g_open_by, bs,
+                    (double)(t1 - t0) / 1000.0, tid, tn);
+        else if (other)
+            event_l("open s%d: %s, start %u stop %u -> ok (pcm_open handed on to %s), buffer %u frames, %.1f ms, thread %d (%s)",
+                    s->id, d, c.start_threshold, c.stop_threshold, g_open_by, bs, (double)(t1 - t0) / 1000.0, tid, tn);
+        else
+            event_l("open s%d: %s, start %u stop %u -> ok, buffer %u frames, %.1f ms, thread %d (%s)", s->id, d,
+                    c.start_threshold, c.stop_threshold, bs, (double)(t1 - t0) / 1000.0, tid, tn);
         /* EQ: CarPlay's music through the filter; everything else untouched (see "EQ on CarPlay's
            music"). The lock order is g_lock, then g_eq_lock. */
         int main_link = card == 0 && device == 2;
@@ -1334,9 +1440,25 @@ static struct pcm *w_open(unsigned int card, unsigned int device, unsigned int f
     return p;
 }
 
-static int w_close(struct pcm *pcm) {
+static struct pcm *w_open(unsigned int card, unsigned int device, unsigned int flags, struct pcm_config *config) {
     need();
-    if (r_close == NULL) {
+    if (!enter(0)) {
+        /* back here from the code this call was handed on to: straight to TinyALSA, not round again */
+        __atomic_or_fetch(&g_looped, 1u << 0, __ATOMIC_RELAXED);
+        return r_open(card, device, flags, config);
+    }
+    struct pcm *r = w_open_in(card, device, flags, config);
+    leave(0);
+    return r;
+}
+
+
+static int w_close_in(struct pcm *pcm) {
+    need();
+    close_fn nclose;
+    void *np = next_fn(1);
+    memcpy(&nclose, &np, sizeof(np));
+    if (nclose == NULL) {
         errno = ENOSYS;
         return -1;
     }
@@ -1349,7 +1471,7 @@ static int w_close(struct pcm *pcm) {
         __atomic_store_n(&s->pcm, NULL, __ATOMIC_RELEASE);
         roll(s, 1);
     }
-    int rc = r_close(pcm);
+    int rc = nclose(pcm);
     if (s != NULL) {
         uint64_t now = now_us();
         int again = 0;
@@ -1376,16 +1498,32 @@ static int w_close(struct pcm *pcm) {
     return rc;
 }
 
-static int w_write(struct pcm *pcm, const void *data, unsigned int count) {
+static int w_close(struct pcm *pcm) {
     need();
-    if (r_write == NULL) {
+    if (!enter(1)) {
+        /* back here from the code this call was handed on to: straight to TinyALSA, not round again */
+        __atomic_or_fetch(&g_looped, 1u << 1, __ATOMIC_RELAXED);
+        return r_close(pcm);
+    }
+    int r = w_close_in(pcm);
+    leave(1);
+    return r;
+}
+
+
+static int w_write_in(struct pcm *pcm, const void *data, unsigned int count) {
+    need();
+    write_fn nwrite;
+    void *np = next_fn(2);
+    memcpy(&nwrite, &np, sizeof(np));
+    if (nwrite == NULL) {
         errno = ENOSYS;
         return -1;
     }
     struct stream *s = find(pcm);
     if (s == NULL) {
         __atomic_add_fetch(&g_untracked, 1, __ATOMIC_RELAXED);
-        return r_write(pcm, data, count);
+        return nwrite(pcm, data, count);
     }
     int32_t peak = -1;
     uint32_t full = 0;
@@ -1403,7 +1541,7 @@ static int w_write(struct pcm *pcm, const void *data, unsigned int count) {
            sent again, so the filter never runs twice over one block */
         if (s->retry && data == s->retry_src && count == s->retry_count && block_hash(data, count) == s->retry_hash) {
             s->retry = 0;
-            rc = r_write(pcm, g_obuf, count);
+            rc = nwrite(pcm, g_obuf, count);
             if (rc < 0) s->retry = 1;
             account(s, t0, now_us(), count, rc, peak, full);
             return rc;
@@ -1420,7 +1558,7 @@ static int w_write(struct pcm *pcm, const void *data, unsigned int count) {
             if (g_eq.blk_peak > opk) opk = g_eq.blk_peak;
             if (g < mg) mg = g;
             pthread_mutex_unlock(&g_eq_lock);
-            rc = r_write(pcm, g_obuf, n * 4);
+            rc = nwrite(pcm, g_obuf, n * 4);
             if (rc < 0) break;
             src += 2 * n;
             left -= n;
@@ -1445,25 +1583,41 @@ static int w_write(struct pcm *pcm, const void *data, unsigned int count) {
         return rc;
     }
     uint64_t t0 = now_us();
-    int rc = r_write(pcm, data, count);
+    int rc = nwrite(pcm, data, count);
     uint64_t t1 = now_us();
     account(s, t0, t1, count, rc, peak, full);
     return rc;
 }
 
-static int w_read(struct pcm *pcm, void *data, unsigned int count) {
+static int w_write(struct pcm *pcm, const void *data, unsigned int count) {
     need();
-    if (r_read == NULL) {
+    if (!enter(2)) {
+        /* back here from the code this call was handed on to: straight to TinyALSA, not round again */
+        __atomic_or_fetch(&g_looped, 1u << 2, __ATOMIC_RELAXED);
+        return r_write(pcm, data, count);
+    }
+    int r = w_write_in(pcm, data, count);
+    leave(2);
+    return r;
+}
+
+
+static int w_read_in(struct pcm *pcm, void *data, unsigned int count) {
+    need();
+    read_fn nread;
+    void *np = next_fn(3);
+    memcpy(&nread, &np, sizeof(np));
+    if (nread == NULL) {
         errno = ENOSYS;
         return -1;
     }
     struct stream *s = find(pcm);
     if (s == NULL) {
         __atomic_add_fetch(&g_untracked, 1, __ATOMIC_RELAXED);
-        return r_read(pcm, data, count);
+        return nread(pcm, data, count);
     }
     uint64_t t0 = now_us();
-    int rc = r_read(pcm, data, count);
+    int rc = nread(pcm, data, count);
     uint64_t t1 = now_us();
     int32_t peak = -1;
     uint32_t full = 0;
@@ -1471,6 +1625,19 @@ static int w_read(struct pcm *pcm, void *data, unsigned int count) {
     account(s, t0, t1, count, rc, peak, full);
     return rc;
 }
+
+static int w_read(struct pcm *pcm, void *data, unsigned int count) {
+    need();
+    if (!enter(3)) {
+        /* back here from the code this call was handed on to: straight to TinyALSA, not round again */
+        __atomic_or_fetch(&g_looped, 1u << 3, __ATOMIC_RELAXED);
+        return r_read(pcm, data, count);
+    }
+    int r = w_read_in(pcm, data, count);
+    leave(3);
+    return r;
+}
+
 
 
 /* ------------------------------------------------------------------ in place of libCarPlayAndroid.so */
@@ -1506,6 +1673,8 @@ static int w_read(struct pcm *pcm, void *data, unsigned int count) {
 
 #define NWANT 4
 static const char *const k_want[NWANT] = {"pcm_open", "pcm_close", "pcm_write", "pcm_read"};
+/* (after 0.8.7) the audio library's own questions about a stream, only read (see g_ask_slot) */
+static const char *const k_ask[3] = {"pcm_is_ready", "pcm_get_error", "pcm_get_buffer_size"};
 
 static void note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *fmt, ...) {
@@ -1583,6 +1752,40 @@ static int prot_at(uintptr_t addr) {
     }
     fclose(f);
     return p;
+}
+
+/* (after 0.8.7) 1 when a is in a library file's code (an executable mapping of a file whose start,
+   mapped readable at offset 0, is an ELF header), with that mapping's path and range; 0 for anything
+   else (no mapping, data, anonymous memory, Dalvik's JIT code in ashmem) */
+static int code_of(uintptr_t a, char *path, size_t n, uintptr_t *ms, uintptr_t *me) {
+#if defined(__arm__)
+    a &= ~(uintptr_t)1; /* a Thumb function's address has its lowest bit set */
+#endif
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (f == NULL) return 0;
+    struct mline m;
+    int ok = 0;
+    while (maps_next(f, &m)) {
+        if (a >= m.s && a < m.e) {
+            ok = m.perms[2] == 'x' && m.path[0] == '/';
+            snprintf(path, n, "%s", m.path);
+            *ms = m.s;
+            *me = m.e;
+            break;
+        }
+    }
+    if (ok) {
+        ok = 0;
+        rewind(f);
+        while (maps_next(f, &m)) {
+            if (m.off == 0 && m.perms[0] == 'r' && m.e - m.s >= SELFMAG && strcmp(m.path, path) == 0) {
+                ok = memcmp((const void *)m.s, ELFMAG, SELFMAG) == 0;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return ok;
 }
 
 /* Writes v into an import slot, making its page writable for the moment if it is not. */
@@ -1731,7 +1934,7 @@ static void swap_imports(void) {
         size_t size;
         int isrela;
     } tabs[3] = {{jmprel, pltrelsz, pltrel == DT_RELA}, {rel, relsz, 0}, {rela, relasz, 1}};
-    void **slot[16];
+    void **slot[16], **askslot[3] = {NULL, NULL, NULL};
     int which[16], ns = 0;
     for (int t = 0; t < 3; t++) {
         if (tabs[t].at == 0 || tabs[t].size == 0) continue;
@@ -1750,7 +1953,17 @@ static void swap_imports(void) {
             if (!in_lib(&lm, (uintptr_t)sy, sizeof(*sy))) continue;
             uintptr_t nm = strtab + sy->st_name;
             int w = want_index((const char *)nm, lib_room(&lm, nm));
-            if (w < 0) continue;
+            if (w < 0) {
+                size_t room = lib_room(&lm, nm);
+                for (int k = 0; k < 3; k++) {
+                    size_t kl = strlen(k_ask[k]);
+                    void **as = (void **)(bias + r->r_offset);
+                    if (room > kl && memcmp((const char *)nm, k_ask[k], kl + 1) == 0 && askslot[k] == NULL &&
+                        in_lib(&lm, (uintptr_t)as, sizeof(*as)))
+                        askslot[k] = as;
+                }
+                continue;
+            }
             void **s = (void **)(bias + r->r_offset);
             if (!in_lib(&lm, (uintptr_t)s, sizeof(*s))) {
                 note("%s: its %s import slot is not where it is loaded: left alone", CPS_TARGET, k_want[w]);
@@ -1789,32 +2002,127 @@ static void swap_imports(void) {
     repl[1] = (void *)w_close;
     repl[2] = (void *)w_write;
     repl[3] = (void *)w_read;
-    char done_names[120] = "", left[200] = "";
+    char done_names[120] = "", left[300] = "", chained[300] = "", chained_st[200] = "";
     int done = 0, write_done = 0, ro_again = 1;
+    void *chosen[NWANT] = {NULL, NULL, NULL, NULL};
+    uintptr_t own_s = 0, own_e = 0;
+    char own_path[256];
+    code_of((uintptr_t)w_write, own_path, sizeof(own_path), &own_s, &own_e);
     for (int i = 0; i < ns; i++) {
+        int w = which[i];
         void *cur = __atomic_load_n(slot[i], __ATOMIC_ACQUIRE);
         size_t l;
-        if (real[which[i]] == NULL || cur != real[which[i]]) {
+        if (real[w] == NULL) {
             l = strlen(left);
-            snprintf(left + l, sizeof(left) - l, "%s%s (it holds %p, not TinyALSA's)", l ? ", " : "", k_want[which[i]], cur);
+            snprintf(left + l, sizeof(left) - l, "%s%s (it holds %p, not TinyALSA's)", l ? ", " : "", k_want[w], cur);
             continue;
         }
-        int was_ro = !(prot_at((uintptr_t)slot[i]) & PROT_WRITE);
-        if (!store_slot(slot[i], repl[which[i]])) {
+        if (cur == repl[w]) {
+            /* already this layer's (not seen: JNI_OnLoad runs once) */
+            done++;
+            if (w == 2) write_done = 1;
+            continue;
+        }
+        /* (after 0.8.7) what the call is handed on to: TinyALSA's own function, or another library's
+           code that already stood in front of it; anything else is left alone */
+        void *to = NULL;
+        char path[256], *base = NULL;
+        uintptr_t ms = 0, me = 0;
+        if (cur == real[w]) {
+            to = cur;
+        } else if (cur != NULL && code_of((uintptr_t)cur, path, sizeof(path), &ms, &me) && !(ms == own_s && me == own_e)) {
+            to = cur;
+            base = strrchr(path, '/');
+            base = base != NULL ? base + 1 : path;
+        } else {
             l = strlen(left);
-            snprintf(left + l, sizeof(left) - l, "%s%s (could not be changed: %s)", l ? ", " : "", k_want[which[i]], strerror(errno));
+            snprintf(left + l, sizeof(left) - l, "%s%s (it holds %p, which is in no library's code)", l ? ", " : "", k_want[w], cur);
+            continue;
+        }
+        if (chosen[w] != NULL && chosen[w] != to) {
+            /* another import of the same function holds something else: which to follow is not known */
+            l = strlen(left);
+            snprintf(left + l, sizeof(left) - l, "%s%s (it holds %p, unlike its other import)", l ? ", " : "", k_want[w], cur);
+            continue;
+        }
+        if (chosen[w] == NULL) {
+            chosen[w] = to;
+            /* set before the import points here: the first call through it already finds them */
+            if (base != NULL && w == 0) {
+                snprintf(g_open_by, sizeof(g_open_by), "%.63s", base);
+                for (int k = 0; k < 3; k++) __atomic_store_n(&g_ask_slot[k], askslot[k], __ATOMIC_RELEASE);
+                __atomic_store_n(&g_open_other, 1, __ATOMIC_RELEASE);
+            }
+            __atomic_store_n(&n_fn[w], to, __ATOMIC_RELEASE);
+        }
+        int was_ro = !(prot_at((uintptr_t)slot[i]) & PROT_WRITE);
+        if (!store_slot(slot[i], repl[w])) {
+            l = strlen(left);
+            snprintf(left + l, sizeof(left) - l, "%s%s (could not be changed: %s)", l ? ", " : "", k_want[w], strerror(errno));
             continue;
         }
         if (was_ro && (prot_at((uintptr_t)slot[i]) & PROT_WRITE)) ro_again = 0;
+        if (g_tn < 16) {
+            g_tslot[g_tn] = slot[i];
+            g_tmine[g_tn] = repl[w];
+            g_twhich[g_tn] = w;
+            __atomic_store_n(&g_tn, g_tn + 1, __ATOMIC_RELEASE);
+        }
         done++;
-        if (which[i] == 2) write_done = 1;
+        if (w == 2) write_done = 1;
         l = strlen(done_names);
-        snprintf(done_names + l, sizeof(done_names) - l, "%s%s", l ? " " : "", k_want[which[i]]);
+        snprintf(done_names + l, sizeof(done_names) - l, "%s%s", l ? " " : "", k_want[w]);
+        if (base != NULL) {
+            l = strlen(chained);
+            snprintf(chained + l, sizeof(chained) - l, "%s%s (%.63s)", l ? ", " : "", k_want[w], base);
+            l = strlen(chained_st);
+            snprintf(chained_st + l, sizeof(chained_st) - l, "%s%s:%.63s", l ? " " : "", k_want[w], base);
+        }
     }
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_chained, sizeof(g_chained), "%s", chained_st);
+    pthread_mutex_unlock(&g_lock);
     g_slots = done;
     if (write_done) g_state = "watching";
-    note("%s: %d of %d TinyALSA imports watched (%s)%s%s%s", CPS_TARGET, done, ns, done ? done_names : "none",
-         ro_again ? ", the table read-only again" : ", the table left writable", left[0] ? "; left alone: " : "", left);
+    note("%s: %d of %d TinyALSA imports watched (%s)%s%s%s%s%s", CPS_TARGET, done, ns, done ? done_names : "none",
+         ro_again ? ", the table read-only again" : ", the table left writable", chained[0] ? "; handed on to another library: " : "",
+         chained, left[0] ? "; left alone: " : "", left);
+}
+
+/* (after 0.8.7) Once a tick (the logger thread): an import this layer took that now holds something
+   else (another package changed it afterwards) is noted once, with the library that now holds it, and
+   left as it is: that package may hand the call on to this layer, and putting this layer in front
+   again would then process the music twice. */
+static void imports_check(void) {
+    static unsigned loops_noted;
+    unsigned lb = __atomic_load_n(&g_looped, __ATOMIC_RELAXED) & ~loops_noted;
+    for (int i = 0; i < NWANT; i++) {
+        if (!(lb & (1u << i))) continue;
+        loops_noted |= 1u << i;
+        note("%s: a %s call came back to EQ Engine from the code it hands it on to (that code put itself in front of EQ "
+             "Engine again): from there it goes straight to TinyALSA, so the music is processed once", CPS_TARGET, k_want[i]);
+    }
+    int n = __atomic_load_n(&g_tn, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++) {
+        if (g_tnoted[i]) continue;
+        void *cur = __atomic_load_n(g_tslot[i], __ATOMIC_ACQUIRE);
+        if (cur == g_tmine[i]) continue;
+        g_tnoted[i] = 1;
+        char path[256], *base;
+        uintptr_t ms, me;
+        if (code_of((uintptr_t)cur, path, sizeof(path), &ms, &me)) {
+            base = strrchr(path, '/');
+            base = base != NULL ? base + 1 : path;
+        } else {
+            base = "no library's code";
+        }
+        note("%s: its %s import was changed after EQ Engine took it: it now holds %p (%s); left so (the music gets the EQ "
+             "only if that code hands the call on to EQ Engine)", CPS_TARGET, k_want[g_twhich[i]], cur, base);
+        pthread_mutex_lock(&g_lock);
+        size_t l = strlen(g_replaced);
+        snprintf(g_replaced + l, sizeof(g_replaced) - l, "%s%s:%.63s", l ? " " : "", k_want[g_twhich[i]], base);
+        pthread_mutex_unlock(&g_lock);
+    }
 }
 
 /* HMG-API's hook library in this process: its hooks run here (started from the zygote as always) */

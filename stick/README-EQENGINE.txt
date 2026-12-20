@@ -1,4 +1,4 @@
-EQ Engine 0.8.7 (NEMESIS package "eqengine")
+EQ Engine 0.8.8 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
@@ -24,8 +24,14 @@ Install
    install, and leave the stick in until it has finished (the install writes
    its notes here): NEMESIS 1.16 says "Operation completed successfully";
    from NEMESIS 1.17, Package Manager lists EQ Engine under Installed.
-4. Remove the stick and restart the head unit: turn the car off and on again
-   (or use its reset pinhole). Until then EQ Engine is not loaded.
+4. Remove the stick and restart the head unit. From NEMESIS 1.17, NEMESIS
+   Manager offers the restart once the install has finished: "Restart Now",
+   or "Later" to restart it yourself; with no answer it restarts on its own
+   after its countdown (15 s), so install parked. With NEMESIS 1.16, or after
+   "Later": turn the car off and on again (or use its reset pinhole). If the
+   stick is still in after the restart, NEMESIS asks "Updating EQ Engine
+   requires reinstalling": this time answer No. Until the restart EQ Engine
+   is not loaded.
 5. Open EQ Engine (NEMESIS Manager > My Packages > EQ Engine > Launch) and
    play some music. Status > Output should show "48 kHz, unconverted" within
    about 10 s with Android Auto, or "CarPlay, 44.1 kHz" (or 48 kHz) with
@@ -50,9 +56,9 @@ CarPlay library. Android Auto and Bluetooth audio are not affected.
 Install over an earlier version
 Plug in this stick, answer Yes to "Updating EQ Engine requires reinstalling",
 wait until it has finished (as in step 3 above), then restart the head unit
-(turn the car off and on again). Your EQ
-settings and User presets are kept (when the version you update from is this
-one or later, even if the power goes off during the update). During the
+as in step 4 (NEMESIS 1.17 and later offer the restart). Your EQ
+settings and User presets are kept (when you update from 0.7.7 or later,
+even if the power goes off during the update). During the
 install the EQ drops out for a few seconds, then comes back. Until the restart
 Android's audio still has the old filter: 48 kHz output carries on, and the
 new filter's features wait for the restart. If EQ on CarPlay was already
