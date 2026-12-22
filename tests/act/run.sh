@@ -1712,5 +1712,7 @@ mkdir -p $T/usbF
 run factory $T/usbF
 ok "factory: not an action any more: usage, nothing on the stick" "[ $(rc) != 0 ] && grep -q '^usage: act.sh' $T/out.txt && ! grep -q 'factory' $T/out.txt && [ ! -d $T/usbF/EQENGINE_FACTORY ]"
 
+ok "CarPlay report diagnostics under $SH" '"$SH" "$R/tests/act/diagnostics.sh" > "$T/out.txt" 2>&1'
+
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]
