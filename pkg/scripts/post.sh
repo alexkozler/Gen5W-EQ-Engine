@@ -85,7 +85,7 @@ mkdir -p $D/share
 [ -n "$OWNER" ] && chown $OWNER:$OWNER $D/share
 chmod 755 $D/share
 read up rest < /proc/uptime
-echo "${up%%.*} installed EQ Engine 0.8.7 (settings folder owner ${OWNER:-unknown}, kept settings restored: $RESTORED)" >> $D/state/events.log
+echo "${up%%.*} installed EQ Engine 0.8.8 (settings folder owner ${OWNER:-unknown}, kept settings restored: $RESTORED)" >> $D/state/events.log
 chmod 644 $D/state/events.log
 # EQ on CarPlay (0.7.4) is on by default: unless the app's settings have it off, it is checked and
 # prepared now for the next car start (nothing is laid over or restarted now). If that fails, the
@@ -108,13 +108,34 @@ if [ $CPEQ = 1 ]; then
 fi
 echo "${up%%.*} EQ on CarPlay: ${CPEQ_RES:-no answer}" >> $D/state/events.log
 
+# The head unit restart the install needs (after 0.8.7). NEMESIS 1.17 and later run this script in
+# an install job (NEMESIS_JOB set) with their own "reboot" laid over /system/bin/reboot: a reboot
+# asked for there is only noted, and once nothing else is queued NEMESIS Manager offers it
+# ("Restart Now" or "Later"; with no answer it restarts after its countdown). NEMESIS 1.16 has no
+# such job, and "reboot" would restart at once, in the middle of the install: so it is asked only
+# when both signs of the job are there, and otherwise the owner restarts the head unit as the
+# README says.
+ASK_RESTART=no
+if [ -n "${NEMESIS_JOB:-}" ] && [ -f $R/proc/mounts ]; then
+    while read -r _d _m _rest; do
+        [ "$_m" = $R/system/bin/reboot ] && ASK_RESTART=yes
+    done < $R/proc/mounts
+fi
+if [ $ASK_RESTART = yes ]; then
+    RESTART_NOTE="head unit restart: NEMESIS offers it when the install is done"
+else
+    RESTART_NOTE="head unit restart: not offered by this NEMESIS; restart the head unit (parked)"
+fi
+echo "${up%%.*} $RESTART_NOTE" >> $D/state/events.log
+
 # Note the result on the install stick, if it is still plugged in.
 for d in $R/mnt/media_rw/usb0 $R/mnt/media_rw/usb1 $R/mnt/media_rw/usb2 $R/mnt/media_rw/usb3 \
          $R/storage/usb0 $R/storage/usb1 $R/storage/usb2 $R/storage/usb3; do
     if [ -f "$d/README-EQENGINE.txt" ]; then
         mkdir -p "$d/EQENGINE" && {
-            echo "EQ Engine 0.8.7 installed"
+            echo "EQ Engine 0.8.8 installed"
             echo "EQ on CarPlay: ${CPEQ_RES:-no answer}"
+            echo "$RESTART_NOTE"
             date
             pm path com.eqengine.app
             echo "settings folder owner: ${OWNER:-unknown}; kept settings restored: $RESTORED"
@@ -146,4 +167,6 @@ if [ -f $R/dev/eqengine-install-log ]; then
     esac
 fi
 sync
+# Last, with everything written: NEMESIS's own reboot only notes the request in its job (above).
+[ $ASK_RESTART = yes ] && $R/system/bin/reboot > /dev/null 2>&1 < /dev/null
 exit 0

@@ -1,7 +1,7 @@
 {
   "id": "eq-engine",
   "name": "EQ Engine",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "hmgapi": ">=2.0.0",
   "authors": ["alexkozler", "sirishant (HMG-API port)"],
   "license": "AGPL-3.0-or-later",

@@ -1,16 +1,29 @@
 # EQ Engine as an HMG-API 2.0 mod (no NEMESIS)
 
-EQ Engine 0.8.7 by alexkozler, ported to an [HMG-API](https://github.com/Open-HMG/HMG-API) 2.0
+EQ Engine 0.8.8 by alexkozler, ported to an [HMG-API](https://github.com/Open-HMG/HMG-API) 2.0
 mod for head units that run HMG-API without NEMESIS. The package builder checks each target against its SDK map and stock audio files.
 The mod template carries the original Creta example for SDK development.
 Use the package builder below to select and verify the actual target.
 
-This is a draft targeting HMG-API 2.0.0-alpha.1. Recheck the final hook and
-effects contracts before release. The port changes two system paths. It edits
-`/system/etc/audio_effects.conf` and adds `/system/lib/soundfx/libeqengine.so`.
-The current HMG-API effects validator requires a library added by the mod under
-`/system/lib/soundfx` or `/vendor/lib/soundfx`. Moving the filter to `/data`
-would need support in the validator, test loader and crash guard.
+## What changes on the head unit
+
+This draft shares the 0.8.8 DSP and app with NEMESIS. The [manifest](mod/patches.json)
+asks HMG-API to register the effect in `/system/etc/audio_effects.conf` before
+the audio server starts and add `/system/lib/soundfx/libeqengine.so`. HMG-API
+reverses both changes on removal. The converter tables and CarPlay hook live
+in `/data/hmgapi/mods/eq-engine/lib/`. The hook loads inside the CarPlay app
+only on a recognized pair of factory libraries.
+
+A [separate Creta runtime](https://github.com/sirishant/HMG-API/blob/2d54bacd/docs/mod-reference.md)
+checks the package signature and library digests and puts read-only copies
+under `/data/hmgapi/effects/eq-engine/`. That leaves only the configuration
+edit on the system partition. The upstream beta candidate at `750ab00`
+rejected that library location in an off-car plan, so this package retains
+the soundfx path. Check the SDK contract again before release.
+
+The host integration adds no audio forwarding service. The root channel
+handles control requests. No end-to-end latency comparison with NEMESIS
+has been measured.
 
 > **Licence.** EQ Engine is AGPL-3.0-or-later (`LICENSE`); parts from AOSP are Apache-2.0
 > (`third_party/`). This port is a modified version. **Anyone who distributes the mod package
@@ -29,7 +42,10 @@ These observations come from a development fork on a Creta Electric India 260902
 - An earlier wireless CarPlay test on December 17 showed the watcher loaded in the
   factory app with four of four imports and zero music buffers at export. The
   resampler reported quality 4. CarPlay audio processing and the wired format
-  still need verification.
+  still need verification. Use the start and end samples in the 0.8.8 report
+  to check that the same watcher and music stream processed more buffers
+  during playback. Repeat after a cold boot and check bypass separately.
+
 ## What is where
 
 | Path | What |

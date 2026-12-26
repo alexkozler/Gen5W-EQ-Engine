@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.8.8
+
+All the changes from 0.8.7. Tested on the Ioniq 5 (260903) with CarPlay.
+
+### EQ on CarPlay works alongside other packages that use CarPlay's music
+
+- EQ Engine now goes in front of a package that already stands between the CarPlay audio library and TinyALSA, Android's
+  sound library (one that taps CarPlay's music, for example to make lights follow it), and hands each call on to it:
+  the music gets the EQ, and the other package gets it with the EQ.
+- A call that points anywhere other than a library's code is still left alone. A call another package changes after EQ
+  Engine took it is left as that package set it, and All logs say so.
+- Before, in every version with EQ on CarPlay up to 0.8.7: EQ Engine took over a call only while it went straight to
+  TinyALSA. With another package in front, CarPlay's music played without the EQ, and Diagnostics said EQ Engine's
+  CarPlay layer "found no audio to work on".
+
+### NEMESIS offers the head unit restart after an install or update
+
+- On NEMESIS 1.17 and later, EQ Engine asks NEMESIS for the restart when it is installed, and NEMESIS Manager offers it
+  once the install has finished ("Restart Now", or "Later"; with no answer it restarts after its countdown). The install
+  notes on the stick say whether it was asked for.
+- NEMESIS 1.16 would restart at once, in the middle of the install, so there EQ Engine does not ask, and you restart the
+  head unit yourself.
+- Before, in every version up to 0.8.7: EQ Engine only said that a restart was needed (the README, the package's
+  description, the app). Without it, a new install was not loaded, and an update kept running the old version's filter.
+
+### EQ Engine has its own icon in Android
+
+- The app has the same icon as the NEMESIS package, wherever Android names the app, such as its app list.
+- Before, in every version up to 0.8.7: Android showed its default icon. Only the NEMESIS package had EQ Engine's (since
+  0.7.7).
+
 ## 0.8.7
 
 All the changes from 0.8.6. Tested on the Ioniq 5 (260903) with Android Auto and wireless CarPlay.

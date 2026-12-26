@@ -111,7 +111,8 @@ setup() {
 
 runs() {  # runs <script> from the package folder (or $RUNDIR) under $SH; output in $T/out.txt
     # (CALLER stands for the nemesis command that runs the hook, for example "nemesis uninstall eqengine")
-    ( cd ${RUNDIR:-$T/pkg}; EQE_TEST_ROOT=$T EQE_TEST_CALLER="$CALLER" PATH=$T/stubs:/usr/bin:/bin timeout 60 $SH "$1" > $T/out.txt 2>&1; echo $? > $T/rc )
+    # (JOB stands for NEMESIS 1.17's install job number, NEMESIS_JOB; empty as under NEMESIS 1.16)
+    ( cd ${RUNDIR:-$T/pkg}; EQE_TEST_ROOT=$T EQE_TEST_CALLER="$CALLER" NEMESIS_JOB="$JOB" PATH=$T/stubs:/usr/bin:/bin timeout 60 $SH "$1" > $T/out.txt 2>&1; echo $? > $T/rc )
 }
 rc() { cat $T/rc; }
 stage() {  # NEMESIS has the new EQ Engine unpacked in its staging folder (an update)
@@ -264,6 +265,28 @@ setup; runs $R/pkg/scripts/post.sh; izy $D/lib/eqe_cpwatch.so
 mkdir -p $T/stick; RUNDIR=$T/stick runs $R/rescue/eqengine-off.sh
 RF=$(ls $T/stick/EQENGINE-RESCUE/rescue_*.txt 2>/dev/null | head -n1)
 ok "rescue: taken off in the zygote's mount namespace too, and said" "[ \"\$(cat $ZR$ZSTK)\" = 'factory CarPlay JNI library' ] && ! grep -q ' $ZSTK ' $T/proc/165/mounts && grep -q \"EQ on CarPlay's layer taken off $ZSTK in the zygote's mount namespace\" \"$RF\""
+
+echo "== the head unit restart offered through NEMESIS 1.17's install job (after 0.8.7)"
+# the factory reboot restarts at once; NEMESIS 1.17's, laid over it during a job, only notes the request
+rbset() {
+    mkdir -p $T/system/bin
+    printf '#!/bin/sh\necho "factory reboot $*" >> /tmp/eqeinst/reboot.log\n' > $T/system/bin/reboot
+    printf '#!/bin/sh\nn=no; ls /tmp/eqeinst/mnt/media_rw/usb0/EQENGINE/install_ok_*.txt > /dev/null 2>&1 && n=yes\necho "noted by NEMESIS: reboot $* (install note written: $n)" >> /tmp/eqeinst/reboot.log\n' > $T/nemesis-reboot
+    chmod +x $T/system/bin/reboot $T/nemesis-reboot
+}
+setup; rbset; $T/stubs/mount -o bind $T/nemesis-reboot $T/system/bin/reboot
+JOB=12 runs $R/pkg/scripts/post.sh
+ok "NEMESIS 1.17's install job: the restart asked once, through NEMESIS's reboot, after the install note" "[ $(rc) = 0 ] && [ \"\$(cat $T/reboot.log)\" = 'noted by NEMESIS: reboot  (install note written: yes)' ]"
+ok "it is said in the events log and in the install note on the stick" "grep -q 'head unit restart: NEMESIS offers it when the install is done' $D/state/events.log && grep -q 'NEMESIS offers it' $T/mnt/media_rw/usb0/EQENGINE/install_ok_*.txt"
+setup; rbset
+JOB= runs $R/pkg/scripts/post.sh
+ok "NEMESIS 1.16 (no install job): reboot is never run, the note says to restart" "[ $(rc) = 0 ] && [ ! -f $T/reboot.log ] && grep -q 'not offered by this NEMESIS' $T/mnt/media_rw/usb0/EQENGINE/install_ok_*.txt"
+setup; rbset
+JOB=12 runs $R/pkg/scripts/post.sh
+ok "a job number but nothing laid over /system/bin/reboot: reboot is not run (it would restart at once)" "[ $(rc) = 0 ] && [ ! -f $T/reboot.log ] && grep -q 'not offered by this NEMESIS' $D/state/events.log"
+setup; rbset; $T/stubs/mount -o bind $T/nemesis-reboot $T/system/bin/reboot
+JOB= runs $R/pkg/scripts/post.sh
+ok "NEMESIS's reboot laid over but no install job: not run either" "[ $(rc) = 0 ] && [ ! -f $T/reboot.log ]"
 
 echo "$SH: $pass passed, $fail failed"
 [ $fail = 0 ]

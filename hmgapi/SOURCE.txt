@@ -4,6 +4,6 @@ EQ Engine is by alexkozler (https://github.com/alexkozler/Gen5W-EQ-Engine), lice
 GNU Affero General Public License, version 3 or later (LICENSE). Parts from the Android Open
 Source Project are under the Apache License 2.0 (LICENSE-APACHE-2.0.txt).
 
-This package is a modified version: EQ Engine 0.8.7 ported to HMG-API 2.0 (no NEMESIS). Its
+This package is a modified version: EQ Engine 0.8.8 ported to HMG-API 2.0 (no NEMESIS). Its
 complete source, with the build scripts, is in source/ inside this package. Anyone who passes this
 package on must pass that source on with it (AGPL-3.0, sections 4 to 6, and 13).

@@ -9,12 +9,26 @@
      eq:      EQ on CarPlay's music (cpa_eq: the control file from CPE_TEST_CTL, ...)
      normal:  JNI_OnLoad returns the factory library's result, which saw the same JavaVM pointer
      failed:  the factory library is not there: JNI_OnLoad returns -1 (Dalvik then refuses the load)
-     guarded: the watch hands on to another TinyALSA than the one the audio library imports: nothing
-              is pointed at the watch, and the music still plays
+     guarded: the watch finds another TinyALSA than the one the audio library imports: (after 0.8.7)
+              each call is handed on to the audio library's own, and the music still plays
      badphoff, badphnum, baddyn (after 0.7.6): the audio library is loaded first and its headers
               are changed in memory so that they point where it is not loaded (program headers
               elsewhere, too many of them, the dynamic section elsewhere); the watch must leave it
-              alone without reading there, and the music still plays */
+              alone without reading there, and the music still plays
+     (after 0.8.7) another package in front of TinyALSA (its stand-in: fake_tap.c):
+     tap1:    the audio library was linked with libtap.so ahead of TinyALSA (run.sh's lib dir t1), so its
+              pcm_write import holds libtap.so's when the watch comes: the watch hands that call on to it
+     tap2:    the same with libtap2.so, whose pcm_open and pcm_close stand in front of TinyALSA's too
+     tapafter, tapdirect: after JNI_OnLoad, libtap.so's tap_hook_write (which hands the call on to what
+              the import held: the watch) or tap_direct_write (straight to TinyALSA) is put in the
+              audio library's pcm_write import
+     anon:    before JNI_OnLoad, the pcm_write import is pointed at a page of anonymous memory (no
+              library's code): the watch must leave that import alone; the import is put back before
+              the music plays
+     jit:     the same with an executable mapping of a file that is not a library (a memfd, as Dalvik's
+              JIT code is in ashmem)
+     taploop: tap1, then libtap.so's pcm_write is put in front of the watch again, handing each call on to
+              the watch, which hands it on to libtap.so's pcm_write: no circle */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <elf.h>
@@ -94,6 +108,70 @@ static int spoil(const char *mode) {
     return done;
 }
 
+/* (after 0.8.7) the audio library's import slot for `name` (x86-64: its JUMP_SLOT or GLOB_DAT
+   relocation), found as the dynamic linker sees the library; NULL if none */
+struct gs {
+    const char *name;
+    void **slot;
+};
+
+static int gs_cb(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    struct gs *g = data;
+    const char *n = info->dlpi_name, *want = "/libCarPlayAudio.so";
+    size_t ln = strlen(n), lw = strlen(want);
+    if (ln < lw || strcmp(n + ln - lw, want) != 0) return 0;
+    const ElfW(Dyn) *dyn = NULL;
+    for (int i = 0; i < info->dlpi_phnum; i++)
+        if (info->dlpi_phdr[i].p_type == PT_DYNAMIC) dyn = (const ElfW(Dyn) *)(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+    if (dyn == NULL) return 1;
+    uintptr_t strtab = 0, symtab = 0, jmprel = 0, rela = 0;
+    size_t pltsz = 0, relasz = 0;
+    for (; dyn->d_tag != DT_NULL; dyn++) {
+        switch (dyn->d_tag) {
+        case DT_STRTAB: strtab = dyn->d_un.d_ptr; break;
+        case DT_SYMTAB: symtab = dyn->d_un.d_ptr; break;
+        case DT_JMPREL: jmprel = dyn->d_un.d_ptr; break;
+        case DT_PLTRELSZ: pltsz = dyn->d_un.d_val; break;
+        case DT_RELA: rela = dyn->d_un.d_ptr; break;
+        case DT_RELASZ: relasz = dyn->d_un.d_val; break;
+        default: break;
+        }
+    }
+    uintptr_t at[2] = {jmprel, rela};
+    size_t sz[2] = {pltsz, relasz};
+    for (int t = 0; t < 2; t++) {
+        for (size_t o = 0; at[t] != 0 && o + sizeof(ElfW(Rela)) <= sz[t]; o += sizeof(ElfW(Rela))) {
+            const ElfW(Rela) *r = (const ElfW(Rela) *)(at[t] + o);
+            unsigned type = (unsigned)ELF64_R_TYPE(r->r_info);
+            if (type != R_X86_64_JUMP_SLOT && type != R_X86_64_GLOB_DAT) continue;
+            const ElfW(Sym) *sy = (const ElfW(Sym) *)symtab + ELF64_R_SYM(r->r_info);
+            if (strcmp((const char *)strtab + sy->st_name, g->name) == 0) {
+                g->slot = (void **)(info->dlpi_addr + r->r_offset);
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
+
+static void **got_slot(const char *name) {
+    struct gs g = {name, NULL};
+    dl_iterate_phdr(gs_cb, &g);
+    return g.slot;
+}
+
+/* writes v into a read-only import slot, as a package that changes it in memory would */
+static int set_slot(void **slot, void *v) {
+    long pg = sysconf(_SC_PAGESIZE);
+    uintptr_t page = (uintptr_t)slot & ~(uintptr_t)(pg - 1);
+    int prot = prot_of((uintptr_t)slot);
+    if (prot < 0 || mprotect((void *)page, (size_t)pg, prot | PROT_WRITE) != 0) return 0;
+    *slot = v;
+    mprotect((void *)page, (size_t)pg, prot);
+    return 1;
+}
+
 static void unspoil(void) {
     if (g_hdr == NULL) return;
     int prot = prot_of((uintptr_t)g_hdr);
@@ -107,6 +185,21 @@ int main(int argc, char **argv) {
     const char *watch = argv[1], *copy = argv[2], *mode = argv[3];
     double secs = atof(argv[4]);
     int bad = strncmp(mode, "bad", 3) == 0;
+    void **aslot = NULL, *aorig = NULL, *apage = NULL;
+    if (strcmp(mode, "anon") == 0 || strcmp(mode, "jit") == 0) {
+        void *a0 = dlopen("libCarPlayAudio.so", RTLD_NOW);
+        aslot = a0 != NULL ? got_slot("pcm_write") : NULL;
+        if (strcmp(mode, "jit") == 0) {
+            int fd = memfd_create("dalvik-jit-code-cache", 0);
+            apage = fd >= 0 && ftruncate(fd, 4096) == 0 ? mmap(NULL, 4096, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0) : MAP_FAILED;
+        } else {
+            apage = mmap(NULL, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        }
+        aorig = aslot != NULL ? *aslot : NULL;
+        int sp = aslot != NULL && apage != MAP_FAILED && set_slot(aslot, apage);
+        CHECK(sp, "the audio library is loaded first and its pcm_write import pointed at anonymous memory");
+        if (!sp) return 1;
+    }
     if (bad) {
         int sp = spoil(mode);
         CHECK(sp, "the audio library is loaded first and its headers changed in memory");
@@ -126,6 +219,10 @@ int main(int argc, char **argv) {
     void *vm = (void *)0x1234;
     int v = onload(vm, NULL);
     if (bad) unspoil();
+    if (aslot != NULL) {
+        CHECK(*aslot == apage, "the watch left the import that holds no library's code as it was");
+        set_slot(aslot, aorig);
+    }
     if (strcmp(mode, "failed") == 0) {
         CHECK(v == -1, "no factory library: JNI_OnLoad returns -1 (Dalvik refuses the load)");
         usleep(400000);
@@ -146,6 +243,53 @@ int main(int argc, char **argv) {
     void *a = dlopen("libCarPlayAudio.so", RTLD_NOW | RTLD_NOLOAD);
     CHECK(a != NULL, "the audio library came with it");
     if (a == NULL) return 1;
+    if (strncmp(mode, "tap", 3) == 0) {
+        int (*tap)(const char *, int, int);
+        void *e = dlsym(a, "cpa_tap");
+        memcpy(&tap, &e, sizeof(e));
+        CHECK(e != NULL, "the audio library has the other-package test");
+        if (e == NULL) return 1;
+        if (strcmp(mode, "tap1") == 0) {
+            fails += tap("libtap.so", 1, 0);
+        } else if (strcmp(mode, "taploop") == 0) {
+            /* the package puts its own pcm_write in front of the watch again, keeping the watch as its next */
+            void *t = dlopen("libtap.so", RTLD_NOW | RTLD_NOLOAD);
+            void **sl = got_slot("pcm_write");
+            void (*setprev)(void *);
+            void *sp = t != NULL ? dlsym(t, "tap_set_prev") : NULL;
+            void *fn = t != NULL ? dlsym(t, "pcm_write") : NULL;
+            memcpy(&setprev, &sp, sizeof(sp));
+            int ok = sl != NULL && sp != NULL && fn != NULL;
+            if (ok) {
+                setprev(*sl);
+                ok = set_slot(sl, fn);
+            }
+            CHECK(ok, "the other package's pcm_write is put in front of the watch again, handing on to it");
+            if (!ok) return 1;
+            fails += tap("libtap.so", 4, 0);
+        } else if (strcmp(mode, "tap2") == 0) {
+            fails += tap("libtap2.so", 1, 1);
+        } else {
+            /* put in front of the watch after it took the import */
+            void *t = dlopen("libtap.so", RTLD_NOW);
+            void **sl = got_slot("pcm_write");
+            void (*setprev)(void *);
+            void *sp = t != NULL ? dlsym(t, "tap_set_prev") : NULL;
+            void *fn = t != NULL ? dlsym(t, strcmp(mode, "tapafter") == 0 ? "tap_hook_write" : "tap_direct_write") : NULL;
+            memcpy(&setprev, &sp, sizeof(sp));
+            int ok = sl != NULL && sp != NULL && fn != NULL;
+            if (ok) {
+                setprev(*sl);
+                ok = set_slot(sl, fn);
+            }
+            CHECK(ok, "the other package's function is put in the audio library's pcm_write import, after the watch");
+            if (!ok) return 1;
+            fails += tap("libtap.so", strcmp(mode, "tapafter") == 0 ? 2 : 3, 0);
+        }
+        /* the watch's own thread notes a changed import within a tick */
+        usleep(600000);
+        return fails ? 1 : 0;
+    }
     if (strcmp(mode, "eq") == 0) {
         /* EQ on CarPlay's music (0.7.3): the control file, the streams, the live file */
         int (*eq)(void);

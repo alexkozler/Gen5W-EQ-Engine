@@ -3,6 +3,10 @@
 **[Wiki (the manual)](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki)** · [Install](#install) · [Troubleshooting](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Troubleshooting) ·
 [Releases](https://github.com/alexkozler/Gen5W-EQ-Engine/releases) · [Verified vehicles](#verified-vehicles)
 
+EQ Engine is free. If it is useful to you, you can support the work on it; sponsoring is entirely optional.
+
+[![Sponsor via GitHub](https://img.shields.io/badge/Sponsor%20via%20GitHub-FAFAFA?style=for-the-badge&logo=githubsponsors&logoColor=black)](https://github.com/sponsors/alexkozler)
+
 > [!NOTE]
 > **English** · The app is in English, Korean, French and Spanish. It uses the head unit's language; to change
 > it: **Settings > Language** ([more](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#language)). This page and the manual are in English;
@@ -66,18 +70,16 @@ The NEMESIS package works without HMG-API. This branch also provides a separate
 can run alongside HMG-API’s wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.7**: 0.8.6 plus a decimal point in a typed Q or frequency in
-[Expert](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#expert) (the car's text keyboard instead of its
-number pad, which has none), the typing dialog staying above the keyboard, the name and "tap to type" as well as the
-number to tap for typing, Korean wording from a native speaker's suggestions, Loudness making the factory audio service
-log far fewer errors while no source plays, and the car report naming another platform's audio driver.
-0.8.7 was tested on the Ioniq 5 below with Android Auto and wireless CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.8.8**: 0.8.7 plus EQ on CarPlay working alongside other packages that use CarPlay's music
+([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)), NEMESIS 1.17 and later offering the head
+unit restart after an install, and the app's own icon in Android.
+0.8.8 was tested on the Ioniq 5 below with CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
 | Car | Region | Audio system | Head unit software | Tested with |
 |---|---|---|---|---|
-| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.7: Android Auto, wireless CarPlay; 0.8.5: wired CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
+| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.8: CarPlay; 0.8.7: Android Auto, wireless CarPlay; 0.8.5: wired CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
@@ -216,9 +218,9 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
   NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 or later:
   0.7.8 and older keep it off there and wrongly say another package's file is in the way
   ([why](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)). Android Auto and Bluetooth audio are not affected.
-- Do this **parked**, never while reversing. The install itself restarts nothing, but you restart
-  the head unit afterwards, and Android's audio server, which also runs the rear camera service,
-  starts again with it.
+- Do this **parked**, never while reversing. The install itself restarts nothing, but the head unit restarts
+  afterwards (with NEMESIS 1.17 and later by itself, if nobody answers), and Android's audio server,
+  which also runs the rear camera service, starts again with it.
 
 ### Steps
 
@@ -232,9 +234,13 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
 4. Confirm the install when NEMESIS asks, and leave the stick in until it has finished (the
    install writes its notes there). NEMESIS 1.16 then says "Operation completed successfully";
    from NEMESIS 1.17, Package Manager opens and lists EQ Engine under Installed.
-5. Remove the stick and **restart the head unit**: turn the car off and on again (or use the head
-   unit's reset pinhole). Android's audio server loads EQ Engine's filter when it starts, and EQ on
-   CarPlay is laid over the CarPlay app before that app starts.
+5. Remove the stick and **restart the head unit**. From NEMESIS 1.17, NEMESIS Manager offers the
+   restart once the install has finished: "Restart Now", or "Later" to restart it yourself. With no
+   answer it restarts on its own after its countdown (15 s), so stay parked. With NEMESIS 1.16, or
+   after "Later", turn the car off and on again (or use the head unit's reset pinhole). If the stick
+   is still in after the restart, NEMESIS asks "Updating EQ Engine requires reinstalling": this time
+   answer No. Android's audio server loads EQ Engine's filter when it starts, and EQ on CarPlay is
+   laid over the CarPlay app before that app starts.
 6. Open EQ Engine from NEMESIS Manager > My Packages > EQ Engine > Launch. Play some music. On
    the Status page, the Output tile should show "48 kHz, unconverted" within about 10 s with
    Android Auto, or "CarPlay, 44.1 kHz" (or 48 kHz) with CarPlay. What to do first:
@@ -259,7 +265,7 @@ can contain personal data ([Reporting a problem](#reporting-a-problem)).
 Install the new version the same way, over the old one. NEMESIS asks "Updating EQ Engine requires
 reinstalling": answer Yes, wait until it has finished ("Operation completed successfully" with
 NEMESIS 1.16; with 1.17, EQ Engine listed under Installed in Package Manager), then **restart the
-head unit** (turn the car off and on again).
+head unit** as in step 5 above (NEMESIS 1.17 and later offer the restart).
 
 - Your settings, User presets and language are kept. When you update from 0.7.7 or later, they are
   kept even if the power goes off during the update. Detailed logging is switched

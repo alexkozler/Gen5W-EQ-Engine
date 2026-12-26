@@ -24,6 +24,7 @@ int pcm_write(struct pcm *pcm, const void *data, unsigned int count);
 int pcm_read(struct pcm *pcm, void *data, unsigned int count);
 int pcm_is_ready(struct pcm *pcm);
 const char *pcm_get_error(struct pcm *pcm);
+unsigned int pcm_get_buffer_size(struct pcm *pcm);
 int fake_writes(void);
 int fake_reads(void);
 int fake_closes(void);
@@ -611,3 +612,85 @@ int cpa_eq(void) {
     return fails;
 }
 
+
+/* ------------------------------------------------------------------ another package in front of TinyALSA
+   (after 0.8.7). taplib is that package's stand-in (fake_tap.c), already in the process; how it stands:
+     1  it held the import before EQ Engine's layer (linked ahead of TinyALSA): EQ Engine hands each
+        call on to it, so it gets the music as EQ Engine sends it, and the EQ is heard
+     2  it was put in the import after EQ Engine's layer and hands the call on to what it found there
+        (EQ Engine): it gets the music as the app played it, and the EQ is heard
+     3  it was put there after EQ Engine's layer and writes to TinyALSA itself: no EQ (EQ Engine does
+        not take the import back)
+     4  it held the import before EQ Engine's layer, then put itself in front of it again and hands each
+        call on to EQ Engine, which hands it on to it: the call must not go round in a circle (the
+        second time EQ Engine hands it straight to TinyALSA): the EQ once, the package called twice a write
+   open_too: its pcm_open and pcm_close stand in front of TinyALSA's too (libtap2.so); a failed open
+   through it is seen as failed (EQ Engine asks the stream what the audio library asks it) */
+#include <dlfcn.h>
+int cpa_tap(const char *taplib, int kind, int open_too) {
+    const char *ctl = getenv("CPE_TEST_CTL");
+    if (ctl == NULL) return 1;
+    fails = 0;
+    char what[300];
+    void *h = dlopen(taplib, RTLD_NOW | RTLD_NOLOAD);
+    CHECK(h != NULL, "the other package's library is in this process");
+    if (h == NULL) return fails;
+    void (*t_reset)(void);
+    const short *(*t_cap)(unsigned int *);
+    int (*t_writes)(void), (*t_opens)(void), (*t_closes)(void);
+    void *q = dlsym(h, "tap_reset");
+    memcpy(&t_reset, &q, sizeof(q));
+    q = dlsym(h, "tap_cap");
+    memcpy(&t_cap, &q, sizeof(q));
+    q = dlsym(h, "tap_writes");
+    memcpy(&t_writes, &q, sizeof(q));
+    q = dlsym(h, "tap_opens");
+    memcpy(&t_opens, &q, sizeof(q));
+    q = dlsym(h, "tap_closes");
+    memcpy(&t_closes, &q, sizeof(q));
+    if (t_reset == NULL || t_cap == NULL || t_writes == NULL || t_opens == NULL || t_closes == NULL) return fails + 1;
+
+    eq_nset = CPE_NSET3;
+    set_easy(1, 600);
+    write_ctl(ctl, 1, 0);
+    usleep(200000);
+    seg_reset();
+    t_reset();
+    app_changed = 0;
+    struct pcm_config c = {2, 44100, 1024, 4, 0, 0, 0, 0, 0};
+    struct pcm *p = pcm_open(0, 2, 0, &c);
+    CHECK(p != NULL && pcm_is_ready(p) && pcm_get_buffer_size(p) == 4096, "CarPlay's music stream opens");
+    if (p == NULL) return fails;
+    play(p, 40, 1024, 44100);
+    double g = gain_db(8192);
+    unsigned int tn, on;
+    const short *t = t_cap(&tn);
+    const short *o = fake_cap(&on);
+    if (kind == 3) {
+        CHECK(same_delayed(0, 0), "the other package writes to TinyALSA itself: the music reaches it untouched (no EQ), as that package sends it");
+    } else {
+        snprintf(what, sizeof(what), "the 1 kHz slider at +6 dB: the tone reaches TinyALSA %.2f dB louder (6.00 +-0.15): processed once", g);
+        CHECK(fabs(g - 6.0) < 0.15, what);
+    }
+    if (kind == 4) {
+        snprintf(what, sizeof(what), "the other package was called twice a write (%d for 40), and nothing went round in a circle", t_writes());
+        CHECK(t_writes() == 80, what);
+    } else if (kind == 1) {
+        snprintf(what, sizeof(what), "the other package got every write (%d of 40), with the music as EQ Engine sends it (exactly what reached TinyALSA)",
+                 t_writes());
+        CHECK(t_writes() == 40 && tn == on && on > 0 && memcmp(t, o, (size_t)tn * 2) == 0, what);
+    } else {
+        snprintf(what, sizeof(what), "the other package got every write (%d of 40), with the music as the app played it", t_writes());
+        CHECK(t_writes() == 40 && tn == hin_n && tn > 0 && memcmp(t, hin, (size_t)tn * 2) == 0, what);
+    }
+    CHECK(app_changed == 0, "the app's buffers are never written to");
+    pcm_close(p);
+    if (open_too) {
+        struct pcm_config cb = c;
+        struct pcm *b = pcm_open(9, 0, 0, &cb);
+        CHECK(b != NULL && !pcm_is_ready(b) && strstr(pcm_get_error(b), "busy") != NULL, "a failed open through the other package comes back as TinyALSA gave it");
+        pcm_close(b);
+        CHECK(t_opens() == 2 && t_closes() == 2, "the other package's pcm_open and pcm_close got both opens and closes");
+    }
+    return fails;
+}

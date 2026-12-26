@@ -13,7 +13,7 @@ CF="-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-sign-compare -fPIC"
 NOW="-Wl,-z,now -Wl,-z,relro"
 gcc $CF $SAN -shared -o $O/lib/libtinyalsa.so $HERE/fake_tinyalsa.c
 gcc $CF $SAN -shared -o $O/lib/libtinyalsa_other.so $HERE/fake_tinyalsa.c
-gcc $CF $SAN -shared $NOW -I$HERE/.. -o $O/lib/libCarPlayAudio.so $HERE/fake_cpaudio.c -L$O/lib -ltinyalsa -lm
+gcc $CF $SAN -shared $NOW -I$HERE/.. -o $O/lib/libCarPlayAudio.so $HERE/fake_cpaudio.c -L$O/lib -ltinyalsa -lm -ldl
 gcc $CF $SAN -shared $NOW -DNEEDS_AUDIO -Wl,--no-as-needed -o $O/lib/libCarPlayAndroid.car.so $HERE/fake_cpandroid.c -L$O/lib -lCarPlayAudio
 gcc $CF $SAN -shared -o $O/bad/libCarPlayAndroid.noaudio.so $HERE/fake_cpandroid.c
 # the watch includes the filter (eqengine.c), so the host stand-in for <android/log.h> (tests/) is needed;
@@ -35,6 +35,24 @@ mkdir -p $O/w5
 gcc $CF $SAN $W -DCPW_DIR="\"$O/notes5\"" -DCPS_COPY="\"$O/lib/libCarPlayAndroid.car.so\"" \
     -DCPE_CTL="\"$O/share5/cp_eq.bin\"" -DCPE_OFF="\"$O/share5/disabled\"" \
     -o $O/w5/libCarPlayAndroid.so $HERE/../cpwatch.c -ldl -lpthread -lm
+# (after 0.8.7) another package in front of TinyALSA: its stand-in (fake_tap.c), and audio libraries linked
+# with it ahead of libtinyalsa.so (t1: libtap.so, pcm_write; t2: libtap2.so, pcm_open, pcm_close and
+# pcm_write), each with a factory library of its own; w6 and w7 for those, w8 for the run-time cases
+gcc $CF $SAN -shared -o $O/lib/libtap.so $HERE/fake_tap.c -ldl
+gcc $CF $SAN -shared -DTAP_OPEN -o $O/lib/libtap2.so $HERE/fake_tap.c -ldl
+for t in 1 2; do
+    tl=tap; [ $t = 2 ] && tl=tap2
+    mkdir -p $O/t$t
+    gcc $CF $SAN -shared $NOW -I$HERE/.. -o $O/t$t/libCarPlayAudio.so $HERE/fake_cpaudio.c -L$O/lib -l$tl -ltinyalsa -lm -ldl
+    gcc $CF $SAN -shared $NOW -DNEEDS_AUDIO -Wl,--no-as-needed -o $O/t$t/libCarPlayAndroid.car.so $HERE/fake_cpandroid.c -L$O/t$t -lCarPlayAudio
+done
+for w in 6 7 8; do
+    case $w in 6) cp=$O/t1 ;; 7) cp=$O/t2 ;; *) cp=$O/lib ;; esac
+    mkdir -p $O/w$w $O/notes$w $O/share$w
+    gcc $CF $SAN $W -DCPW_DIR="\"$O/notes$w\"" -DCPS_COPY="\"$cp/libCarPlayAndroid.car.so\"" \
+        -DCPE_CTL="\"$O/share$w/cp_eq.bin\"" -DCPE_OFF="\"$O/share$w/disabled\"" \
+        -o $O/w$w/libCarPlayAndroid.so $HERE/../cpwatch.c -ldl -lpthread -lm
+done
 gcc $CF $SAN -o $O/test_cps $HERE/test_cps.c -ldl
 gcc -std=gnu11 -O1 -g -Wall -Wextra -Werror $SAN -o $O/eqe_lab $HERE/../eqe_lab.c -ldl
 export ASAN_OPTIONS=detect_leaks=0
@@ -100,10 +118,51 @@ $O/test_cps $O/w2/libCarPlayAndroid.so $O/missing/libCarPlayAndroid.car.so faile
 PID=$(ls $O/notes2 | sed -n 's/^cpw_\([0-9]*\)\.log$/\1/p' | head -n1)
 ok "the log says the factory library did not load, and that CarPlay cannot start; the status says failed" "grep -q 'the factory library did not load (.*): CarPlay cannot start in this start of the app' $O/notes2/cpw_$PID.log && grep -qx 'state=failed' $O/notes2/status.$PID"
 
-echo "== an import that does not hold the TinyALSA the watch hands on to"
+echo "== the audio library's imports hold another TinyALSA than the one the watch finds itself"
 $O/test_cps $O/w3/libCarPlayAndroid.so $COPY guarded 0.3 || fail=$((fail+1))
 PID=$(ls $O/notes3 | sed -n 's/^cpw_\([0-9]*\)\.log$/\1/p' | head -n1)
-ok "each import left alone, said why; not watching, and the music still played (the checks above)" "grep -q 'libCarPlayAudio.so: 0 of 4 TinyALSA imports watched (none), the table read-only again; left alone: pcm_open (it holds 0x[0-9a-f]*, not TinyALSA.s)' $O/notes3/cpw_$PID.log && grep -qx 'state=not watching' $O/notes3/status.$PID && grep -qx 'imports=0 of 4' $O/notes3/status.$PID"
+ok "(after 0.8.7) each call handed on to the TinyALSA the audio library imports, said so; watching, and the music played unchanged (the checks above)" "grep -q 'libCarPlayAudio.so: 4 of 4 TinyALSA imports watched (pcm_open pcm_close pcm_write pcm_read), the table read-only again; handed on to another library: pcm_open (libtinyalsa.so), pcm_close (libtinyalsa.so), pcm_write (libtinyalsa.so), pcm_read (libtinyalsa.so)\$' $O/notes3/cpw_$PID.log && grep -qx 'state=watching' $O/notes3/status.$PID && grep -qx 'imports=4 of 4' $O/notes3/status.$PID"
+
+pid_of() { ls $1 | sed -n 's/^cpw_\([0-9]*\)\.log$/\1/p' | head -n1; }
+echo "== (after 0.8.7) another package's library holds the pcm_write import before the watch comes (linked ahead of TinyALSA)"
+LD_LIBRARY_PATH=$O/t1:$O/lib CPE_TEST_CTL=$O/share6/cp_eq.bin $O/test_cps $O/w6/libCarPlayAndroid.so $O/t1/libCarPlayAndroid.car.so tap1 0 || fail=$((fail+1))
+PID=$(pid_of $O/notes6); L=$O/notes6/cpw_$PID.log; S=$O/notes6/status.$PID
+echo "--- its notes"
+cat $L
+ok "notes: the four imports taken, pcm_write handed on to the other package's library" "grep -q 'libCarPlayAudio.so: 4 of 4 TinyALSA imports watched (pcm_open pcm_close pcm_write pcm_read), the table read-only again; handed on to another library: pcm_write (libtap.so)\$' $L"
+ok "status: watching (the app's CarPlay card then shows the layer at work), the handed-on import named" "grep -qx 'state=watching' $S && grep -qx 'imports=4 of 4' $S && grep -qx 'chained=pcm_write:libtap.so' $S"
+ok "notes: CarPlay's music through EQ Engine's filter" "grep -q 'EQ: s1 through EQ Engine.s filter at 44100 Hz' $L"
+
+echo "== (after 0.8.7) the same with the other package's pcm_open and pcm_close in front of TinyALSA's too"
+LD_LIBRARY_PATH=$O/t2:$O/lib CPE_TEST_CTL=$O/share7/cp_eq.bin $O/test_cps $O/w7/libCarPlayAndroid.so $O/t2/libCarPlayAndroid.car.so tap2 0 || fail=$((fail+1))
+PID=$(pid_of $O/notes7); L=$O/notes7/cpw_$PID.log; S=$O/notes7/status.$PID
+ok "notes: pcm_open, pcm_close and pcm_write handed on to the other package's library" "grep -q 'libCarPlayAudio.so: 4 of 4 TinyALSA imports watched (pcm_open pcm_close pcm_write pcm_read), the table read-only again; handed on to another library: pcm_open (libtap2.so), pcm_close (libtap2.so), pcm_write (libtap2.so)\$' $L"
+ok "the open: through the other library, its stream asked what the audio library asks it (its own imports)" "grep -q 'open s1: card 0 device 2 out, 44100 Hz 2 ch s16, period 1024 x 4, start 0 stop 0 -> ok (pcm_open handed on to libtap2.so), buffer 4096 frames, ' $L"
+ok "a failed open through the other library: noted as failed, with TinyALSA's reason, and not followed" "grep -q \"open: card 9 device 0 out, 44100 Hz 2 ch s16, period 1024 x 4 -> failed: cannot open device '/dev/snd/pcmC9D0p': Device or resource busy\" $L && ! grep -q 'open s2:' $L"
+ok "status: watching, the three named; the music through the filter" "grep -qx 'state=watching' $S && grep -qx 'chained=pcm_open:libtap2.so pcm_close:libtap2.so pcm_write:libtap2.so' $S && grep -q 'EQ: s1 through EQ Engine.s filter at 44100 Hz' $L"
+
+for m in tapafter tapdirect; do
+    echo "== (after 0.8.7) another package puts its function in the pcm_write import after the watch took it ($m)"
+    rm -rf $O/notes8 && mkdir -p $O/notes8
+    CPE_TEST_CTL=$O/share8/cp_eq.bin $O/test_cps $O/w8/libCarPlayAndroid.so $O/lib/libCarPlayAndroid.car.so $m 0 || fail=$((fail+1))
+    PID=$(pid_of $O/notes8); L=$O/notes8/cpw_$PID.log; S=$O/notes8/status.$PID
+    ok "$m: the four imports taken from TinyALSA itself" "grep -q 'libCarPlayAudio.so: 4 of 4 TinyALSA imports watched (pcm_open pcm_close pcm_write pcm_read), the table read-only again\$' $L"
+    ok "$m: the change is noted once, with the library that now holds the import, and left so" "[ \"\$(grep -c 'its pcm_write import was changed after EQ Engine took it: it now holds 0x[0-9a-f]* (libtap.so); left so' $L)\" = 1 ] && grep -qx 'replaced=pcm_write:libtap.so' $S"
+done
+
+echo "== (after 0.8.7) the other package holds pcm_write first, then puts it in front of the watch again, handing on to the watch"
+rm -rf $O/notes6 && mkdir -p $O/notes6
+LD_LIBRARY_PATH=$O/t1:$O/lib CPE_TEST_CTL=$O/share6/cp_eq.bin $O/test_cps $O/w6/libCarPlayAndroid.so $O/t1/libCarPlayAndroid.car.so taploop 0 || fail=$((fail+1))
+PID=$(pid_of $O/notes6); L=$O/notes6/cpw_$PID.log; S=$O/notes6/status.$PID
+ok "taploop: no circle (the program above came back), the change and the call that came back each noted once" "[ \"\$(grep -c 'its pcm_write import was changed after EQ Engine took it: it now holds 0x[0-9a-f]* (libtap.so); left so' $L)\" = 1 ] && [ \"\$(grep -c 'a pcm_write call came back to EQ Engine from the code it hands it on to' $L)\" = 1 ] && grep -qx 'replaced=pcm_write:libtap.so' $S"
+
+for m in anon jit; do
+    echo "== (after 0.8.7) the pcm_write import holds an address in no library's code ($m)"
+    rm -rf $O/notes8 && mkdir -p $O/notes8
+    $O/test_cps $O/w8/libCarPlayAndroid.so $O/lib/libCarPlayAndroid.car.so $m 0.3 || fail=$((fail+1))
+    PID=$(pid_of $O/notes8); L=$O/notes8/cpw_$PID.log; S=$O/notes8/status.$PID
+    ok "$m: that import left alone, said why; the other three taken; not watching (the music plays untouched)" "grep -q 'libCarPlayAudio.so: 3 of 4 TinyALSA imports watched (pcm_open pcm_close pcm_read), the table read-only again; left alone: pcm_write (it holds 0x[0-9a-f]*, which is in no library.s code)\$' $L && grep -qx 'state=not watching' $S && grep -qx 'imports=3 of 4' $S && ! grep -q '^chained=' $S"
+done
 
 echo "== an audio library laid out unlike the factory one (after 0.7.6): left alone, nothing read outside it"
 for m in badphoff badphnum baddyn; do
