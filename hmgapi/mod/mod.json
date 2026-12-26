@@ -1,0 +1,36 @@
+{
+  "id": "eq-engine",
+  "name": "EQ Engine",
+  "version": "0.8.8",
+  "hmgapi": ">=2.0.0",
+  "authors": ["alexkozler", "sirishant (HMG-API port)"],
+  "license": "AGPL-3.0-or-later",
+  "description": "EQ Engine by alexkozler as an HMG-API mod: a 10-band and parametric EQ with loudness, delay and balance on Android's sound (Android Auto, Bluetooth, radio's Android path, apps) and on wired and wireless CarPlay's music, a 48 kHz output keeper and a very high quality sample-rate converter. Audio restarts only in P. Chimes, reverse beeps and the rear camera are not touched.",
+  "nemesis_conflicts": ["eqengine"],
+  "system": [
+    {"model": "SU2IEV", "region": "IND", "firmware": "260902"}
+  ],
+  "apps": [
+    {"apk": "app/EQEngine.apk", "package": "com.eqengine.app"}
+  ],
+  "provides": {
+    "launcher": [
+      {"package": "com.eqengine.app", "class": "com.eqengine.app.MainActivity", "title": "EQ Engine",
+       "icon": "icons/icon.png", "icon_night": "icons/icon_night.png",
+       "icon_disabled": "icons/icon_disabled.png", "icon_disabled_night": "icons/icon_disabled_night.png"}
+    ]
+  },
+  "services": [
+    {"name": "boot", "script": "bin/boot.sh", "user": "root", "start": "boot", "restart": true},
+    {"name": "root", "jar": "bin/rootd.jar", "class": "com.eqengine.app.RootChannel", "user": "root", "start": "android", "restart": true}
+  ],
+  "usb": ["EQENGINE", "EQENGINE_CURVES"],
+  "vehicle": {"read": ["gear.park"]},
+  "hooks": {
+    "jar": "hooks.jar",
+    "entry": "com.eqengine.hmgapi.Hooks",
+    "points": {
+      "framework.Runtime.loadLibrary": {"mode": "observe", "optional": true}
+    }
+  }
+}

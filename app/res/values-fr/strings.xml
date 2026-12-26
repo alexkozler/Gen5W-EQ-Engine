@@ -445,4 +445,9 @@
     <string name="msg_shot_failed">EQ Engine : échec de la capture d\'écran (%1$s)</string>
     <string name="msg_report_saved">Rapport du véhicule enregistré sur la clé : EQENGINE/%1$s</string>
     <string name="msg_logs_saved">Journaux enregistrés sur la clé USB, dans le dossier EQENGINE.</string>
+    <string name="root_hmg_unavailable">Service root inaccessible. Activez EQ Engine dans HMG-API, appliquez les changements et redémarrez le système multimédia.</string>
+    <string name="root_hmg_listener">Une autre appli répond à la place du service root. Aucun envoi. Redémarrez le système multimédia. Si le problème persiste, supprimez les applis inconnues.</string>
+    <string name="root_hmg_invalid">EQ Engine n’a pas pu envoyer cette commande.</string>
+    <string name="root_hmg_refused">Le service root a refusé cette commande.</string>
+    <string name="root_hmg_timeout">Le service root a mis trop de temps à répondre.</string>
 </resources>

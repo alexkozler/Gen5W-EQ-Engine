@@ -13,3 +13,4 @@ devtools/
 car-files/
 keys/
 tools/apktool/*.class
+dist/

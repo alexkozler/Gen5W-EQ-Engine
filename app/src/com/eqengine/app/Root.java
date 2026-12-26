@@ -9,7 +9,9 @@ import java.util.List;
 
 /**
  * Root commands through NEMESIS's root channel (/system/xbin/nemesis root -c ..., which any app
- * may use), plus small helpers that read /proc. Call run() off the main thread.
+ * may use), or in the HMG-API build through the mod's own root channel (RootChannel: a local
+ * socket that answers this app's user only, and runs only act.sh's actions the app uses; see
+ * ActCommand), plus small helpers that read /proc. Call run() off the main thread.
  */
 final class Root {
     static final String NEMESIS = "/system/xbin/nemesis";
@@ -25,6 +27,7 @@ final class Root {
 
     /** Runs a shell command as root; returns its output with "(exit N)" appended. */
     static String run(String command) {
+        if (Host.HMGAPI) return runChannel(command);
         if (command.length() > MAX_COMMAND) {
             EqLog.w("root command too long for NEMESIS (" + command.length() + " bytes)");
             return "internal error: command too long for NEMESIS (" + command.length() + " bytes)\n(exit 1)";
@@ -58,6 +61,51 @@ final class Root {
                     p.destroy();
                 } catch (Throwable ignored) {
                 }
+            }
+        }
+    }
+
+    /** HMG-API: act.sh's words to the mod's root channel; its answer ends with "(exit N)" as run()'s. */
+    private static String runChannel(String command) {
+        ActCommand c = ActCommand.parse(command);
+        if (c == null) {
+            EqLog.w("not an act.sh action: " + command);
+            return L.en(R.string.root_hmg_invalid) + "\n(exit 2)";
+        }
+        android.net.LocalSocket s = new android.net.LocalSocket();
+        try {
+            s.connect(new android.net.LocalSocketAddress(ActCommand.SOCKET, android.net.LocalSocketAddress.Namespace.ABSTRACT));
+            // only to root: another app could have taken the socket's name first
+            String not = ActCommand.serverRefusal(s.getPeerCredentials().getUid());
+            if (not != null) {
+                EqLog.w("root service: " + not);
+                return L.en(R.string.root_hmg_listener) + "\n(exit 13)";
+            }
+            s.getOutputStream().write(c.encode());
+            s.getOutputStream().flush();
+            BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.startsWith("refused: ") || line.startsWith("act.sh could not be started: ")) {
+                    EqLog.w("root service: " + line);
+                    line = L.en(R.string.root_hmg_refused);
+                } else if (line.startsWith("stopped after ") && line.endsWith(" s")) {
+                    EqLog.w("root service: " + line);
+                    line = L.en(R.string.root_hmg_timeout);
+                }
+                if (sb.length() < 9000) sb.append(line).append('\n');
+            }
+            String out = sb.toString();
+            if (out.length() == 0) return L.en(R.string.root_hmg_unavailable) + "\n(exit 1)";
+            return out;
+        } catch (Throwable t) {
+            EqLog.w("EQ Engine's root service: " + t);
+            return L.en(R.string.root_hmg_unavailable) + "\n(exit 1)";
+        } finally {
+            try {
+                s.close();
+            } catch (Throwable ignored) {
             }
         }
     }

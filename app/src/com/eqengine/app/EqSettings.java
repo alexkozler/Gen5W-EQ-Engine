@@ -26,7 +26,7 @@ final class EqSettings {
     // (a 31 Hz shelf at +12 next to 63 Hz at -12, at 0 Hz), and Auto preamp must cover that
     static final int PRE_MIN = -2400, PRE_MAX = 600;
     static final int STEP = 50;                         // 0.5 dB
-    static final String SHARED_DIR = "/data/eqengine/settings";
+    static final String SHARED_DIR = Host.SETTINGS;
 
     // 0.6.11: no built-in genre presets (written without hearing them on the car); Flat stays,
     // and four user slots that both modes share
@@ -513,6 +513,7 @@ final class EqSettings {
     // ------------------------------------------------------------------ storage
 
     static File dir(Context ctx) {
+        Host.prepare(ctx);
         File shared = new File(SHARED_DIR);
         if (shared.isDirectory() && shared.canWrite()) return shared;
         return ctx.getFilesDir();

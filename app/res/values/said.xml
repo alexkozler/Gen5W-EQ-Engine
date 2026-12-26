@@ -316,4 +316,22 @@
     <string name="said_moved_right">%1$s ms to the right</string>
     <!-- Status tile "Level": no sound, in place of a number ("Peaks: in silent, out silent dBFS") -->
     <string name="said_silent">silent</string>
+    <string name="said_hmg_missing">EQ Engine\'s mod is not installed</string>
+    <string name="said_hmg_park">Shift to P first, with the car switched on (READY). Restarting audio also restarts the rear camera service.</string>
+    <string name="said_hmg_gear">HMG-API can\'t read the gear yet. Leave the car on (READY) in P and try again in a minute.</string>
+    <string name="said_hmg_interrupted">Restart interrupted. Check that the car is in P and the audio server is ready.</string>
+    <string name="said_hmg_server">Cannot identify the audio server</string>
+    <string name="said_hmg_changed">The audio server changed</string>
+    <string name="said_hmg_library">the filter library is not in /system/lib/soundfx: HMG-API has not applied the mod yet (Apply changes, parked)</string>
+    <string name="said_hmg_list">EQ Engine\'s filter is not in Android\'s effects list: HMG-API has not applied the mod yet, or its audio guard took the effects out after audio crashes (HMG-API\'s app says which)</string>
+    <string name="said_hmg_confirm">EQ Engine\'s filter is in Android\'s effects list (HMG-API); waiting %1$s s to confirm</string>
+    <string name="said_hmg_late">EQ Engine\'s filter is in the effects list, but the audio server running now started before it was: EQ Engine is not active until Android\'s audio is restarted (parked)</string>
+    <string name="said_hmg_cp_unknown">%1$s is not a build EQ on CarPlay was checked on (md5 %2$s)</string>
+    <string name="said_hmg_cp_update">%1$s (a software update?)</string>
+    <string name="said_hmg_cp_off">%1$s; taken off (the CarPlay app\'s next start is without it)</string>
+    <string name="said_hmg_cp_bypass">%1$s; the CarPlay app running now (pid %2$s) keeps it until then, its EQ passing the music through</string>
+    <string name="said_hmg_cp_on">watching (still loaded since the CarPlay app started; turned on again)</string>
+    <string name="said_hmg_cp_next">on from the CarPlay app\'s next start (the next car start)</string>
+    <string name="said_hmg_cp_pending">on from the CarPlay app\'s next start (it had already loaded its library without the layer)</string>
+    <string name="said_hmg_cp_wait">the mod\'s hook loads it when the CarPlay app loads its JNI library</string>
 </resources>
