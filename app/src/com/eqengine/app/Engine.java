@@ -23,7 +23,8 @@ final class Engine {
     static final int P_STATS = 2, P_VERSION = 3, P_SETTINGS = 10, P_RESPONSE = 11, P_GAINS = 12, P_VHQ = 13,
             P_SPECTRUM = 14, P_LEVEL = 15, P_PEAK = 16, P_SPECTRA = 17;
     /**
-     * 0x32B = this filter (0.8.5: the clip guard holds 20 ms after a peak and recovers over 300 ms; driven as 0x32A);
+     * 0x32C = this filter (0.9.0: stereo width up to 200 % and left and right swapped; the rest as 0x32B);
+     * 0x32B = 0.8.5-0.8.8's filter (the clip guard holds 20 ms after a peak and recovers over 300 ms; driven as 0x32A);
      * 0x32A = 0.8.4's filter (a large change of the curve crossfades, a change of the seat delay glides, and it fades
      *         out when turned off);
      * 0x329 = an earlier form of it (the seat delay's glide alone), driven alike;
@@ -39,7 +40,7 @@ final class Engine {
      * 0x310 = 0.5 filter (adds P_VHQ); 0x300 = 0.4 filter. The older ones stay in the audio server
      * after an update until it restarts, so they are still driven (without the new parts).
      */
-    static final int LIB_VERSION = 0x32B, LIB_VERSION_084 = 0x32A, LIB_VERSION_GLIDE = 0x329, LIB_VERSION_082 = 0x328, LIB_VERSION_081 = 0x327, LIB_VERSION_078 = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
+    static final int LIB_VERSION = 0x32C, LIB_VERSION_085 = 0x32B, LIB_VERSION_084 = 0x32A, LIB_VERSION_GLIDE = 0x329, LIB_VERSION_082 = 0x328, LIB_VERSION_081 = 0x327, LIB_VERSION_078 = 0x326, LIB_VERSION_077 = 0x325, LIB_VERSION_076 = 0x324, LIB_VERSION_074 = 0x323, LIB_VERSION_0611 = 0x322, LIB_VERSION_0610 = 0x321, LIB_VERSION_066 = 0x320, LIB_VERSION_05 = 0x310,
             LIB_VERSION_04 = 0x300;
     static final int NRESP = 96, NSTATS = 28, NSPEC = 48;
     static final int RESP_NONE = 0x80000000;
@@ -291,7 +292,22 @@ final class Engine {
 
     /** 0.8.2: filters that can turn off the EQ's bands alone (Loudness and Positional Sound go on playing). */
     static boolean restLib(int v) {
-        return v == LIB_VERSION || v == LIB_VERSION_084 || v == LIB_VERSION_GLIDE || v == LIB_VERSION_082;
+        return fadeLib(v) || v == LIB_VERSION_GLIDE || v == LIB_VERSION_082;
+    }
+
+    /** 0.8.4: filters that fade to the sound as it comes when they are turned off. */
+    private static boolean fadeLib(int v) {
+        return wideLib(v) || v == LIB_VERSION_085 || v == LIB_VERSION_084;
+    }
+
+    /** 0.9.0: filters that take a stereo width above 150 % and left and right swapped (an older one refuses both). */
+    static boolean wideLib(int v) {
+        return v == LIB_VERSION;
+    }
+
+    /** The running audio server has a filter that plays a stereo width above 150 % and left and right swapped. */
+    boolean wideFilter() {
+        return fx != null && wideLib(libVersion);
     }
 
     /** The running audio server has a filter that plays Loudness and Positional Sound with the EQ off too. */
@@ -333,7 +349,7 @@ final class Engine {
     int[] peakFor(EqSettings x) {
         if (fx == null || (!expertLib(libVersion) && libVersion != LIB_VERSION_0610) || setP == null) return null;
         try {
-            int rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_PEAK}), x.toParam(layout(), false));
+            int rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_PEAK}), x.toParam(layout(), false, wideLib(libVersion)));
             if (rc != 0) return null;
         } catch (Throwable t) {
             EqLog.e("asking the filter for the largest boost failed", unwrap(t));
@@ -507,7 +523,7 @@ final class Engine {
         leaveNow();
         boolean off = false;
         try {
-            off = fade && (libVersion == LIB_VERSION || libVersion == LIB_VERSION_084) && fx.setEnabled(false) == AudioEffect.SUCCESS;
+            off = fade && fadeLib(libVersion) && fx.setEnabled(false) == AudioEffect.SUCCESS;
         } catch (Throwable t) {
             EqLog.e("turning the filter off failed", t);
         }
@@ -580,7 +596,7 @@ final class Engine {
         int rc;
         try {
             // an older filter (until the next car start) gets the Easy settings in its own layout
-            rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_SETTINGS}), settings.toParam(layout(), restLib(libVersion)));
+            rc = (Integer) setP.invoke(fx, intsToBytes(new int[] {P_SETTINGS}), settings.toParam(layout(), restLib(libVersion), wideLib(libVersion)));
         } catch (Throwable t) {
             EqLog.e("sending settings failed", unwrap(t));
             return -2;

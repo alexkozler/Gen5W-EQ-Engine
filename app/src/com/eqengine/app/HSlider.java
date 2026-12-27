@@ -9,8 +9,8 @@ import android.view.View;
 /**
  * Material-style horizontal slider for where the sound is moved to: -100 the left .. 0 as recorded ..
  * +100 the right (0.8.4), filled from the middle. The dots half way are about where it is centered for a
- * front seat. Double-tap puts it back as recorded. The listener sets the value back as it keeps it (whole
- * steps).
+ * front seat. It is dragged from where it is (0.9.0: a tap moves nothing), and a double tap puts it back as
+ * recorded. The listener sets the value back as it keeps it (whole steps).
  */
 final class HSlider extends View {
     interface Listener {
@@ -21,9 +21,9 @@ final class HSlider extends View {
     private final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Listener listener;
     private int value;
-    private boolean dragging;
-    private long lastDown;
-    private boolean centred;
+    private final SlideTouch touch = new SlideTouch();
+    private int downValue;
+    private boolean held, changed; // a finger is on it; this drag has changed it
     private final String sLeft, sOff, sRight;
     private float labelSize;
 
@@ -88,7 +88,7 @@ final class HSlider extends View {
         for (int v = -100; v <= 100; v += 50) c.drawCircle(xFor(v), y, 3 * d, p);
         // thumb, in the color of the arrow on the car
         p.setColor(value != 0 ? Ui.SECONDARY : Ui.ON_SURFACE_VAR);
-        c.drawCircle(xFor(value), y, (dragging ? 15 : 13) * d, p);
+        c.drawCircle(xFor(value), y, (held ? 15 : 13) * d, p);
         // labels
         t.setTextSize(labelSize);
         label(c, sLeft, -100, y + 34 * d);
@@ -106,33 +106,34 @@ final class HSlider extends View {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             getParent().requestDisallowInterceptTouchEvent(true);
-            long now = e.getEventTime();
-            if (now - lastDown < 350) {
-                lastDown = 0;
-                set(0, true);
-                // (after 0.7.6) the rest of this touch is ignored: its lift used to put the slider
-                // back under the finger at once, so a double tap never centred it
-                centred = true;
-                return true;
-            }
-            lastDown = now;
-            centred = false;
-            dragging = true;
-        }
-        if (centred) {
-            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) centred = false;
+            touch.down(0, e.getX(), e.getY(), e.getEventTime(), d());
+            downValue = value;
+            held = true;
+            changed = false;
+            invalidate();
             return true;
         }
-        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
-            float f = (e.getX() - left()) / (right() - left());
-            int v = Math.max(-100, Math.min(100, Math.round(f * 200f - 100f)));
-            boolean done = a == MotionEvent.ACTION_UP;
-            if (done) dragging = false;
-            set(v, done);
-        }
+        if (!held) return true;
         if (a == MotionEvent.ACTION_CANCEL) {
-            dragging = false;
-            set(value, true); // (what the drag did is kept, and saved)
+            // (Android gives a cancelled touch another place than the finger's: what the drag did is kept, and saved)
+            if (changed) set(value, true);
+            touch.forget();
+            held = false;
+            invalidate();
+            return true;
+        }
+        boolean up = a == MotionEvent.ACTION_UP;
+        if (!up && a != MotionEvent.ACTION_MOVE) return true;
+        float by = touch.moved(e.getX(), e.getY());
+        if (touch.dragging()) {
+            int v = Math.max(-100, Math.min(100, Math.round(downValue + by / (right() - left()) * 200f)));
+            if (v != downValue) changed = true;
+            if (changed) set(v, up);
+        }
+        if (up) {
+            if (touch.doubleTap() && value != 0) set(0, true);
+            held = false;
+            invalidate();
         }
         return true;
     }

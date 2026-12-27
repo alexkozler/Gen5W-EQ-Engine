@@ -76,7 +76,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
 
     private Listener listener;
     private int preamp;
-    private boolean eqOn = true;
+    private boolean eqOn = true, plays = true;
     private ArrayList<int[]> bands = new ArrayList<int[]>();
     private int sel;
     private double rate = 48000;
@@ -94,22 +94,28 @@ final class XPanel extends View implements LiveLayer.Geometry {
     private float sumMax;
 
     // geometry (the preamp column is the Easy page's, so the two modes line up)
-    private final float extraPx;
+    private final View page;
     private float d, pad, pgap, colW, preW, textSize, valueY, trackTop, trackBottom, labelY, sub2Y, thumbH, trackW, preCx;
     private float gx0, gx1, gy0, gy1;
     // the texts in the shown language, and the size each is drawn at (the legend's is its paint's)
     private final String sPreamp, sAuto, sMid, sSide;
     private float preSize, autoSize;
+    /** where the frequency labels drawn so far are */
+    private final float[] labelL = new float[GRID_HZ.length], labelR = new float[GRID_HZ.length];
     // touch
     private int mode;              // 0 none, 1 preamp, 2 auto chip, 3 dot
-    private float downY, offX, offY;
+    private final SlideTouch preTouch = new SlideTouch();
     private int downValue, dragBand = -1;
-    private long lastPreDown;
+    private boolean changed;       // this drag has changed the preamp or the band
+    // the dot: where the finger went down (each way, once it goes that way: where it counts from), and the dot and its band then
+    private float downX, downY, dotX0, dotY0;
+    private int hz0, cdb0;
+    private boolean goX, goY;
 
-    /** extraPx: how much wider the Easy page's face is than this card (the band card and the gap). */
-    XPanel(Context c, float extraPx) {
+    /** page: both modes' place on the EQ page, as wide as the Easy page's face. */
+    XPanel(Context c, View page) {
         super(c);
-        this.extraPx = extraPx;
+        this.page = page;
         d = Ui.density(c);
         sPreamp = L.s(R.string.eqp_preamp);
         sAuto = L.s(R.string.eqp_auto);
@@ -198,6 +204,17 @@ final class XPanel extends View implements LiveLayer.Geometry {
         invalidate();
     }
 
+    /** 0.9.0: whether what is set here plays now; not (EQ Engine off or not connected) looks as with the EQ off. */
+    void setPlays(boolean plays) {
+        if (plays == this.plays) return;
+        this.plays = plays;
+        invalidate();
+    }
+
+    private boolean on() {
+        return eqOn && plays;
+    }
+
     /** The output's sample rate, for drawing the curves as the filter makes them. */
     void setRate(double r) {
         if (r < 8000 || r == rate) return;
@@ -266,7 +283,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
 
     /** The preamp leaves more than AUTO_WARN_DB of the boost to the clip guard (EQ on, any band). */
     private boolean autoWarn() {
-        return eqOn && !bands.isEmpty() && sumMax + preamp / 100f > AUTO_WARN_DB;
+        return on() && !bands.isEmpty() && sumMax + preamp / 100f > AUTO_WARN_DB;
     }
 
     /** Each band's number on screen: its place by frequency (ties by their order), 0-based. */
@@ -304,7 +321,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        float refW = w + extraPx;
+        float refW = page.getWidth();
         pad = 12 * d;
         pgap = Math.max(16 * d, refW * 0.02f);
         // as the Easy page: twelve even columns of its width set the text and the slider's size
@@ -369,14 +386,24 @@ final class XPanel extends View implements LiveLayer.Geometry {
         }
         pGrid.setAlpha(120);
         pSub.setTextAlign(Paint.Align.CENTER);
-        for (int f : GRID_HZ) {
-            float xx = x(f);
-            c.drawLine(xx, gy0, xx, gy1, pGrid);
-            String s = f >= 1000 ? (f / 1000) + "k" : String.valueOf(f);
-            float tw = pSub.measureText(s);
-            float tx = Math.min(Math.max(xx, gx0), gx1 - tw / 2);
-            c.drawText(s, tx, gy1 + 8 * d + pSub.getTextSize(), pSub);
-        }
+        // the frequencies: the scale's ends and the powers of ten first, the others where there is room beside those
+        int nl = 0;
+        for (int k = 0; k < 2; k++)
+            for (int f : GRID_HZ) {
+                boolean main = f == GRID_HZ[0] || f == GRID_HZ[GRID_HZ.length - 1] || Math.log10(f) % 1 == 0;
+                if (main != (k == 0)) continue;
+                float xx = x(f);
+                c.drawLine(xx, gy0, xx, gy1, pGrid);
+                String s = f >= 1000 ? (f / 1000) + "k" : String.valueOf(f);
+                float tw = pSub.measureText(s);
+                float tx = Math.min(Math.max(xx, gx0), gx1 - tw / 2);
+                boolean room = true;
+                for (int i = 0; i < nl; i++) if (tx - tw / 2 < labelR[i] + 5 * d && tx + tw / 2 > labelL[i] - 5 * d) room = false;
+                if (!room) continue;
+                labelL[nl] = tx - tw / 2;
+                labelR[nl++] = tx + tw / 2;
+                c.drawText(s, tx, gy1 + 8 * d + pSub.getTextSize(), pSub);
+            }
         pGrid.setAlpha(255);
         c.save();
         c.clipRect(gx0, gy0, gx1, gy1);
@@ -396,11 +423,11 @@ final class XPanel extends View implements LiveLayer.Geometry {
         }
         if (sel >= 0 && sel < bandDb.length) drawLine(c, bandDb[sel], pSel);
         // the whole EQ (0.7.8: the mid's, and the side's when it differs)
-        pSum.setAlpha(eqOn ? 230 : 80);
+        pSum.setAlpha(on() ? 230 : 80);
         if (bandDb.length > 0) drawLine(c, sumDb, pSum);
         else c.drawLine(gx0, y(0), gx1, y(0), pSum);
         if (ms) {
-            pSide.setAlpha(eqOn ? 230 : 80);
+            pSide.setAlpha(on() ? 230 : 80);
             drawLine(c, sideDb, pSide);
         }
         c.restore();
@@ -469,7 +496,7 @@ final class XPanel extends View implements LiveLayer.Geometry {
         r.set(cx - trackW / 2, trackTop, cx + trackW / 2, trackBottom);
         c.drawRoundRect(r, trackW / 2, trackW / 2, pTrack);
         float y0 = yPre(0), yv = yPre(preamp);
-        pFill.setAlpha(!eqOn ? 70 : preamp >= 0 ? 255 : 170);
+        pFill.setAlpha(!on() ? 70 : preamp >= 0 ? 255 : 170);
         r.set(cx - trackW / 2, Math.min(y0, yv), cx + trackW / 2, Math.max(y0, yv));
         c.drawRoundRect(r, trackW / 2, trackW / 2, pFill);
         pFill.setAlpha(255);
@@ -479,12 +506,12 @@ final class XPanel extends View implements LiveLayer.Geometry {
         r.set(cx - tw / 2, yv - thumbH / 2 + lift, cx + tw / 2, yv + thumbH / 2 + lift);
         c.drawRoundRect(r, thumbH / 2, thumbH / 2, pShadow);
         pThumb.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
-        pThumb.setAlpha(eqOn ? 255 : 110); // (with the EQ off it does not play)
+        pThumb.setAlpha(on() ? 255 : 110); // (with the EQ off it does not play)
         r.set(cx - tw / 2, yv - thumbH / 2, cx + tw / 2, yv + thumbH / 2);
         c.drawRoundRect(r, thumbH / 2, thumbH / 2, pThumb);
         c.drawLine(cx - tw * 0.22f, yv, cx + tw * 0.22f, yv, pGrid);
         pValue.setColor(active ? Ui.PRIMARY : Ui.ON_SURFACE);
-        pValue.setAlpha(eqOn ? 255 : 120);
+        pValue.setAlpha(on() ? 255 : 120);
         c.drawText(L.num(EqSettings.db(preamp)), cx, valueY, pValue);
         pText.setTextSize(preSize);
         c.drawText(sPreamp, cx, labelY + textSize, pText);
@@ -506,22 +533,14 @@ final class XPanel extends View implements LiveLayer.Geometry {
             if (inPreamp(ex)) {
                 if (ey > trackBottom + textSize * 0.2f) {
                     mode = 2;
+                    preTouch.forget();
                     invalidate();
                     return true;
                 }
-                long now = e.getEventTime();
-                if (now - lastPreDown < 350) {
-                    lastPreDown = 0;
-                    preamp = 0;
-                    mode = 0;
-                    invalidate();
-                    if (listener != null) listener.onPreamp(0, true);
-                    return true;
-                }
-                lastPreDown = now;
+                preTouch.down(0, ey, ex, e.getEventTime(), d);
                 mode = 1;
-                downY = ey;
                 downValue = preamp;
+                changed = false;
                 getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();
                 return true;
@@ -540,8 +559,13 @@ final class XPanel extends View implements LiveLayer.Geometry {
             if (best < 0) return true;
             mode = 3;
             dragBand = best;
-            offX = x(bands.get(best)[1] / 100.0) - ex;
-            offY = dotY(best) - ey;
+            downX = ex;
+            downY = ey;
+            dotX0 = x(bands.get(best)[1] / 100.0);
+            dotY0 = dotY(best);
+            hz0 = bands.get(best)[1];
+            cdb0 = bands.get(best)[2];
+            goX = goY = changed = false;
             getParent().requestDisallowInterceptTouchEvent(true);
             if (best != sel) {
                 sel = best;
@@ -550,15 +574,29 @@ final class XPanel extends View implements LiveLayer.Geometry {
             }
             return true;
         case MotionEvent.ACTION_MOVE:
-            if (mode == 1) movePreamp(ey, false);
+            if (mode == 1) movePreamp(e, false);
             else if (mode == 3) moveDot(ex, ey, false);
             return true;
         case MotionEvent.ACTION_UP:
         case MotionEvent.ACTION_CANCEL: {
             boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
-            if (mode == 1) movePreamp(ey, true);
-            else if (mode == 3) moveDot(ex, ey, true);
-            else if (mode == 2 && up && inPreamp(ex) && ey > trackBottom + textSize * 0.2f && listener != null) listener.onAuto();
+            if (!up) {
+                // (Android gives a cancelled touch another place than the finger's: what the drag did is kept, and saved)
+                if (mode == 1) {
+                    if (changed && listener != null) listener.onPreamp(preamp, true);
+                    preTouch.forget();
+                } else if (mode == 3 && changed && listener != null && dragBand < bands.size()) {
+                    listener.onXMove(dragBand, bands.get(dragBand)[1], bands.get(dragBand)[2], true);
+                }
+            } else if (mode == 1) {
+                movePreamp(e, true);
+                // double tap: back to 0
+                if (preTouch.doubleTap() && preamp != 0) {
+                    preamp = 0;
+                    if (listener != null) listener.onPreamp(0, true);
+                }
+            } else if (mode == 3) moveDot(ex, ey, true);
+            else if (mode == 2 && inPreamp(ex) && ey > trackBottom + textSize * 0.2f && listener != null) listener.onAuto();
             mode = 0;
             dragBand = -1;
             fitRange();
@@ -570,36 +608,62 @@ final class XPanel extends View implements LiveLayer.Geometry {
         }
     }
 
-    private void movePreamp(float py, boolean done) {
+    /** As the Easy page's sliders: from where it was, and the listener hears only of changes. */
+    private void movePreamp(MotionEvent e, boolean done) {
+        float by = preTouch.moved(e.getY(), e.getX());
+        if (!preTouch.dragging()) return;
         float span = trackBottom - trackTop - thumbH;
-        int v = EqSettings.clamp(EqSettings.snap(Math.round(downValue + (downY - py) / span * (EqSettings.PRE_MAX - EqSettings.PRE_MIN))),
+        int v = EqSettings.clamp(EqSettings.snap(Math.round(downValue - by / span * (EqSettings.PRE_MAX - EqSettings.PRE_MIN))),
                 EqSettings.PRE_MIN, EqSettings.PRE_MAX);
-        boolean changed = v != preamp;
-        preamp = v;
-        if (changed) invalidate();
-        if (listener != null && (changed || done)) listener.onPreamp(v, done);
+        boolean now = v != preamp;
+        if (now) {
+            preamp = v;
+            changed = true;
+            invalidate();
+        }
+        if (listener != null && (now || done && changed)) listener.onPreamp(v, done);
     }
 
+    /**
+     * The dot goes with the finger, each way once it has gone SLOP_DP that way: a tap or a slip only selects the
+     * band, and a drag up or down keeps the frequency though a finger never goes quite straight.
+     */
     private void moveDot(float px, float py, boolean done) {
         if (dragBand < 0 || dragBand >= bands.size()) return;
+        float slop = SlideTouch.SLOP_DP * d;
+        if (!goX && Math.abs(px - downX) > slop) {
+            goX = true;
+            downX += px > downX ? slop : -slop;
+        }
+        if (!goY && Math.abs(py - downY) > slop) {
+            goY = true;
+            downY += py > downY ? slop : -slop;
+        }
+        if (!goX && !goY) return;
+        float dx = goX ? px - downX : 0, dy = goY ? py - downY : 0;
+        // (back where it was: the value it had, not that place's as the screen rounds it)
         int[] b = bands.get(dragBand);
-        float xx = Math.max(gx0, Math.min(gx1, px + offX));
-        double hz = Math.pow(10, LO + (xx - gx0) / (gx1 - gx0) * (HI - LO));
-        int chz = EqSettings.clamp(EqSettings.round3(hz), EqSettings.X_FMIN, EqSettings.X_FMAX);
-        int cdb = b[2];
-        if (b[0] != EqSettings.X_LOW_CUT) {
-            float yy = Math.max(gy0, Math.min(gy1, py + offY));
+        int chz = hz0;
+        if (Math.abs(dx) >= 1) {
+            float xx = Math.max(gx0, Math.min(gx1, dotX0 + dx));
+            double hz = Math.pow(10, LO + (xx - gx0) / (gx1 - gx0) * (HI - LO));
+            chz = EqSettings.clamp(EqSettings.round3(hz), EqSettings.X_FMIN, EqSettings.X_FMAX);
+        }
+        int cdb = cdb0;
+        if (b[0] != EqSettings.X_LOW_CUT && Math.abs(dy) >= 1) {
+            float yy = Math.max(gy0, Math.min(gy1, dotY0 + dy));
             float db = range - (yy - gy0) / (gy1 - gy0) * 2 * range;
             cdb = EqSettings.clamp(Math.round(db * 10) * 10, -EqSettings.X_GAIN, EqSettings.X_GAIN);
         }
-        boolean changed = chz != b[1] || cdb != b[2];
-        if (changed) {
+        boolean now = chz != b[1] || cdb != b[2];
+        if (now) {
+            changed = true;
             b[1] = chz;
             b[2] = cdb;
             recomputeBand(dragBand);
             invalidate();
         }
-        if (listener != null && (changed || done)) listener.onXMove(dragBand, chz, cdb, done);
+        if (listener != null && (now || done && changed)) listener.onXMove(dragBand, chz, cdb, done);
     }
 
     // ------------------------------------------------------------------ LiveLayer.Geometry

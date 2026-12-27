@@ -10,6 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef NO_TINYALSA
+/* (0.9.0) another package's libCarPlayAudio.so, which plays another way than TinyALSA */
+int cpa_play(double secs) { return secs < 0; }
+#else
+
 struct pcm;
 struct pcm_config {
     unsigned int channels, rate, period_size, period_count;
@@ -366,7 +371,7 @@ int cpa_eq(void) {
     snprintf(what, sizeof(what), "the live file: processing at 44100 Hz, 1024-frame buffers, the output peak (%d, a +6 dB tone: about 6538), the settings in use, processing time (%d ns)",
              L.blk_peak, L.avg_ns);
     CHECK(ok && L.state == CPL_PROCESSING && L.why == CPE_WHY_NONE && L.rate == 44100 && L.frames == 1024 && L.blk_seq >= 30 &&
-              L.blk_peak > 6400 && L.blk_peak < 6700 && L.ctl_seq == (int32_t)eq_seq && L.avg_ns > 0 && L.lib == 0x32B,
+              L.blk_peak > 6400 && L.blk_peak < 6700 && L.ctl_seq == (int32_t)eq_seq && L.avg_ns > 0 && L.lib == 0x32C,
           what);
     snprintf(what, sizeof(what), "the live view: analysed (%u), its strongest band is the one at 1 kHz (band %d, %.1f dBFS)", L.spec_seq,
              best, L.spec[best] / 100.0);
@@ -455,6 +460,20 @@ int cpa_eq(void) {
     g = gain_db(8192);
     snprintf(what, sizeof(what), "layout 4: width 0 %% (mono) with mono bass: the left %.2f dB (-2.50 +-0.1)", g);
     CHECK(fabs(g - 20 * log10(0.75)) < 0.1, what);
+    /* 9b2. (0.9.0) left and right swapped (a width below 0): the left gets the right's half (-6.02 dB), and at
+       200 % 0.75 - 2 x 0.25 = 0.25 (-12.04 dB); in the notes too */
+    set_easy4(-100, 0);
+    write_ctl(ctl, 1, 0);
+    play(p, 20, 1024, 44100);
+    g = gain_db(8192);
+    snprintf(what, sizeof(what), "left and right swapped: the left %.2f dB (-6.02 +-0.1)", g);
+    CHECK(fabs(g - 20 * log10(0.5)) < 0.1, what);
+    set_easy4(-200, 0);
+    write_ctl(ctl, 1, 0);
+    play(p, 20, 1024, 44100);
+    g = gain_db(8192);
+    snprintf(what, sizeof(what), "swapped, with stereo width 200 %%: the left %.2f dB (-12.04 +-0.1)", g);
+    CHECK(fabs(g - 20 * log10(0.25)) < 0.1, what);
     /* 9c. (0.8.2) a layout 5 control file: the loudness lift, +12 dB below 300 Hz and +12 dB above
        2 kHz, on the 1 kHz test tone: the two shelves' skirts */
     set_easy5(1200, 300, 1200, 2000);
@@ -694,3 +713,4 @@ int cpa_tap(const char *taplib, int kind, int open_too) {
     }
     return fails;
 }
+#endif

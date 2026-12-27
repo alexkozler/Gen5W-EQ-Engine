@@ -118,6 +118,8 @@ if [ -f $T/zygote_in ]; then
     else echo $n > $T/zygote_in; fi
 fi
 [ -d $T/data/eqengine/state/hold ] && /bin/sleep 0.03
+# (0.9.0) the look at what plays runs beside the keeper: a round takes a moment here too
+[ -f $T/data/eqengine/share/play_want ] && /bin/sleep 0.08
 # music that starts a moment after a switch made while nothing played (start_after_set)
 if [ -f $T/start_in ]; then
     n=$(($(cat $T/start_in) - 1))
@@ -711,6 +713,85 @@ later; touch $T/busy
 run lab 0
 ok "off while the audio server has the driver loaded (umount busy, as on the car): detached, then one restart" "[ $(rc) = 0 ] && ! grep -q \" $HALT \" $T/proc/mounts && grep -q \"umount $HALT\" $T/umount.log && [ \"\$(md5sum < $HALT | cut -c1-32)\" = 4e23b3753aecde59b180b374745653a7 ] && [ $(nkills) = 2 ]"
 
+# --- what plays now (0.9.0): the app's request, the keeper's look at the audio server's dump
+playsetup() {  # $1 = the CarPlay app's track: "A 44100" (plays), "I 44100" (there, idle) or "" (none, as with the factory library)
+    labsetup
+    P2=$T/proc/1211; mkdir -p $P2 $T/data/eqengine/share $T/dev; printf 'com.daudio.app.dipo\000\000\000' > $P2/cmdline
+    mkdir -p $T/proc/987; printf 'com.google.android.projection.sink\000' > $T/proc/987/cmdline
+    { set -- $1
+      cat <<'D'
+Output thread 0xb5b96008 internals
+mix buffer : 0xb79a4ae0
+io handle: 101
+TID: 4258
+standby: 0
+Sample rate: 48000
+Output thread 0xb5b96008 stream volumes in dB:
+    0:0, 1:-6, 2:0
+Output thread 0xb5b96008 tracks
+   Name Client Type      Fmt Chn mask Session fCount S F SRate  L dB  R dB    Server Main buf  Aux Buf Flags UndFrmCnt
+      0    166    3 00000001 0000000C      13   8192 S 1 44100     0     0  00054780 B79A4AE0 00000000 0x401      7528 
+D
+      [ -n "$1" ] && echo "      3   1211    3 00000001 00000003     120   7526 $1 3 $2     0     0  00448000 B79A4AE0 00000000 0x000         0 "
+      cat <<'D'
+Output thread 0xb5b96008 active tracks
+   Name Client Type      Fmt Chn mask Session fCount S F SRate  L dB  R dB    Server Main buf  Aux Buf Flags UndFrmCnt
+D
+      [ "$1" = A ] && echo "      3   1211    3 00000001 00000003     120   7526 $1 3 $2     0     0  00448000 B79A4AE0 00000000 0x000         0 "
+      [ -z "$1" ] && echo "      2    987    3 00000001 00000003      21   8916 A 3 48000     0     0  0096B43E B79A4AE0 00000000 0x000         0 "
+      cat <<'D'
+Normal mixer raw underrun counters: partial=0 empty=0
+
+- 1 Effect Chains:
+Effects for session 0:
+	Num fx In buffer   Out buffer   Active tracks:
+	01     0xb79a4ae0  0xb79a4ae0   0
+Output thread 0xb59e9008 internals
+io handle: 102
+TID: 4259
+Sample rate: 44100
+Output thread 0xb59e9008 active tracks
+   Name Client Type      Fmt Chn mask Session fCount S F SRate  L dB  R dB    Server Main buf  Aux Buf Flags UndFrmCnt
+      0    990    5 00000001 00000003      30   1024 A 3 22050     0     0  0096B43E B7F00000 00000000 0x000         0 
+Normal mixer raw underrun counters: partial=0 empty=0
+D
+    } > $T/play_dump
+    cat > $T/stubs/dumpsys <<'S'
+#!/bin/sh
+[ "$1" = media.audio_flinger ] || exit 0
+echo dump >> /tmp/eqeact/dumps.log
+# the look at what plays hangs (told by where its output goes), the keeper's own dumps do not
+[ -f /tmp/eqeact/play_hang ] && [ "$(readlink /proc/$$/fd/1)" = /tmp/eqeact/dev/eqengine-play.txt ] && exec /bin/sleep 60
+cat /tmp/eqeact/play_dump
+S
+    chmod +x $T/stubs/dumpsys; rm -f $T/dumps.log
+    # the link plays at 48 kHz already: the keeper has nothing to switch
+    echo "48000 44100" > $T/rates; echo 48000 > $T/link_rate; echo 48000 > $T/link_fps; $T/stubs/asound
+}
+want() { echo "$(( $(cut -d. -f1 $T/proc/uptime) + ${1:-0} )) ${2:-3}" > $T/data/eqengine/share/play_want; }
+ndumps() { [ -f $T/dumps.log ] && wc -l < $T/dumps.log || echo 0; }
+PL=$LS/playing
+playsetup "A 44100"; keep 7; N0=$(ndumps)
+ok "plays: the app asks for nothing: no look, no file" "[ ! -f $PL ] && [ ! -f $LS/cp_android ]"
+playsetup "A 44100"; want; keep 5
+ok "plays: CarPlay through Android: its own rate, the output's rate; the idle track and the second output left out" "[ \"\$(sed 1d $PL)\" = \"\$(printf 'server=%s\\nout=48000\\ntrack=1211 3 44100' \$(cat $T/mspid))\" ] && head -n1 $PL | grep -q '^at=70[0-9]\$' && [ \"\$(stat -c %a $PL)\" = 644 ] && [ ! -f $T/dev/eqengine-play.txt ]"
+ok "plays: CarPlay through Android is kept for this car start, and noted once" "[ -s $LS/cp_android ] && [ \"\$(grep -c 'CarPlay plays through Android at this start' $LS/output.log)\" = 1 ]"
+playsetup "A 44100"; want 0 100; keep 7; N1=$(ndumps)
+playsetup "A 44100"; want 0 1; keep 7; N3=$(ndumps)
+ok "plays: looks only as often as the app asks: once in seven rounds (every 100 s), or one after the other (every second)" "[ $N1 = $((N0 + 1)) ] && [ $N3 -ge $((N0 + 2)) ] && [ $N3 -le $((N0 + 4)) ]"
+playsetup "I 44100"; want; keep 5
+ok "plays: CarPlay's track there but idle: nothing plays, CarPlay through Android all the same" "[ \"\$(grep -c '^track=' $PL)\" = 0 ] && grep -qx 'out=48000' $PL && [ -s $LS/cp_android ]"
+playsetup ""; want; keep 5
+ok "plays: Android Auto at 48 kHz, no track of the CarPlay app's: CarPlay is not through Android" "grep -qx 'track=987 3 48000' $PL && [ ! -f $LS/cp_android ]"
+playsetup "A 44100"; want -9; keep 2
+ok "plays: a request over 8 s old (the screen is closed): no look" "[ ! -f $PL ]"
+for w in "x 3" "700" "700 x" "99999999999999999999 3" "700 99999" ""; do
+    playsetup "A 44100"; echo "$w" > $T/data/eqengine/share/play_want; keep 2
+    ok "plays: a request that is not two numbers ('$w'): no look, the keeper goes on" "[ ! -f $PL ] && [ $(rc) = 0 ] && grep -q '48 kHz keeper started' $LS/output.log && ! grep -qi 'arithmetic\|unexpected\|bad number\|syntax' $T/out.txt"
+done
+playsetup "A 44100"; want 0 100; echo "at=600" > $PL; touch $T/play_hang; keep 9
+ok "plays: an audio server that does not answer: the look ends after 5 s, what was known goes, no other look for 30 s, the keeper goes on" "[ ! -f $PL ] && [ $(ndumps) = $((N0 + 1)) ] && [ ! -f $T/dev/eqengine-play.txt ] && [ $(rc) = 0 ]"
+
 # --- the 48 kHz keeper
 labsetup
 MIX0=$(cat $T/af/mix)
@@ -987,8 +1068,11 @@ DCMD5=$(md5sum < $T/system/etc/dipo_audio.conf | cut -c1-32)
 ok "report: CarPlay probe: config files named for CarPlay by md5 only; no texts, properties or file content (those are for All logs)" "grep -qx \"  config file /system/etc/dipo_audio.conf (factory file): md5 $DCMD5\" $T/probe.txt && ! grep -q 'unrelated.conf' $T/probe.txt && ! grep -q -e 'audio_out=tinyalsa' -e 'texts in the CarPlay code' -e 'persist.dipo.audio.output' -e 'properties for CarPlay' \"$RF\" && [ ! -f $T/strings.log ]"
 ok "report: the properties section lists ro.debuggable and ro.secure (allowlist), not others" "grep -q '^\[ro.debuggable\]: \[1\]' \"$RF\" && grep -q '^\[ro.secure\]: \[1\]' \"$RF\" && ! grep -q 'ro.some.other' \"$RF\""
 rm -rf $T/proc/2290; mkdir -p $T/usb2
+export EQE_SCREEN='1280x720 px, 240 dpi'
 run report $T/usb2 $T/app 1
+unset EQE_SCREEN
 RF2=$(ls $T/usb2/EQENGINE/report_*.txt 2>/dev/null | head -n1)
+ok "report: the screen's size as the app gives it (nothing without it)" "grep -qx \"the app's part of the screen: 1280x720 px, 240 dpi\" \"$RF2\" && ! grep -q 'part of the screen' \"$RF\""
 sed -n '/^-- CarPlay app.s audio code (symbol tables only)$/,/^====/p' "$RF2" > $T/probe2.txt
 ok "report: CarPlay probe: the app not running is one line; libtinyalsa.so and the properties still there" "[ \$(grep -c 'CarPlay app' $T/probe2.txt) = 2 ] && grep -qx '  the factory CarPlay app (com.daudio.app.dipo) is not running' $T/probe2.txt && ! grep -q '^  library ' $T/probe2.txt && grep -q 'libtinyalsa.so (factory file, not copied)' $T/probe2.txt && grep -q 'ro.secure' $T/probe2.txt"
 run report $T/nousb $T/app 1
@@ -1069,7 +1153,9 @@ for n in 00 01 02 03; do echo "tombstone $n" > $T/data/tombstones/tombstone_$n; 
 touch -d '2026-11-01 10:00' $T/data/tombstones/tombstone_00 $T/data/tombstones/tombstone_01
 echo "act.sh as installed" > $T/data/eqengine/bin/act.sh; touch -d '2026-11-10 10:00' $T/data/eqengine/bin/act.sh
 touch -d '2026-11-15 10:00' $T/data/tombstones/tombstone_02; touch -d '2026-11-16 10:00' $T/data/tombstones/tombstone_03
+echo half > $T/data/eqengine/state/playing.tmp
 run save $T/usb3 $T/app 1
+ok "save (0.9.0): a state file that is just being written is left out" "[ $(rc) = 0 ] && [ -z \"\$(find $T/usb3 -name '*.tmp*')\" ]"
 SD=$(ls -d $T/usb3/EQENGINE/*/ 2>/dev/null | head -n1)
 ok "save: only the tombstones written since the install are copied" "[ $(rc) = 0 ] && [ -f ${SD}tombstone_02.txt ] && [ -f ${SD}tombstone_03.txt ] && [ ! -f ${SD}tombstone_00.txt ] && [ ! -f ${SD}tombstone_01.txt ]"
 ok "save: tombstones_list.txt lists all of them, and which were copied" "[ \$(grep -c '^-.* tombstone_0[0-3]\$' ${SD}tombstones_list.txt) = 4 ] && grep -qx 'copied here (written since this install of EQ Engine): tombstone_02 tombstone_03' ${SD}tombstones_list.txt"

@@ -66,6 +66,11 @@ final class Overlay extends FrameLayout {
         addView(stack, lp);
     }
 
+    /** A dialog's width: v dp, or the screen's with a margin on both sides (0.9.0). */
+    private int cardW(float v) {
+        return Math.min(dp(v), getResources().getDisplayMetrics().widthPixels - 2 * dp(16));
+    }
+
     private int dp(float v) {
         return Ui.dp(getContext(), v);
     }
@@ -371,7 +376,7 @@ final class Overlay extends FrameLayout {
         }));
         card.addView(buttons);
         // a long text gets a wider card, so that its end (often the part about being parked) is in sight
-        int wide = b.getPaint().measureText(body) > 9 * dp(540) ? dp(860) : dp(600);
+        int wide = b.getPaint().measureText(body) > 9 * dp(540) ? cardW(860) : cardW(600);
         scrim.addView(card, new LayoutParams(wide, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         scrim.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
@@ -449,7 +454,7 @@ final class Overlay extends FrameLayout {
                 sv.scrollTo(0, Math.max(0, at.getTop() - dp(60)));
             }
         });
-        scrim.addView(card, new LayoutParams(dp(490), LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        scrim.addView(card, new LayoutParams(cardW(490), LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         scrim.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 closeDialog(scrim);
@@ -553,7 +558,7 @@ final class Overlay extends FrameLayout {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         rl.setMargins(0, dp(12), dp(8), dp(4));
         card.addView(row, rl);
-        scrim.addView(card, new LayoutParams(dp(560), LayoutParams.WRAP_CONTENT));
+        scrim.addView(card, new LayoutParams(cardW(560), LayoutParams.WRAP_CONTENT));
         addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         dialog = scrim;
         typing = scrim;

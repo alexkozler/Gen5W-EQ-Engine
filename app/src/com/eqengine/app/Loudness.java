@@ -55,9 +55,23 @@ final class Loudness {
         return (int) Math.round(maxCdb * amount(Math.min(vol, VOL_MAX), low, normal) / 10.0) * 10;
     }
 
-    /** Puts preset p's values into s (Custom keeps what is there). */
+    /**
+     * Preset p chosen: its values into s. One's own values (Custom) are kept aside meanwhile, and Custom puts
+     * them back (0.9.0; a preset used to replace them for good). Custom with none kept: the values stay as they are.
+     */
     static void applyPreset(EqSettings s, int p) {
+        if (s.liftPreset == CUSTOM && p != CUSTOM)
+            s.ownLift = new int[] {s.bassLift, s.trebleLift, s.lowVol, s.normalVol, s.bassLiftHz, s.trebleLiftHz};
+        boolean back = p == CUSTOM && s.liftPreset != CUSTOM && s.ownLift != null;
         s.liftPreset = p;
+        if (back) {
+            s.bassLift = s.ownLift[0];
+            s.trebleLift = s.ownLift[1];
+            s.lowVol = s.ownLift[2];
+            s.normalVol = s.ownLift[3];
+            s.bassLiftHz = s.ownLift[4];
+            s.trebleLiftHz = s.ownLift[5];
+        }
         if (p < 0 || p >= PRESETS.length) return;
         s.bassLift = PRESETS[p][0];
         s.trebleLift = PRESETS[p][1];

@@ -39,7 +39,7 @@
 # Prints EQE_OK at the end when the action completed, or EQE_WAIT (then the reason) when a restart
 # was refused because another one is running or the last one was too recent.
 
-VER=0.8.8
+VER=0.9.0
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -1590,6 +1590,103 @@ keep_stop() {
     exit 0
 }
 
+# ---- what plays now (0.9.0)
+#
+# The app's pages name the music that really plays and its own rate (Bluetooth audio, or CarPlay when a
+# package plays it through Android, is converted at the 48 kHz output). Only the audio server's dump has a
+# track's rate, and an app may not ask for it. So while its screen shows, the app writes
+# share/play_want ("<uptime> <seconds between two looks>"), and the keeper looks that often until the
+# request is 8 s old. With the screen closed nothing runs. The dump is made in the background, in memory (/dev),
+# and read at a later round, so the keeper's every-second round never waits for it. state/playing:
+#   at=<uptime>  server=<the audio server's pid>  out=<the main output's rate>
+#   track=<client pid> <stream type> <rate>      one line for each track that plays on the main output
+# state/cp_android is made, for the rest of the car start, once the factory CarPlay app has a track on
+# the main output: with the factory's own CarPlay library it never has one (it plays to the link itself).
+PLAYF=$S/playing
+PLAYD=$SYS/dev/eqengine-play.txt
+play_tick() {
+    if [ -n "$K_DUMP" ]; then
+        play_take
+        return 0
+    fi
+    [ -f $D/share/play_want ] && [ -n "$K_PID" ] || return 0
+    _pw=""; _pp=""
+    read -r _pw _pp _px < $D/share/play_want
+    case "$_pw" in ''|*[!0-9]*|??????????*) return 0 ;; esac
+    case "$_pp" in ''|*[!0-9]*|????*) return 0 ;; esac
+    up_now
+    _pa=$((UPNOW - _pw))
+    [ $_pa -ge -2 ] && [ $_pa -le 8 ] || return 0
+    [ $((UPNOW - K_PLAYED)) -ge $_pp ] || return 0
+    K_PLAYED=$UPNOW
+    K_DSRV=$K_PID
+    rm -f $PLAYD
+    ( umask 077; exec dumpsys media.audio_flinger > $PLAYD 2>/dev/null < /dev/null ) &
+    K_DUMP=$!
+}
+
+# the dump play_tick started, once it is there
+play_take() {
+    up_now
+    if [ -d /proc/$K_DUMP ]; then
+        [ $((UPNOW - K_PLAYED)) -lt 5 ] && return 0
+        # the audio server does not answer: not asked again for 30 s
+        command kill -9 $K_DUMP 2>/dev/null
+        wait $K_DUMP 2>/dev/null
+        K_DUMP=""
+        K_PLAYED=$((UPNOW + 30))
+        rm -f $PLAYD $PLAYF
+        return 0
+    fi
+    wait $K_DUMP 2>/dev/null
+    K_DUMP=""
+    if [ "$K_DSRV" != "$K_PID" ] || [ ! -s $PLAYD ]; then
+        rm -f $PLAYD $PLAYF
+        return 0
+    fi
+    _pcp=""
+    {
+        echo "at=$K_PLAYED"
+        echo "server=$K_DSRV"
+        _pn=0; _ps=""
+        while read -r _a _b _c _d _e _f _g _h _i _j _k; do
+            case "$_a $_b" in
+                "Output thread")
+                    case "$_d" in
+                        internals) _pn=$((_pn + 1)); _ps=int ;;
+                        tracks) _ps=trk ;;
+                        active) _ps=act ;;
+                        *) _ps="" ;;
+                    esac
+                    # the main output is the first in the dump (main_out)
+                    [ $_pn -gt 1 ] && break
+                    continue ;;
+                "Sample rate:") [ "$_ps" = int ] && echo "out=$_c"; continue ;;
+                "Normal mixer") _ps=""; continue ;;
+            esac
+            case "$_ps" in trk|act) ;; *) continue ;; esac
+            case "$_a$_b" in ''|*[!0-9]*) continue ;; esac
+            if [ $_ps = act ]; then
+                [ "$_h" = A ] && echo "track=$_b $_c $_j"
+            elif [ -z "$_pcp" ] && [ ! -f $S/cp_android ]; then
+                _pc=""
+                [ -f $PROC/$_b/cmdline ] && read -r _pc < $PROC/$_b/cmdline
+                case "$_pc" in
+                    $CP_APP*) _pcp=$_b ;;
+                esac
+            fi
+        done < $PLAYD
+    } > $PLAYF.tmp
+    rm -f $PLAYD
+    chmod 644 $PLAYF.tmp
+    mv $PLAYF.tmp $PLAYF
+    if [ -n "$_pcp" ]; then
+        echo "$UPNOW $_pcp" > $S/cp_android
+        chmod 644 $S/cp_android
+        out_log "the factory CarPlay app (pid $_pcp) has a track on Android's main output: CarPlay plays through Android at this start"
+    fi
+}
+
 keep_loop() {
     trap keep_stop TERM INT
     echo $$ > $KEEP_PID
@@ -1603,7 +1700,7 @@ keep_loop() {
     K_SINCE=0; K_IDLED=""; K_IDLESW=""; K_UNSAFE=""; K_MISSAID=""; K_HOLDFAIL=""; K_IRETRY=""
     K_NOTE=""; K_OTHER=""; K_OTHER_NAME=""; K_OTHER_AT=""; K_PREV_STATE=""; K_PREV_NOTE=""
     LO_TID=""; LO_NTID=""; LO_PID=""; LO_NAME=""; LO_STATE=""; LO_RATE=""; O_FPS=""; HOLD_OTHER=""
-    SR1=""; LR=""
+    SR1=""; LR=""; K_PLAYED=-1000; K_DUMP=""; K_DSRV=""
     # 0.6.3 marked "no switch while nothing plays" here; 0.6.4 switches with a silent track instead
     rm -f $IDLE_BAD
     hold_end
@@ -1656,6 +1753,7 @@ keep_loop() {
             set -- $(main_out)
             K_IO=$1; K_TID=$2; K_OUT=$3; K_LAST=""
         fi
+        play_tick
         if [ -f $S/disabled ] && [ "$K_OUT" != 48000 ]; then
             # EQ Engine is off and the main output is not left at 48 kHz: nothing more to do
             out_log "EQ Engine is off; the keeper stops"
@@ -3182,6 +3280,8 @@ report() {
         echo "-- CarPlay app's audio code (symbol tables only)"
         carplay_probe | safe
         report_section "Properties (build and audio only)"
+        # (0.9.0: from the app; the screens come in two widths)
+        [ -n "$EQE_SCREEN" ] && echo "the app's part of the screen: $EQE_SCREEN" | safe
         report_props
         report_section "Apps playing through Android's audio server"
         if [ -n "$RPT_AF" ]; then client_names; else echo "(the audio server did not answer its dump)"; fi
@@ -3697,6 +3797,8 @@ save)
     [ -f "$A/eqengine.log" ] && save_cp "$A/eqengine.log" app.log
     [ -f "$A/eqengine.old.log" ] && save_cp "$A/eqengine.old.log" app.old.log
     for f in $S/*; do
+        # (0.9.0) a file that is just being written (then renamed) may be gone at the copy: not a full stick
+        case "$f" in *.tmp) continue ;; esac
         [ -f "$f" ] && save_cp "$f" "state_${f##*/}.txt"
     done
     for f in $D/settings/*; do

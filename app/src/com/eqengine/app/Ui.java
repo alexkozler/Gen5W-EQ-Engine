@@ -51,6 +51,20 @@ final class Ui {
         return (int) (v * density(c) + 0.5f);
     }
 
+    /**
+     * 0.9.0: a size from side to side (a gap, the space in a card or button): v dp on a screen as wide as the 10.25
+     * and 12.3 inch units' (1280 dp), less in proportion on a narrower one, but not under three quarters.
+     */
+    static int wdp(Context c, float v) {
+        float wide = c.getResources().getDisplayMetrics().widthPixels / (1280 * density(c));
+        return dp(c, v * Math.max(0.75f, Math.min(1f, wide)));
+    }
+
+    /** The width of a button that is only a sign (- or +): as wdp, but never narrower than a finger needs. */
+    static int buttonW(Context c, float v) {
+        return Math.max(dp(c, 48), wdp(c, v));
+    }
+
     static GradientDrawable round(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -137,8 +151,8 @@ final class Ui {
         }
         b.setBackground(states(n, p, null, d));
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(c, 20), 0, dp(c, 20), 0);
-        if (L.longer()) b.setSingleLine(true); // (then it gets smaller instead of wrapping; before the height, which it would drop)
+        b.setPadding(wdp(c, 20), 0, wdp(c, 20), 0);
+        b.setSingleLine(true); // (then it gets smaller instead of wrapping; before the height, which it would drop)
         b.setMinHeight(dp(c, 46));
         b.setClickable(true);
         b.setOnClickListener(l);
@@ -159,8 +173,9 @@ final class Ui {
         t.setBackground(states(outlined(Color.TRANSPARENT, OUTLINE, sw, r), outlined(SURFACE_HI, OUTLINE, sw, r),
                 round(secondary ? SECONDARY_CONTAINER : PRIMARY_CONTAINER, r), null));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        if (L.longer()) t.setSingleLine(true);
+        t.setPadding(wdp(c, 16), 0, wdp(c, 16), 0);
+        ((FitText) t).mayBeBold = true;
+        t.setSingleLine(true);
         t.setMinHeight(dp(c, 42));
         t.setClickable(true);
         t.setOnClickListener(l);
@@ -179,7 +194,7 @@ final class Ui {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(round(SURFACE, dp(c, 16)));
-        l.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 12));
+        l.setPadding(wdp(c, 18), dp(c, 14), wdp(c, 18), dp(c, 12));
         if (title != null) {
             TextView t = text(c, title, 19, ON_SURFACE, true);
             t.setPadding(0, 0, 0, dp(c, 8));
@@ -256,8 +271,8 @@ final class Ui {
             for (int i = 0; i < labels.length; i++) {
                 TextView t = text(c, labels[i], 18, ON_SURFACE, true);
                 t.setGravity(Gravity.CENTER);
-                if (L.longer()) t.setSingleLine(true);
-                t.setPadding(dp(c, 20), 0, dp(c, 20), 0);
+                t.setSingleLine(true);
+                t.setPadding(wdp(c, 20), 0, wdp(c, 20), 0);
                 t.setBackground(states(round(Color.TRANSPARENT, r), round(SURFACE_HI, r), round(PRIMARY_CONTAINER, r), null));
                 t.setClickable(true);
                 final int k = i;

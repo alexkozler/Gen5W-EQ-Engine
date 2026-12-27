@@ -52,7 +52,9 @@ final class EqSettings {
      */
     static final int CH_LR = 0, CH_MID = 1, CH_SIDE = 2;
     static final String[] CH_NAMES = {"L+R", "Mid", "Side"};
-    static final int WIDTH_MIN = 0, WIDTH_MAX = 150, WIDTH_STEP = 10;
+    static final int WIDTH_MIN = 0, WIDTH_MAX = 200, WIDTH_STEP = 10;
+    /** The widest the filters before 0x32C take (0.7.8 .. 0.8.8). */
+    static final int WIDTH_MAX_078 = 150;
     static final int[] MONO_CHOICES = {0, 80, 120, 150};
 
     boolean eqOn = true;
@@ -83,12 +85,15 @@ final class EqSettings {
     String crashAck = "";         // after 0.7.6: the car start whose "kept restarting" the app has told the user about (its boot id)
     int width = 100;              // 0.7.8: stereo width, percent (100 = as recorded)
     int monoHz = 0;               // 0.7.8: mono bass below this frequency (0 = off)
+    boolean swapSides = false;    // 0.9.0: left and right swapped (Settings), for speakers wired to the wrong sides
     // Loudness (its own page; not part of presets or Undo). The lift playing now is Loudness.nowLo/nowHi.
     boolean liftOn = false;
     int liftPreset = Loudness.MODERATE;
     int bassLift = 350, bassLiftHz = Loudness.PRESET_BASS_HZ;       // the most bass lift (0.01 dB) and its shelf's midpoint
     int trebleLift = 150, trebleLiftHz = Loudness.PRESET_TREBLE_HZ; // the most treble lift and its shelf's midpoint
     int lowVol = 3, normalVol = 12;             // all of the lift up to this car volume, nothing from that one
+    /** 0.9.0: Custom's values while a preset plays {bassLift, trebleLift, lowVol, normalVol, bassLiftHz, trebleLiftHz} (Loudness.applyPreset), or null; never changed in place. */
+    int[] ownLift;
     /** Loaded from settings another app version saved (or from none): detailed logging was reset. */
     boolean fromOtherVersion;
     /**
@@ -125,6 +130,7 @@ final class EqSettings {
         s.langAsked = langAsked;
         s.width = width;
         s.monoHz = monoHz;
+        s.swapSides = swapSides;
         s.liftOn = liftOn;
         s.liftPreset = liftPreset;
         s.bassLift = bassLift;
@@ -133,6 +139,7 @@ final class EqSettings {
         s.trebleLiftHz = trebleLiftHz;
         s.lowVol = lowVol;
         s.normalVol = normalVol;
+        s.ownLift = ownLift;
         return s;
     }
 
@@ -381,13 +388,16 @@ final class EqSettings {
      * the band count and 20 Expert bands) for 0.6.11's filter; layout 2 (int32[17], with the
      * end-band types) for 0.6.6 .. 0.6.10's; layout 1 (int32[16]) for an older one still in the
      * audio server. The older layouts carry the Easy EQ only.
+     * restOk: a filter that can play the rest with the EQ's bands off (Engine.restLib). wide: one that
+     * takes a width up to WIDTH_MAX, below 0 with left and right swapped (Engine.wideLib); an older one gets at
+     * most WIDTH_MAX_078, not swapped.
      */
-    byte[] toParam(int layout, boolean restOk) {
+    byte[] toParam(int layout, boolean restOk, boolean wide) {
         int[] v = new int[layout >= 5 ? 25 + 4 * NX : layout == 4 ? 21 + 4 * NX : layout == 3 ? 19 + 4 * NX : layout == 2 ? 17 : 16];
         v[0] = layout >= 5 ? 5 : layout == 4 ? 4 : layout == 3 ? 3 : layout == 2 ? 2 : 1;
         // 0.8.2: the EQ switch is the bands' and the preamp's; with it off, Loudness and Positional Sound
         // still play when one of them is set (2: a filter from 0.8.2 on; an older one has only all or nothing)
-        boolean rest = !eqOn && restOk && restSet(layout);
+        boolean sw = wide && swapSides, rest = !eqOn && restOk && restSet(layout, wide);
         v[1] = eqOn ? 1 : rest ? 2 : 0;
         int lo = layout >= 5 && liftOn ? clamp(Loudness.nowLo, 0, Loudness.BASS_MAX) : 0;
         int hi = layout >= 5 && liftOn ? clamp(Loudness.nowHi, 0, Loudness.TREBLE_MAX) : 0;
@@ -395,8 +405,9 @@ final class EqSettings {
         v[2] = clamp((rest ? 0 : preamp) - Math.max(lo, hi), PRE_MIN, PRE_MAX);
         v[3] = guard ? 1 : 0;
         for (int i = 0; i < NB; i++) v[4 + i] = clamp(bands[i], BAND_MIN, BAND_MAX);
-        v[14] = delayUs(true);
-        v[15] = delayUs(false);
+        // (swapped: the car's left speakers are on the right output, so what they wait goes there)
+        v[14] = delayUs(!sw);
+        v[15] = delayUs(sw);
         if (layout >= 2) v[16] = ends();
         if (layout >= 3) {
             v[17] = expert ? 1 : 0;
@@ -410,7 +421,7 @@ final class EqSettings {
             }
         }
         if (layout >= 4) {
-            v[19 + 4 * NX] = clamp(width, WIDTH_MIN, WIDTH_MAX);
+            v[19 + 4 * NX] = clamp(width, WIDTH_MIN, wide ? WIDTH_MAX : WIDTH_MAX_078) * (sw ? -1 : 1);
             v[20 + 4 * NX] = monoHz <= 0 ? 0 : clamp(monoHz, 40, 250);
         }
         if (layout >= 5) {
@@ -422,9 +433,12 @@ final class EqSettings {
         return Engine.intsToBytes(v);
     }
 
-    /** Something outside the EQ is set that a filter taking this layout plays (it plays with the EQ off too). */
-    boolean restSet(int layout) {
-        return delayUs(true) > 0 || delayUs(false) > 0 || layout >= 4 && (width != 100 || monoHz > 0) || layout >= 5 && liftOn;
+    /**
+     * Something outside the EQ is set that a filter taking this layout plays (it plays with the EQ off too).
+     * wide: one that takes left and right swapped (Engine.wideLib).
+     */
+    boolean restSet(int layout, boolean wide) {
+        return wide && swapSides || delayUs(true) > 0 || delayUs(false) > 0 || layout >= 4 && (width != 100 || monoHz > 0) || layout >= 5 && liftOn;
     }
 
     /** Delay for the left (true) or right channel: the sound moves to one side because the other side waits. */
@@ -465,9 +479,10 @@ final class EqSettings {
 
     String describe() {
         StringBuilder sb = new StringBuilder();
-        sb.append("eq ").append(eqOn ? "on" : restSet(5) ? "off (the rest on)" : "off").append(", preamp ").append(db(preamp)).append(", clip guard ")
+        sb.append("eq ").append(eqOn ? "on" : restSet(5, false) ? "off (the rest on)" : "off").append(", preamp ").append(db(preamp)).append(", clip guard ")
                 .append(guard ? "on" : "off").append(", sound ").append(moveText()).append(" (L ").append(delayUs(true))
                 .append(" us, R ").append(delayUs(false)).append(" us)");
+        if (swapSides) sb.append(", left and right swapped");
         if (width != 100 || monoHz != 0)
             sb.append(", width ").append(width).append("%, mono bass ").append(monoHz > 0 ? "below " + monoHz + " Hz" : "off");
         if (liftOn)
@@ -573,6 +588,7 @@ final class EqSettings {
                     else if (k.equals("lang")) s.lang = L.known(v) ? v : "";
                     else if (k.equals("lang_asked")) s.langAsked = v.equals("1");
                     else if (k.equals("width")) s.width = clamp(Integer.parseInt(v), WIDTH_MIN, WIDTH_MAX);
+                    else if (k.equals("swap_sides")) s.swapSides = "1".equals(v);
                     else if (k.equals("lift_on")) s.liftOn = "1".equals(v);
                     else if (k.equals("lift_preset")) s.liftPreset = clamp(Integer.parseInt(v), 0, Loudness.CUSTOM);
                     else if (k.equals("lift_bass")) s.bassLift = clamp(Integer.parseInt(v), 0, Loudness.BASS_MAX);
@@ -581,6 +597,7 @@ final class EqSettings {
                     else if (k.equals("lift_treble_hz")) s.trebleLiftHz = clamp(Integer.parseInt(v), 2000, 16000);
                     else if (k.equals("lift_low")) s.lowVol = clamp(Integer.parseInt(v), 0, Loudness.VOL_MAX);
                     else if (k.equals("lift_normal")) s.normalVol = clamp(Integer.parseInt(v), 0, Loudness.VOL_MAX);
+                    else if (k.equals("lift_own")) s.ownLift = ownLiftOf(v);
                     else if (k.equals("mono_bass")) {
                         int m = Integer.parseInt(v);
                         s.monoHz = m <= 0 ? 0 : clamp(m, 40, 250);
@@ -638,6 +655,18 @@ final class EqSettings {
             s.fromOtherVersion = true;
         }
         return s;
+    }
+
+    /** Custom's values as saved, or null when they are not six values Loudness takes. */
+    private static int[] ownLiftOf(String v) {
+        String[] f = v.split(",");
+        if (f.length != 6) return null;
+        int[] x = new int[6];
+        for (int i = 0; i < 6; i++) x[i] = Integer.parseInt(f[i].trim());
+        boolean ok = x[0] >= 0 && x[0] <= Loudness.BASS_MAX && x[1] >= 0 && x[1] <= Loudness.TREBLE_MAX
+                && x[2] >= 0 && x[3] <= Loudness.VOL_MAX && x[3] - x[2] >= Loudness.MIN_SPAN
+                && x[4] >= 40 && x[4] <= 300 && x[5] >= 2000 && x[5] <= 16000;
+        return ok ? x : null;
     }
 
     /**
@@ -725,6 +754,7 @@ final class EqSettings {
         sb.append("lang_asked=").append(langAsked ? 1 : 0).append('\n');
         sb.append("width=").append(width).append('\n');
         sb.append("mono_bass=").append(monoHz).append('\n');
+        sb.append("swap_sides=").append(swapSides ? 1 : 0).append('\n');
         sb.append("lift_on=").append(liftOn ? 1 : 0).append('\n');
         sb.append("lift_preset=").append(liftPreset).append('\n');
         sb.append("lift_bass=").append(bassLift).append('\n');
@@ -733,6 +763,11 @@ final class EqSettings {
         sb.append("lift_treble_hz=").append(trebleLiftHz).append('\n');
         sb.append("lift_low=").append(lowVol).append('\n');
         sb.append("lift_normal=").append(normalVol).append('\n');
+        if (ownLift != null) {
+            sb.append("lift_own=");
+            for (int i = 0; i < ownLift.length; i++) sb.append(i == 0 ? "" : ",").append(ownLift[i]);
+            sb.append('\n');
+        }
         sb.append("app=").append(MainActivity.VERSION).append('\n');
         sb.append("bands=");
         for (int i = 0; i < NB; i++) sb.append(i == 0 ? "" : ",").append(bands[i]);

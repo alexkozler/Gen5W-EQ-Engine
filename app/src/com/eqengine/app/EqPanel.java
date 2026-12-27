@@ -53,7 +53,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
     private int preamp;
     private final int[] bands = new int[EqSettings.NB];
     private int[] resp;
-    private boolean eqOn = true;
+    private boolean eqOn = true, plays = true;
     private boolean lowShelf, highShelf;
 
     // geometry
@@ -65,10 +65,9 @@ final class EqPanel extends View implements LiveLayer.Geometry {
     // touch
     private int activeCol = -1;
     private int chipCol = -1;
-    private long lastDownAt;
-    private int lastDownCol = -1;
-    private float downY;
+    private final SlideTouch touch = new SlideTouch();
     private int downValue;
+    private boolean changed;       // this drag has changed the slider
 
     EqPanel(Context c) {
         super(c);
@@ -108,6 +107,17 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         lowShelf = s.lowShelf;
         highShelf = s.highShelf;
         invalidate();
+    }
+
+    /** 0.9.0: whether what is set here plays now; not (EQ Engine off or not connected) looks as with the EQ off. */
+    void setPlays(boolean plays) {
+        if (plays == this.plays) return;
+        this.plays = plays;
+        invalidate();
+    }
+
+    private boolean on() {
+        return eqOn && plays;
     }
 
     void setResponse(int[] resp) {
@@ -314,7 +324,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
      * largest point of the filter's own response (20 Hz .. 20 kHz) plus the preamp.
      */
     private boolean autoWarn() {
-        if (!eqOn || resp == null || resp.length != Engine.NRESP) return false;
+        if (!on() || resp == null || resp.length != Engine.NRESP) return false;
         int m = Integer.MIN_VALUE;
         for (int v : resp) if (v != Engine.RESP_NONE) m = Math.max(m, v);
         return m != Integer.MIN_VALUE && (m + preamp) / 100f > XPanel.AUTO_WARN_DB;
@@ -378,7 +388,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
 
     private void drawSlider(Canvas c, int col, int v) {
         float cx = cxOf(col);
-        boolean dim = !eqOn; // (the preamp too: with the EQ off it does not play)
+        boolean dim = !on(); // (the preamp too: with the EQ off it does not play)
         r.set(cx - trackW / 2, trackTop, cx + trackW / 2, trackBottom);
         c.drawRoundRect(r, trackW / 2, trackW / 2, pTrack);
         float y0 = yFor(col, 0), y = yFor(col, v);
@@ -407,7 +417,7 @@ final class EqPanel extends View implements LiveLayer.Geometry {
     private void drawCurve(Canvas c) {
         path.reset();
         boolean started = false;
-        pCurve.setAlpha(eqOn ? 210 : 70);
+        pCurve.setAlpha(on() ? 210 : 70);
         if (resp != null && resp.length == Engine.NRESP) {
             for (int k = 0; k < Engine.NRESP; k++) {
                 if (resp[k] == Engine.RESP_NONE) continue;
@@ -448,29 +458,20 @@ final class EqPanel extends View implements LiveLayer.Geometry {
             if ((col == 0 || col == 1 || col == 10) && inLabels(e.getY())) {
                 // the Auto or Peak/Shelf chip: a tap there acts and never moves the slider
                 chipCol = col;
-                lastDownCol = -1;
+                touch.forget();
                 invalidate();
                 return true;
             }
-            long now = e.getEventTime();
-            if (col == lastDownCol && now - lastDownAt < 350) {
-                // double tap: back to 0
-                lastDownCol = -1;
-                setCol(col, 0);
-                if (listener != null) listener.onSlider(col, 0, true);
-                activeCol = -1;
-                return true;
-            }
-            lastDownCol = col;
-            lastDownAt = now;
+            touch.down(col, e.getY(), e.getX(), e.getEventTime(), getResources().getDisplayMetrics().density);
             activeCol = col;
-            downY = e.getY();
-            downValue = col == 0 ? preamp : bands[col - 1];
+            downValue = value(col);
+            changed = false;
             getParent().requestDisallowInterceptTouchEvent(true);
+            invalidate();
             return true;
         }
         case MotionEvent.ACTION_MOVE:
-            if (activeCol >= 0) moveTo(e.getY(), false);
+            if (activeCol >= 0) drag(e, false);
             return true;
         case MotionEvent.ACTION_UP:
             if (chipCol >= 0) {
@@ -483,13 +484,22 @@ final class EqPanel extends View implements LiveLayer.Geometry {
                 }
                 return true;
             }
-            if (activeCol >= 0) moveTo(e.getY(), true);
+            if (activeCol >= 0) {
+                drag(e, true);
+                // double tap: back to 0
+                if (touch.doubleTap() && value(activeCol) != 0) {
+                    setCol(activeCol, 0);
+                    if (listener != null) listener.onSlider(activeCol, 0, true);
+                }
+            }
             activeCol = -1;
             invalidate();
             return true;
         case MotionEvent.ACTION_CANCEL:
             chipCol = -1;
-            if (activeCol >= 0) moveTo(e.getY(), true);
+            // (Android gives a cancelled touch another place than the finger's: what the drag did is kept, and saved)
+            if (activeCol >= 0 && changed && listener != null) listener.onSlider(activeCol, value(activeCol), true);
+            touch.forget();
             activeCol = -1;
             invalidate();
             return true;
@@ -498,15 +508,24 @@ final class EqPanel extends View implements LiveLayer.Geometry {
         }
     }
 
-    /** Relative drag: the slider moves with the finger from where it was (a tap changes nothing). */
-    private void moveTo(float y, boolean done) {
+    private int value(int col) {
+        return col == 0 ? preamp : bands[col - 1];
+    }
+
+    /** Relative drag: the slider moves with the finger from where it was; the listener hears only of changes (a tap has none). */
+    private void drag(MotionEvent e, boolean done) {
+        float by = touch.moved(e.getY(), e.getX());
+        if (!touch.dragging()) return;
         float span = trackBottom - trackTop - thumbH;
         float lo = activeCol == 0 ? EqSettings.PRE_MIN : EqSettings.BAND_MIN;
         float hi = activeCol == 0 ? EqSettings.PRE_MAX : EqSettings.BAND_MAX;
-        int v = EqSettings.clamp(EqSettings.snap(Math.round(downValue + (downY - y) / span * (hi - lo))), (int) lo, (int) hi);
-        int old = activeCol == 0 ? preamp : bands[activeCol - 1];
-        if (v != old) setCol(activeCol, v);
-        if (listener != null && (v != old || done)) listener.onSlider(activeCol, v, done);
+        int v = EqSettings.clamp(EqSettings.snap(Math.round(downValue - by / span * (hi - lo))), (int) lo, (int) hi);
+        boolean now = v != value(activeCol);
+        if (now) {
+            setCol(activeCol, v);
+            changed = true;
+        }
+        if (listener != null && (now || done && changed)) listener.onSlider(activeCol, v, done);
     }
 
     private void setCol(int col, int v) {

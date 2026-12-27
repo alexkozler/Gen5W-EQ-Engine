@@ -64,7 +64,9 @@ final class CarView extends View {
     // the texts in the shown language (made when what they say changes), and the size each is drawn at
     private final String sLeft, sRight;
     private String widthText, waitText = "";
-    private float widthSize, sideSize, waitSize;
+    private float widthSize, sideSize, waitSize, waitRoom;
+    private boolean waitTwo;
+    private final String[] waitLines = {"", ""};
 
     CarView(Context c) {
         super(c);
@@ -106,16 +108,11 @@ final class CarView extends View {
 
     /** Where the car is in a view of that size. */
     private void place(float w, float h) {
-        H = h / (YB - YA);
-        W = H * 0.44f;
-        float slack = 0;
-        if (W > w * 0.8f) {
-            W = w * 0.8f;
-            H = W / 0.44f;
-            slack = (h - (YB - YA) * H) / 2f;
-        }
+        // (a narrow view: as small as the widest width line needs, and a little more of the rear shows)
+        W = Math.min(h / (YB - YA) * 0.44f, w * 0.96f / (2 * TW * EqSettings.WIDTH_MAX / 100f));
+        H = W / 0.44f;
         cx = w / 2f;
-        top = -YA * H + slack;
+        top = -YA * H;
     }
 
     @Override
@@ -128,7 +125,30 @@ final class CarView extends View {
         // beside the car: from the view's edge to the doors' speakers
         float side = w / 2f - 0.55f * W;
         sideSize = Math.min(Ui.fitSize(t, sLeft, 15 * d, side - 6 * d), Ui.fitSize(t, sRight, 15 * d, side - 6 * d));
-        waitSize = Ui.fitSize(t, L.s(R.string.car_waits, "2.6"), 15 * d, side - 10 * d);
+        waitRoom = side - 10 * d;
+        String s = L.s(R.string.car_waits, "2.6");
+        waitSize = Ui.fitSize(t, s, 15 * d, waitRoom);
+        // (too narrow for it on one line: on two, 0.9.0)
+        waitTwo = waitSize < 13 * d;
+        if (waitTwo) waitSize = twoLines(s, 15 * d);
+    }
+
+    /** The text broken at the space that makes its longer line shortest (into waitLines), and the size at which that fits. */
+    private float twoLines(String s, float size) {
+        t.setTextSize(size);
+        float best = Float.MAX_VALUE;
+        waitLines[0] = s;
+        waitLines[1] = "";
+        for (int i = s.indexOf(' '); i > 0; i = s.indexOf(' ', i + 1)) {
+            String a = s.substring(0, i), b = s.substring(i + 1);
+            float w = Math.max(t.measureText(a), t.measureText(b));
+            if (w < best) {
+                best = w;
+                waitLines[0] = a;
+                waitLines[1] = b;
+            }
+        }
+        return Math.min(Ui.fitSize(t, waitLines[0], size, waitRoom), Ui.fitSize(t, waitLines[1], size, waitRoom));
     }
 
     @Override
@@ -224,7 +244,15 @@ final class CarView extends View {
             t.setTextSize(waitSize);
             t.setColor(Ui.ON_SURFACE_VAR);
             t.setTextAlign(k < 0 ? Paint.Align.RIGHT : Paint.Align.LEFT);
-            c.drawText(waitText, cx + k * (0.55f * W + 10 * d), top + 0.69f * H + 5 * d, t);
+            float wx = cx + k * (0.55f * W + 10 * d), wy = top + 0.69f * H + 5 * d;
+            if (waitTwo) {
+                twoLines(waitText, waitSize);
+                t.setTextSize(waitSize);
+                c.drawText(waitLines[0], wx, wy - 0.6f * waitSize, t);
+                c.drawText(waitLines[1], wx, wy + 0.6f * waitSize, t);
+            } else {
+                c.drawText(waitText, wx, wy, t);
+            }
             t.setTextAlign(Paint.Align.CENTER);
         }
         // which way the sound is moved, and how far: an arrow along the dashboard from the middle

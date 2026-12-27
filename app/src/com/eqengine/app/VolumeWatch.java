@@ -68,8 +68,17 @@ final class VolumeWatch {
      * second on the page) */
     private static final long POLL_MS = 3000, POLL_PAGE_MS = 1000, POLL_CHECK_MS = 30000, POLL_CHECK_PAGE_MS = 5000,
             AFTER_CALLBACK_MS = 150, SUMMARY_MS = 600000;
-    /** Callbacks logged per name before only every 50th is. */
+    /** Callbacks logged per name (since the app's process started, once a car start) before only every 50th is. */
     private static final int LOG_FIRST = 30;
+
+    /**
+     * 0.9.0: how many of a callback are logged. The service's status (8 lines at a time, every few seconds on some
+     * units) and its beeps say nothing about the volume and filled three quarters of the app's log: only the first of
+     * each is written, the rest are counted (logCounts, every 10 minutes).
+     */
+    private static int logFirst(String name) {
+        return name.equals("onStatusChanged") || name.equals("onBeepSound") ? 1 : LOG_FIRST;
+    }
     /** The stream types seen with the music on the car: Android Auto's and CarPlay's. */
     static final int STREAM_ANDROID_AUTO = 22, STREAM_CARPLAY = 14;
     /** The stream type the service names while no source plays (the car's logs): it has no volume. */
@@ -103,7 +112,8 @@ final class VolumeWatch {
     private final SparseArray<String> codeName = new SparseArray<String>();
     private final Map<String, Class<?>[]> argTypes = new HashMap<String, Class<?>[]>();
     private boolean registered;
-    private final Map<String, Integer> counts = new TreeMap<String, Integer>();
+    private final Map<String, Integer> counts = new TreeMap<String, Integer>(); // since the last summary
+    private final Map<String, Integer> seen = new HashMap<String, Integer>();   // since the process started
     private long countsSince;
     // what was read
     private volatile int volume = -1;
@@ -415,12 +425,14 @@ final class VolumeWatch {
         return sb.toString();
     }
 
-    /** On the watch thread: logs the callback (the first 30 of each and every 50th) and, for a volume one, reads soon after. */
+    /** On the watch thread: logs the callback (as logFirst says) and, for a volume one, reads soon after. */
     private void callback(String name, String what, boolean volumeLike) {
         Integer c = counts.get(name);
-        int k = c == null ? 1 : c + 1;
-        counts.put(name, k);
-        if (k <= LOG_FIRST || k % 50 == 0)
+        counts.put(name, c == null ? 1 : c + 1);
+        Integer sn = seen.get(name);
+        int k = sn == null ? 1 : sn + 1, first = logFirst(name);
+        seen.put(name, k);
+        if (k <= first || first > 1 && k % 50 == 0)
             EqLog.i("volume watch: callback " + what + " [#" + k + " of " + name + "; volume " + volume + "]");
         if (volumeLike) {
             lastCallbackAt = SystemClock.uptimeMillis();

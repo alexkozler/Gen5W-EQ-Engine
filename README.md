@@ -69,16 +69,16 @@ It is a plain NEMESIS package. It is **not** an HMG-API mod and does not need HM
 alongside it, including HMG-API's wireless CarPlay and Android Auto package
 ([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)).
 
-**Current version: 0.8.8**: 0.8.7 plus EQ on CarPlay working alongside other packages that use CarPlay's music
-([how](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)), NEMESIS 1.17 and later offering the head
-unit restart after an install, and the app's own icon in Android.
-0.8.8 was tested on the Ioniq 5 below with CarPlay. What changed: [CHANGELOG.md](CHANGELOG.md).
+**Current version: 0.9.0**: stereo width up to 200 %, a swap for left and right, sliders that move only when you drag them,
+Loudness that keeps your own values, pages that say when EQ Engine is not playing, the playing music's own rate on Status,
+and pages that adapt to narrower displays.
+0.9.0 was tested on the Ioniq 5 below. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Verified vehicles
 
 | Car | Region | Audio system | Head unit software | Tested with |
 |---|---|---|---|---|
-| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.8.8: CarPlay; 0.8.7: Android Auto, wireless CarPlay; 0.8.5: wired CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
+| 2022 Hyundai Ioniq 5 SEL | USA | Standard (non-Bose) | 260903 | 0.9.0: Android Auto; 0.8.8: CarPlay; 0.8.7: wireless CarPlay; 0.8.5: wired CarPlay (0.7.8 on 260507: Android Auto, CarPlay) |
 | 2024 Hyundai Ioniq 6 Preferred AWD | Canada | Bose | 260903 | 0.6.6: Android Auto |
 | 2025 Hyundai Ioniq 6 Limited | USA | Bose | 260903 | 0.6.6: Android Auto |
 | 2022 Genesis G70 3.3T Sport AWD | Canada | Lexicon | 260903 | 0.7.6: Android Auto, CarPlay (wired and wireless) |
@@ -101,7 +101,7 @@ please send a [car report](#reporting-a-problem).
 | [Preamp, Auto and Clip guard](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#preamp-and-auto) | Auto sets the preamp for the current EQ at one press; Clip guard, a look-ahead limiter, catches what still goes past full scale |
 | [User 1-4, Curves on USB, Undo](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#user-1-4-and-curves-on-usb) | Four slots for your own EQs, kept or shared on a stick. There are no built-in genre presets |
 | [Live view and output meter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-page#easy) | The music behind the curve, timed to match what you hear |
-| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Move the sound left or right until voices are in front of you (the speakers it moves away from wait); stereo width, mono bass |
+| [Positional Sound](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Positional-Sound) | Move the sound left or right until voices are in front of you (the speakers it moves away from wait); stereo width from mono to 200 %, mono bass. Speakers wired to the wrong sides: [Swap left and right](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Settings#sound) |
 | [Loudness](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/Loudness) | Off by default. Adds bass and treble at low car volume and takes them away as you turn it up, so that quiet music keeps its balance |
 | [EQ on CarPlay](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay) | On by default, wired and wireless: the same EQ, at CarPlay's own rate, nothing converted |
 | [Audio converter](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/48-kHz-and-the-converter#the-converters-compared) | A better converter for what Android still has to convert, such as Bluetooth audio |
@@ -188,8 +188,9 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
   seen from Android.
 - **Sometimes not loaded after a car start.** If Android's audio server reads its effects list
   before EQ Engine's boot step, EQ Engine is not loaded in it for that start; the app says so and
-  offers to restart Android audio once (parked). EQ Engine never does that by itself (see the
-  next point). CarPlay is not affected by this.
+  offers to restart Android audio (parked) each time you open it. EQ Engine never does that by itself
+  (see the next point). NEMESIS 1.18.0 starts EQ Engine sooner than 1.17.4 did, which makes this rarer.
+  CarPlay is not affected by this.
 - **Audio restarts are tied to the rear camera.** The factory software runs the rear camera
   service in the same process as the audio server. Audio restarts (Settings > Restart Android
   audio, a converter change) happen only when you ask: do them parked, never while reversing.
@@ -213,7 +214,7 @@ HMG-API and other add-ons: [EQ on CarPlay](https://github.com/alexkozler/Gen5W-E
   `/vendor/etc/audio_effects.conf`), EQ Engine does not start at all (Android Auto, Bluetooth
   audio and CarPlay alike), and its Status page says why. If one has laid its own file over the
   CarPlay app's library, only EQ on CarPlay stays off, and the app tells you. HMG-API and its
-  wireless package are fine: the tested car runs them. With **Enhanced Phone Projection 3.x on
+  wireless package are fine: EQ Engine was tested with both. With **Enhanced Phone Projection 3.x on
   NEMESIS 1.17 or later**, EQ on CarPlay needs 0.8.0 or later:
   0.7.8 and older keep it off there and wrongly say another package's file is in the way
   ([why](https://github.com/alexkozler/Gen5W-EQ-Engine/wiki/EQ-on-CarPlay#with-other-add-ons)). Android Auto and Bluetooth audio are not affected.
@@ -273,7 +274,8 @@ head unit** as in step 5 above (NEMESIS 1.17 and later offer the restart).
 - During the install the EQ drops out for a few seconds (NEMESIS reinstalls the app), then comes
   back. Until the restart, Android's audio server still has the old filter loaded: 48 kHz output
   carries on, and features that need the new filter (from 0.8.0: Loudness, and Positional Sound
-  with the EQ off) wait for the restart; the app says so. If EQ on CarPlay was already running,
+  with the EQ off; from 0.8.8 and older: stereo width above 150 % and Swap left and right) wait for the
+  restart; the app says so. If EQ on CarPlay was already running,
   the CarPlay app keeps the old version's layer, with your EQ, until then; otherwise EQ on CarPlay
   starts at that restart.
 - NEMESIS removes and reinstalls the app at every update, so a build signed with another key

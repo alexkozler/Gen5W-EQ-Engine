@@ -25,7 +25,7 @@
     <string name="eq_expert">Expert</string>
     <!-- switch: the live view of the music (a moving spectrum) behind the EQ curve -->
     <string name="eq_live">Live</string>
-    <!-- switch: keeps peaks that boosts push past full scale from clipping; the same name in Settings (set_guard);
+    <!-- switch: keeps peaks that boosts push past full scale from clipping;
          live_guard and status_lev_guard are about it -->
     <string name="eq_guard">Clip guard</string>
     <!-- switch: the equalizer on or off -->
@@ -37,6 +37,10 @@
     <string name="eq_sub_bands_many">%1$s bands</string>
     <!-- the lift playing now: bass / treble in dB -->
     <string name="eq_sub_loudness">Loudness +%1$s / +%2$s dB</string>
+    <!-- nothing set here plays now (this car start's audio does not have EQ Engine); Status, the page of that name
+         (rail_status), says more. Alone on the line, also on the Loudness and Position pages.
+         In the same places: set_cp_engine_off and status_eq_restart_car -->
+    <string name="eq_sub_not_connected">EQ Engine not connected, see Status</string>
     <!-- the music is CarPlay's and does not go through the EQ at this moment -->
     <string name="eq_src_carplay_no_eq">CarPlay, no EQ now</string>
     <!-- %1$s: the app that plays (CarPlay, Android Auto, or common_another_app) -->
@@ -165,17 +169,23 @@
     <!-- left card: its title (19 sp bold); then rows with a switch on the right: title (18 sp) and a line under it (15
          sp) of about 60 letters -->
     <string name="set_sound">Sound</string>
-    <string name="set_eq">Equalizer</string>
-    <string name="set_eq_sub">Off: Loudness and Positional Sound keep playing</string>
-    <string name="set_guard">Clip guard</string>
-    <string name="set_guard_sub">Catches peaks that boosts push past full scale</string>
+    <!-- switch: the left and the right speakers change places (the music that goes through EQ Engine; prompts and calls do not).
+         Its line (15 sp): what it is for, or set_swap_next while the running filter is still the previous version's; both
+         one line, about 65 letters. Not about reversed polarity: "wired to the wrong sides" is left where right belongs. -->
+    <string name="set_swap">Swap left and right</string>
+    <string name="set_swap_sub">Music only: for speakers wired to the wrong sides</string>
+    <string name="set_swap_next">Swaps from the next car start (the filter running now is older)</string>
     <string name="set_rate48">48 kHz output</string>
     <!-- shown for a moment before one of the next texts replaces it -->
     <string name="set_rate48_sub">Android Auto\'s music without conversion. Checked every time; falls back to 44.1 kHz</string>
     <string name="set_rate48_for">For Android Auto and Bluetooth. CarPlay keeps its own rate</string>
+    <!-- the same three lines when CarPlay plays through Android's audio (another package's CarPlay audio library) -->
+    <string name="set_rate48_for_android">For Android Auto, Bluetooth and CarPlay</string>
     <!-- %1$s: frames per second, for example 48000 -->
     <string name="set_rate48_measured">Measured %1$s frames/s. CarPlay keeps its own rate</string>
+    <string name="set_rate48_measured_android">Measured %1$s frames/s. CarPlay uses this output too</string>
     <string name="set_rate48_unmeasured">48 kHz; measured when music plays. CarPlay keeps its own rate</string>
+    <string name="set_rate48_unmeasured_android">48 kHz; measured when music plays. CarPlay uses this output too</string>
     <!-- the state of the 48 kHz output; also shown on the Status page after status_out_48 -->
     <string name="set_rate48_engine_off">EQ Engine is off: 44.1 kHz</string>
     <!-- %1$s: the reason (said_) -->
@@ -241,6 +251,8 @@
     <string name="set_conv_unconfirmed_at">Very high quality (audio server, %1$s); Android\'s use of the tables is not confirmed</string>
     <!-- after the status line, always -->
     <string name="set_conv_carplay">CarPlay is never converted</string>
+    <!-- in its place when CarPlay plays through Android's audio -->
+    <string name="set_conv_carplay_android">CarPlay plays through Android, so this applies to it too</string>
     <!-- while Android's audio restarts -->
     <string name="set_conv_switching_vhq">Switching to very high quality: audio is restarting</string>
     <string name="set_conv_switching_high">Switching to high quality: audio is restarting</string>
@@ -265,6 +277,8 @@
     <string name="set_cp_playing">On: CarPlay\'s music goes through EQ Engine, %1$s, unconverted</string>
     <!-- Siri and calls never: they are never processed -->
     <string name="set_cp_on">On: CarPlay\'s music, at its own rate, unconverted. Siri and calls never</string>
+    <!-- when CarPlay plays through Android's audio: this switch then changes nothing -->
+    <string name="set_cp_android">On or off: CarPlay gets the EQ through Android\'s audio</string>
     <string name="set_cp_waiting">On: waiting for the CarPlay app to start</string>
     <string name="set_cp_next">On from the next car start (restart the car, parked)</string>
     <string name="set_restart">Restart Android audio</string>
@@ -325,9 +339,15 @@
     <string name="status_out_has_link">%1$s has the link</string>
     <string name="status_out_switching">Switching</string>
     <string name="status_out_48">48 kHz, unconverted</string>
+    <!-- nothing plays now, or it is not known what -->
+    <string name="status_out_48_plain" translatable="false">48 kHz</string>
     <string name="status_out_48_checking">48 kHz, checking</string>
+    <!-- the playing music's own rate, converted to the output's; %1$s: 44.1 kHz -->
+    <string name="status_out_to_48">%1$s to 48 kHz</string>
     <!-- 44.1 kHz and the converter in use: very high, high, stock, or (%1$s) another name (conv_name_...) -->
     <string name="status_out_44_vhq">44.1 kHz, very high</string>
+    <!-- 44.1 kHz music (Bluetooth audio) at the 44.1 kHz output -->
+    <string name="status_out_44_plain">44.1 kHz, unconverted</string>
     <string name="status_out_44_high">44.1 kHz, high</string>
     <string name="status_out_44_stock">44.1 kHz, stock</string>
     <string name="status_out_44_other">44.1 kHz, %1$s</string>
@@ -346,6 +366,8 @@
     <string name="status_out_not_used">Not used yet by this audio server</string>
     <!-- second details line; %1$s: a converter's name (conv_name_...) -->
     <string name="status_out_other_rates">Other rates: %1$s</string>
+    <!-- second details line while what plays is converted; %1$s: a converter's name (conv_name_...) -->
+    <string name="status_out_conv">Converted: %1$s</string>
     <string name="status_out_next_restart">Next audio restart: %1$s</string>
     <!-- %1$s: the state of the 48 kHz output (set_rate48_...) -->
     <string name="status_out_48_line">48 kHz: %1$s</string>
@@ -444,11 +466,17 @@
     <string name="diag_cp_eq">EQ</string>
     <string name="diag_cp_siri">Siri and calls</string>
     <string name="diag_cp_never">Never processed</string>
+    <!-- when CarPlay plays through Android's audio -->
+    <string name="diag_cp_siri_android">Siri may get the EQ too</string>
     <!-- under the items (14 sp); EQ on CarPlay is set_cp -->
     <string name="diag_cp_note">The switch is in Settings (EQ on CarPlay).</string>
     <!-- values of diag_cp_app: EQ Engine's part in the factory CarPlay app -->
     <string name="diag_cp_no_audio">Loaded at the car start, but it found no audio to work on (All logs say why)</string>
+    <!-- the same library, before CarPlay has played at this car start -->
+    <string name="diag_cp_other_lib">CarPlay uses another package\'s audio library; which way its sound goes shows here once CarPlay has played</string>
     <string name="diag_cp_loaded">Loaded at the car start</string>
+    <!-- another package's CarPlay audio library plays through Android's audio, where the EQ is anyway -->
+    <string name="diag_cp_android">Not needed at this car start: CarPlay plays through Android\'s audio</string>
     <string name="diag_cp_loaded_hmg">Loaded at the car start; HMG-API\'s hooks are in the app too</string>
     <string name="diag_cp_waiting">Laid over at the car start; the CarPlay app has not loaded it yet</string>
     <string name="diag_cp_pending">Not loaded yet: from the next car start</string>
@@ -458,6 +486,9 @@
     <!-- values of diag_cp_music: parts joined by commas, for example: Main link 44100 Hz, measured 44098 frames/s, peak
          -3.1 dBFS (closed). The first letter is made a capital -->
     <string name="diag_cp_not_played">CarPlay has not played yet</string>
+    <string name="diag_cp_music_android">Through Android\'s audio</string>
+    <!-- %1$s: the music's rate, 44.1 kHz -->
+    <string name="diag_cp_music_android_at">Through Android\'s audio, %1$s</string>
     <string name="diag_cp_main_link">main link %1$s Hz</string>
     <!-- %1$s, %2$s: numbers of the sound card and device, %3$s: the rate -->
     <string name="diag_cp_other_link">card %1$s device %2$s %3$s Hz</string>
@@ -605,6 +636,7 @@
     <string name="msg_curves_loaded">Curves loaded from the stick.</string>
     <!-- Position and Loudness pages -->
     <string name="msg_stereo_later">Stereo width and mono bass play from the next car start (the filter running now is the previous version\'s).</string>
+    <string name="msg_wider_later">Stereo width above 150% plays from the next car start (the filter running now is the previous version\'s).</string>
     <string name="msg_loud_later">Loudness plays from the next car start (the filter running now is the previous version\'s).</string>
     <!-- Settings page: the converter -->
     <string name="msg_conv_engine_off">EQ Engine is off. Turn it on first; the converter is set by EQ Engine\'s boot step.</string>

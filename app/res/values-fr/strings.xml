@@ -14,6 +14,7 @@
     <string name="eq_sub_bands_one">bande : %1$s</string>
     <string name="eq_sub_bands_many">bandes : %1$s</string>
     <string name="eq_sub_loudness">Loudness +%1$s / +%2$s dB</string>
+    <string name="eq_sub_not_connected">EQ Engine non connecté, voir État</string>
     <string name="eq_src_carplay_no_eq">CarPlay, EQ inactif</string>
     <string name="eq_src_no_eq">%1$s, sans EQ</string>
 
@@ -91,15 +92,17 @@
     <string name="set_language">Langue</string>
     <string name="set_language_auto">Automatique (%1$s)</string>
     <string name="set_sound">Son</string>
-    <string name="set_eq">Égaliseur</string>
-    <string name="set_eq_sub">Désactivé : Loudness et Position du son restent actifs</string>
-    <string name="set_guard">Limiteur</string>
-    <string name="set_guard_sub">Retient les crêtes poussées au-delà de la pleine échelle</string>
+    <string name="set_swap">Inverser gauche et droite</string>
+    <string name="set_swap_sub">Musique seulement : pour des haut-parleurs câblés du mauvais côté</string>
+    <string name="set_swap_next">Agira au prochain démarrage (le filtre actif est l\'ancien)</string>
     <string name="set_rate48">Sortie à 48 kHz</string>
     <string name="set_rate48_sub">Musique d\'Android Auto sans conversion. Vérifiée chaque fois; sinon, retour à 44,1 kHz</string>
     <string name="set_rate48_for">Pour Android Auto et Bluetooth. CarPlay garde sa fréquence</string>
+    <string name="set_rate48_for_android">Pour Android Auto, Bluetooth et CarPlay</string>
     <string name="set_rate48_measured">%1$s échantillons/s mesurés. CarPlay garde sa fréquence</string>
+    <string name="set_rate48_measured_android">%1$s échantillons/s mesurés. CarPlay y passe aussi</string>
     <string name="set_rate48_unmeasured">48 kHz, mesuré à la lecture. CarPlay garde sa fréquence</string>
+    <string name="set_rate48_unmeasured_android">48 kHz, mesuré à la lecture. CarPlay y passe aussi</string>
     <string name="set_rate48_engine_off">EQ Engine est désactivé : 44,1 kHz</string>
     <string name="set_rate48_cut">Désactivée : %1$s</string>
     <string name="set_rate48_switches">Activée : changement dans quelques secondes</string>
@@ -145,6 +148,7 @@
     <string name="set_conv_unconfirmed">Très haute qualité; l\'usage des tables par Android n\'est pas confirmé</string>
     <string name="set_conv_unconfirmed_at">Très haute qualité (serveur audio, %1$s); l\'usage des tables par Android n\'est pas confirmé</string>
     <string name="set_conv_carplay">CarPlay n\'est jamais converti</string>
+    <string name="set_conv_carplay_android">CarPlay passe par Android : ce réglage vaut aussi pour lui</string>
     <string name="set_conv_switching_vhq">Passage à la très haute qualité : l\'audio redémarre</string>
     <string name="set_conv_switching_high">Passage à la haute qualité : l\'audio redémarre</string>
     <string name="set_conv_switching_stock">Passage à Android par défaut : l\'audio redémarre</string>
@@ -162,6 +166,7 @@
     <string name="set_cp_off">Désactivé : CarPlay joue sans EQ Engine</string>
     <string name="set_cp_playing">Activé : la musique de CarPlay passe par EQ Engine, %1$s, sans conversion</string>
     <string name="set_cp_on">Activé : musique de CarPlay, à sa fréquence, sans conversion. Jamais Siri ni les appels</string>
+    <string name="set_cp_android">Activé ou non : CarPlay reçoit l\'EQ par l\'audio d\'Android</string>
     <string name="set_cp_waiting">Activé : en attente du démarrage de l\'app CarPlay</string>
     <string name="set_cp_next">Actif au prochain démarrage (redémarrez le véhicule, stationné)</string>
     <string name="set_restart">Redémarrer l\'audio Android</string>
@@ -207,7 +212,9 @@
     <string name="status_out_switching">Changement en cours</string>
     <string name="status_out_48">48 kHz, sans conversion</string>
     <string name="status_out_48_checking">48 kHz, vérification</string>
+    <string name="status_out_to_48">%1$s vers 48 kHz</string>
     <string name="status_out_44_vhq">44,1 kHz, très haute</string>
+    <string name="status_out_44_plain">44,1 kHz, sans conversion</string>
     <string name="status_out_44_high">44,1 kHz, haute</string>
     <string name="status_out_44_stock">44,1 kHz, d\'origine</string>
     <string name="status_out_44_other">44,1 kHz, %1$s</string>
@@ -222,6 +229,7 @@
     <string name="status_out_confirmed">Confirmé par le serveur audio à %1$s</string>
     <string name="status_out_not_used">Pas encore utilisé par ce serveur audio</string>
     <string name="status_out_other_rates">Autres fréquences : %1$s</string>
+    <string name="status_out_conv">Conversion : %1$s</string>
     <string name="status_out_next_restart">Au redémarrage audio : %1$s</string>
     <string name="status_out_48_line">48 kHz : %1$s</string>
     <string name="status_out_converts">Convertit le son 48 kHz d\'Android Auto</string>
@@ -289,9 +297,12 @@
     <string name="diag_cp_eq">EQ</string>
     <string name="diag_cp_siri">Siri et appels</string>
     <string name="diag_cp_never">Jamais traités</string>
+    <string name="diag_cp_siri_android">Siri peut aussi recevoir l\'EQ</string>
     <string name="diag_cp_note">Interrupteur : Réglages (EQ sur CarPlay).</string>
     <string name="diag_cp_no_audio">Chargé au démarrage du véhicule, mais sans trouver de son à traiter (voir Journaux)</string>
+    <string name="diag_cp_other_lib">CarPlay utilise la bibliothèque audio d\'un autre paquet; le trajet du son s\'affichera dès que CarPlay jouera</string>
     <string name="diag_cp_loaded">Chargé au démarrage du véhicule</string>
+    <string name="diag_cp_android">Pas nécessaire à ce démarrage : CarPlay passe par l\'audio d\'Android</string>
     <string name="diag_cp_loaded_hmg">Chargé au démarrage du véhicule; les hooks de HMG-API sont aussi dans l\'app</string>
     <string name="diag_cp_waiting">Superposé au démarrage du véhicule; l\'app CarPlay ne l\'a pas encore chargé</string>
     <string name="diag_cp_pending">Pas encore chargé : au prochain démarrage du véhicule</string>
@@ -299,6 +310,8 @@
     <string name="diag_cp_failed">Échec; les journaux en donnent la cause</string>
     <string name="diag_cp_not_loaded">Non chargé</string>
     <string name="diag_cp_not_played">CarPlay n\'a encore rien joué</string>
+    <string name="diag_cp_music_android">Par l\'audio d\'Android</string>
+    <string name="diag_cp_music_android_at">Par l\'audio d\'Android, %1$s</string>
     <string name="diag_cp_main_link">liaison principale %1$s Hz</string>
     <string name="diag_cp_other_link">carte %1$s périphérique %2$s %3$s Hz</string>
     <string name="diag_cp_measured">%1$s échantillons/s mesurés</string>
@@ -409,6 +422,7 @@
     <string name="msg_curves_saved">Courbes copiées sur la clé.</string>
     <string name="msg_curves_loaded">Courbes chargées de la clé.</string>
     <string name="msg_stereo_later">La largeur stéréo et les graves en mono agiront au prochain démarrage du véhicule (le filtre actif est celui de la version précédente).</string>
+    <string name="msg_wider_later">La largeur stéréo au-delà de 150 % agira au prochain démarrage du véhicule (le filtre actif est celui de la version précédente).</string>
     <string name="msg_loud_later">Le Loudness agira au prochain démarrage du véhicule (le filtre actif est celui de la version précédente).</string>
     <string name="msg_conv_engine_off">EQ Engine est désactivé. Activez-le d\'abord; c\'est son script de démarrage qui règle le convertisseur.</string>
     <string name="msg_conv_now_vhq">Convertisseur en service : très haute qualité.</string>

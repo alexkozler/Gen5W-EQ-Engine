@@ -48,6 +48,8 @@ final class CarPlayEq {
      */
     private static int writtenSeq, setSince;
     private static byte[] writtenSet;
+    /** the filter version of the watch last seen (-1: the control file not asked yet), and the one the control file names */
+    private static volatile int seenLib = -1, writtenLib = -1;
     private static volatile int liveUntil;
     private static long lastLive;
     private static volatile MappedByteBuffer map;
@@ -64,14 +66,54 @@ final class CarPlayEq {
      * (every watch takes it; the CarPlay app keeps the watch it loaded at the car start, so an older
      * one runs until the next).
      */
-    private static int layout(int[] v) {
-        return v != null && Engine.loudLib(v[L_LIB]) ? 5 : v != null && Engine.msLib(v[L_LIB]) ? 4 : 3;
+    private static int layout(int lib) {
+        return Engine.loudLib(lib) ? 5 : Engine.msLib(lib) ? 4 : 3;
     }
 
-    /** The settings as the watch takes them (0.8.2: the EQ's bands off and the rest on, from a watch with filter 0x328). */
+    /**
+     * 0.9.0: the filter version of the watch that runs, or of the last one seen while there is none to read (the first
+     * seconds of a car start, before it has its live file; a read that met it writing), so the settings do not go
+     * back to layout 3 for a moment. Kept in the control file's header; 0 before the first watch.
+     */
+    private static int watchLib() {
+        int lib = lib(snapshot());
+        if (lib != 0) seenLib = lib;
+        else if (seenLib < 0) seenLib = libWritten();
+        return seenLib;
+    }
+
+    /** The control file's note of the watch it was written for (one small read, at the service's start). */
+    private static int libWritten() {
+        java.io.DataInputStream in = null;
+        try {
+            in = new java.io.DataInputStream(new java.io.FileInputStream(CTL));
+            byte[] b = new byte[CPE_HDR * 4];
+            in.readFully(b);
+            java.nio.IntBuffer h = java.nio.ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            return h.get(0) == CPE_MAGIC && h.get(1) == CPE_VERSION ? Math.max(0, h.get(5)) : 0;
+        } catch (Throwable t) {
+            return 0; // none yet
+        } finally {
+            if (in != null) try {
+                in.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** The watch in the CarPlay app is an older version's (it runs until the next car start). */
+    static boolean older() {
+        int lib = lib(snapshot());
+        return lib != 0 && !Engine.wideLib(lib);
+    }
+
+    /**
+     * The settings as the watch takes them (0.8.2: the EQ's bands off and the rest on, from a watch with filter
+     * 0x328; 0.9.0: a stereo width above 150 % and left and right swapped, from one with 0x32C).
+     */
     private static byte[] param(EqSettings s) {
-        int[] v = snapshot();
-        return s.toParam(layout(v), v != null && Engine.restLib(v[L_LIB]));
+        int lib = watchLib();
+        return s.toParam(layout(lib), Engine.restLib(lib), Engine.wideLib(lib));
     }
 
     /** The settings as they are now (called with every push to Android's filter, and at the start). */
@@ -106,7 +148,7 @@ final class CarPlayEq {
         final boolean changed;
         synchronized (LOCK) {
             // 0.7.8: the layout follows the watch (mapped later, or a new one at a car start)
-            changed = lastSet != null && !java.util.Arrays.equals(lastSet, b);
+            changed = lastSet != null && !java.util.Arrays.equals(lastSet, b) || writtenLib >= 0 && writtenLib != seenLib;
             lastSet = b;
             lastOn = on;
         }
@@ -144,7 +186,7 @@ final class CarPlayEq {
         if (set == null || (set.length != CPE_NSET3 * 4 && set.length != CPE_NSET4 * 4 && set.length != CPE_NSET5 * 4)) return;
         File f = new File(CTL), dir = f.getParentFile();
         if (dir == null || !dir.isDirectory()) return; // made by the installer (an older install has none yet)
-        int[] h = {CPE_MAGIC, CPE_VERSION, ++seq, on ? 1 : 0, liveUntil, 0};
+        int[] h = {CPE_MAGIC, CPE_VERSION, ++seq, on ? 1 : 0, liveUntil, Math.max(0, seenLib)};
         byte[] all = new byte[CPE_HDR * 4 + set.length];
         System.arraycopy(Engine.intsToBytes(h), 0, all, 0, CPE_HDR * 4);
         System.arraycopy(set, 0, all, CPE_HDR * 4, set.length);
@@ -161,6 +203,7 @@ final class CarPlayEq {
                 if (writtenSet == null || !java.util.Arrays.equals(writtenSet, set)) setSince = h[2];
                 writtenSeq = h[2];
                 writtenSet = set;
+                writtenLib = h[5];
             }
         } catch (Throwable t) {
             if (!warned) EqLog.e("writing the CarPlay EQ's settings failed", t);

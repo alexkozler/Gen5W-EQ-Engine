@@ -122,13 +122,16 @@ echo "EQE_CPW laid over the CarPlay app's JNI library at the car start (uptime 3
 S
     chmod +x $T/stubs/*; : > $T/stack; rm -f $T/setprop.log $T/am.log $T/logcat.log $T/keeper.log $T/cpwboot.log
 }
+# the step stopped: its last pause (the sleep stub) may still be running for a moment, and would write into
+# the next test's folder
+pauseover() { i=0; while pgrep -f $T/stubs/sleep > /dev/null && [ $i -lt 250 ]; do /bin/sleep 0.02; i=$((i+1)); done; }
 runboot() {  # runs until the script exits or ~$1 simulated seconds pass
     # exec: $BP is the boot step itself, so the kill below stops it (a leftover run would write into the next test)
     ( cd /; EQE_TEST_ROOT=$T/root EQE_PROC=$T/proc EQE_KEEP_CMD=$T/stubs/keeper EQE_CPW_CMD=$T/stubs/cpwboot PATH=$T/stubs:/usr/bin:/bin exec $SH $BOOT > $T/out.txt 2>&1 ) &
     BP=$!
     # generous real-time budget: the scripts end by themselves (stop_here) in the tests that need it
     i=0; while kill -0 $BP 2>/dev/null && [ $i -lt $(( ${1:-300} * 4 )) ]; do /bin/sleep 0.05; i=$((i+1)); done
-    kill $BP 2>/dev/null; wait $BP 2>/dev/null
+    kill $BP 2>/dev/null; wait $BP 2>/dev/null; pauseover
 }
 st() { sed -n "s/^$1=//p" $T/root/data/eqengine/state/status; }
 tm() { md5sum < $T/root/system/etc/audio_effects.conf | cut -c1-32; }
@@ -391,7 +394,7 @@ crashhook() {  # $1 $2 ... = uptimes of unexpected audio server restarts; stop a
 }
 rununtilstop() {
     ( cd /; EQE_TEST_ROOT=$T/root EQE_PROC=$T/proc EQE_KEEP_CMD=$T/stubs/keeper EQE_CPW_CMD=$T/stubs/cpwboot PATH=$T/stubs:/usr/bin:/bin exec $SH $BOOT > $T/out.txt 2>&1 ) & P1=$!
-    while [ ! -f $T/stop ]; do /bin/sleep 0.05; done; kill $P1; wait $P1 2>/dev/null
+    while [ ! -f $T/stop ]; do /bin/sleep 0.05; done; kill $P1; wait $P1 2>/dev/null; pauseover
 }
 
 echo "== 19. very high quality: one unexpected audio server restart steps it down to high quality"
@@ -442,9 +445,9 @@ rununtilstop
 ok "stopped for the first audio server before it was replaced, started again for the new one, stopped again" "[ ! -f $T/cap_still_on ] && [ \$(grep -c 'AudioResampler:D' $T/logcat.log) = 2 ] && grep -q 'AudioResampler(  167)' $T/first_cap.log && grep -q 'AudioResampler(  168)' $VS/resampler.log && [ ! -f $VS/resampler.pid ]"
 ok "the new audio server's line is made readable for the app as soon as it is there (not only by the once-a-minute chmod)" "[ -f $T/r644_early ]"
 setup bootCP2; vhqsetup "" good nomap; touch $T/noconv
-echo 'read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; [ $u -ge 200 ] && touch /tmp/eqeboot/stop' > $T/hook
+echo 'read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; [ $u -ge 200 ] && { [ -f /tmp/eqeboot/root/data/eqengine/state/resampler.pid ] && touch /tmp/eqeboot/cap_on; touch /tmp/eqeboot/stop; }' > $T/hook
 rununtilstop
-ok "an audio server that has not converted yet: the capture keeps running (started once)" "[ -f $VS/resampler.pid ] && [ \$(grep -c 'AudioResampler:D' $T/logcat.log) = 1 ]"
+ok "an audio server that has not converted yet: the capture keeps running (started once)" "[ -f $T/cap_on ] && [ \$(grep -c 'AudioResampler:D' $T/logcat.log) = 1 ]"
 setup bootV8; vhqsetup 0 good nomap
 echo 'read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; [ $u -ge 140 ] && touch /tmp/eqeboot/stop' > $T/hook
 rununtilstop
@@ -603,7 +606,7 @@ echo 'read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; [ $u -ge 160 ] && touch /
 rununtilstop
 ok "mounted before this start wrote any event line" "grep -qx 'mount after 1 event lines' $T/mount.log && grep -q 'overlay applied' $T/out.txt"
 ok "the order in the event log: starting, overlay, timing" "[ \"\$(sed -n 2p $VS/events.log | cut -d' ' -f2-)\" = 'EQ Engine boot step $PV starting (strikes 0)' ] && sed -n 3p $VS/events.log | grep -q 'effects list overlay applied' && sed -n 4p $VS/events.log | grep -q '^[0-9]* timing: '"
-ok "timing: this step's start and the overlay with decimals, the audio server's own start (its stat), nothing loaded yet" "grep -q 'timing: this step started at 100.25 s (its process at ? s), the overlay was in place at 100.25 s; Android.s audio server (pid 167) started at 2.93 s and had loaded at 100.25 s: no effect library yet' $T/out.txt"
+ok "timing: this step's start and the overlay with decimals, the audio server's own start (its stat), nothing loaded yet" "grep -q 'timing: this step started at 100.25 s (its process at ? s), the overlay was in place at 100.25 s (lists checked by md5); Android.s audio server (pid 167) started at 2.93 s and had loaded at 100.25 s: no effect library yet' $T/out.txt"
 ok "timing kept for the app and the logs; in time, no late note" "grep -qx 'audio_server_start=2.93' $VS/boot_timing && grep -qx 'loaded_at_overlay=none' $VS/boot_timing && grep -qx 'result=in_time' $VS/boot_timing && grep -qx 'overlay_at=100.25' $VS/boot_timing && grep -qx 'checked_at=100.25' $VS/boot_timing && [ ! -f $VS/late_list ]"
 
 setup bootT2
@@ -746,6 +749,86 @@ setup bootLP3
   echo '[ $u -ge 150 ] && touch $T/stop'; } > $T/hook
 rununtilstop
 ok "the farm shows another list: left alone, and said" "grep -q 'it is not the factory list: left alone' $VS/events.log && ! grep -q 'laid again' $VS/events.log && grep -qx 'another package list' $T/root/system/etc/audio_effects.conf"
+
+echo "== 34. (0.9.0) the lists checked by the shell itself before the mount, md5 only when that finds a difference"
+# which way this shell can: dash has no \$(<file)
+WAY=text; [ "$SH" = dash ] && WAY=md5
+CK=$T/root/data/eqengine/conf/checked
+countmd5() {  # the md5 programs started before the mount
+    cat > $T/stubs/md5 <<'S'
+#!/bin/sh
+echo "$1" >> /tmp/eqeboot/md5.log
+md5sum "$1"
+S
+    sed -i 's|^\[ "\$1" = "-o" \].*|&\nn5=0; [ -f /tmp/eqeboot/md5.log ] \&\& n5=$(wc -l < /tmp/eqeboot/md5.log \| tr -d " "); echo $n5 > /tmp/eqeboot/md5_before|' $T/stubs/mount
+    echo 'read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; [ $u -ge 120 ] && touch /tmp/eqeboot/stop' > $T/hook
+}
+setup bootQ1; countmd5; rununtilstop
+ok "the first start: checked with md5, and both lists kept, as md5 knows them" "grep -qx 'lists_checked_by=md5' $VS/boot_timing && [ \"\$(cat $T/md5_before)\" = 2 ] && [ \"\$(md5sum < $CK/factory.conf | cut -c1-32)\" = $ORIGMD5 ] && [ \"\$(md5sum < $CK/ours.conf | cut -c1-32)\" = $OURSMD5 ] && [ \"\$(stat -c %a $CK/factory.conf)\" = 644 ]"
+rm -rf /tmp/eqeck; cp -r $CK /tmp/eqeck
+again() { setup "$1"; cp -r /tmp/eqeck $CK; countmd5; }
+again bootQ2; rununtilstop
+if [ $WAY = text ]; then
+    ok "the next start: compared by the shell, no md5 started before the mount, the overlay in place and checked" "grep -qx 'lists_checked_by=text' $VS/boot_timing && [ \"\$(cat $T/md5_before)\" = 0 ] && [ \"\$(tm)\" = $OURSMD5 ] && [ \"\$(st state)\" = applied ] && grep -q 'was in place at 100.25 s (lists checked by text); Android' $VS/events.log"
+else
+    ok "the next start in a shell without \$(<file): checked with md5 as before" "grep -qx 'lists_checked_by=md5' $VS/boot_timing && [ \"\$(cat $T/md5_before)\" = 2 ] && [ \"\$(tm)\" = $OURSMD5 ] && [ \"\$(st state)\" = applied ]"
+fi
+again bootQ3; sed -i 's/bundle/bumdle/' $T/root/system/etc/audio_effects.conf; cp $T/root/system/etc/audio_effects.conf /tmp/eqeck.other; runboot 60
+ok "the factory list changed since (a software update): refused, nothing mounted" "[ \"\$(st state)\" = refused ] && grep -q 'not the one this package was built for' $T/out.txt && [ ! -f $T/mount.log ] && cmp -s /tmp/eqeck.other $T/root/system/etc/audio_effects.conf"
+again bootQ4; sed -i 's/uuid 64b3439e/uuid 64b3439f/' $T/root/data/eqengine/conf/audio_effects.conf; runboot 60
+ok "EQ Engine's own list damaged since: refused, nothing mounted" "[ \"\$(st state)\" = refused ] && grep -q 'copy of the effects list is damaged' $T/out.txt && [ ! -f $T/mount.log ]"
+again bootQ5; echo x >> $CK/factory.conf; : > $CK/ours.conf; rununtilstop
+ok "the kept lists damaged: md5 decides, the overlay goes on, and they are made again" "grep -qx 'lists_checked_by=md5' $VS/boot_timing && [ \"\$(tm)\" = $OURSMD5 ] && [ \"\$(md5sum < $CK/factory.conf | cut -c1-32)\" = $ORIGMD5 ] && [ \"\$(md5sum < $CK/ours.conf | cut -c1-32)\" = $OURSMD5 ]"
+# the quick check says the factory list is there; every other reason not to lay EQ Engine's over it still holds
+again bootQ6; echo "another package's effects list" > $T/foreign.conf; $T/stubs/mount -o bind $T/foreign.conf $T/root/system/etc/audio_effects.conf; runboot 60
+ok "another package's file laid over it since: refused with that reason, left alone" "[ \"\$(st state)\" = refused ] && grep -q \"another package's file is laid over Android's effects list\" $T/root/data/eqengine/state/status && grep -qx \"another package's effects list\" $T/root/system/etc/audio_effects.conf && [ \$(grep -c 'mount after' $T/mount.log) = 1 ]"
+again bootQ7; rm $T/root/data/eqengine/lib/libeqengine.so; runboot 60
+ok "the filter library gone since: refused with that reason, nothing mounted" "[ \"\$(st state)\" = refused ] && grep -q 'the filter library is missing' $T/out.txt && [ ! -f $T/mount.log ]"
+again bootQ8; $T/stubs/mount -o bind $T/root/data/eqengine/conf/audio_effects.conf $T/root/system/etc/audio_effects.conf; rununtilstop
+ok "the overlay already in place (the step started again): kept, not laid twice" "grep -q 'already in place' $T/out.txt && [ \"\$(st state)\" = applied ] && [ \"\$(tm)\" = $OURSMD5 ] && [ \$(grep -c 'mount after' $T/mount.log) = 1 ]"
+# the shell reads the step as it runs it: only what the overlay needs comes before it
+BEFORE=$(sed -n '/\$MOUNT -o bind \$OURS \$RP; then/q;s/^\([a-z_0-9]*\)() *{.*/\1/p' $BOOT | tr '\n' ' ')
+ok "only the functions the overlay needs are defined before it (found: $BEFORE)" "[ \"\$BEFORE\" = 'up_at real_path mounted ours md5of same_text ' ]"
+rm -rf /tmp/eqeck /tmp/eqeck.other
+
+echo "== 35. (0.9.0) stopped by NEMESIS (TERM, a KILL 0.2 s later): the 48 kHz keeper and its helper outlast the step"
+# a keeper with a helper, and a log capture, that go on running, each in the simulated /proc; the step in a session
+# of its own, as NEMESIS starts it; pauses that really last, so that the stop comes in the middle of one. (The car's
+# shell has sleep built in and ends at the TERM; here it is a program, so the KILL ends the step, or the pause's end.)
+stopsetup() {
+    setup "$1"; touch $T/app_running $T/noconv; echo 1 > $T/props/sys.boot_completed
+    cat > $T/stubs/keeper <<'S'
+#!/bin/sh
+mkdir -p /tmp/eqeboot/proc/$$; printf 'sh\000/data/eqengine/bin/act.sh\000keep\000' > /tmp/eqeboot/proc/$$/cmdline
+/bin/sleep 30 & echo $! > /tmp/eqeboot/helper; echo "keeper $$" >> /tmp/eqeboot/keeper.log; wait
+S
+    cat > $T/stubs/logcat <<'S'
+#!/bin/sh
+mkdir -p /tmp/eqeboot/proc/$$; printf 'logcat\000-v\000time\000' > /tmp/eqeboot/proc/$$/cmdline; echo $$ >> /tmp/eqeboot/capture; exec /bin/sleep 30
+S
+    cat > $T/stubs/sleep <<'S'
+#!/bin/sh
+read u r < /tmp/eqeboot/proc/uptime; u=${u%%.*}; echo "$((u + $1)).10 50.00" > /tmp/eqeboot/proc/uptime
+exec /bin/sleep 1
+S
+}
+stopstart() {  # starts the step and waits for its keeper; $SP = the step
+    ( cd /; EQE_TEST_ROOT=$T/root EQE_PROC=$T/proc EQE_KEEP_CMD=$T/stubs/keeper EQE_CPW_CMD=$T/stubs/cpwboot PATH=$T/stubs:/usr/bin:/bin exec setsid $SH $BOOT > $T/out.txt 2>&1 ) & SP=$!
+    i=0; while ! grep -q "48 kHz output keeper st" $T/out.txt 2>/dev/null && [ $i -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done
+    i=0; while [ ! -s $T/keeper.log ] && [ $i -lt 100 ]; do /bin/sleep 0.05; i=$((i+1)); done
+    /bin/sleep 0.5
+}
+runs() { [ -n "$1" ] && kill -0 $1 2>/dev/null; }
+stopsetup bootS1; stopstart; KP=$(cat $VS/keep.pid); HP=$(cat $T/helper); CP=$(tail -n1 $T/capture)
+runs $SP && runs $KP && runs $HP && runs $CP && UP=1 || UP=0
+kill -TERM $SP; /bin/sleep 0.2; kill -9 $SP 2>/dev/null; wait $SP 2>/dev/null; /bin/sleep 0.3
+ok "TERM and KILL: the step is gone, its keeper and the keeper's helper go on" "[ $UP = 1 ] && ! runs $SP && runs $KP && runs $HP && [ \"\$(cat $VS/keep.pid)\" = $KP ]"
+stopstart; CP2=$(tail -n1 $T/capture)
+ok "started again: that keeper is kept, no second one, and one log capture" "grep -q \"keeper still running (pid $KP): kept\" $T/out.txt && [ \$(wc -l < $T/keeper.log) = 1 ] && runs $KP && ! runs $CP && runs $CP2"
+kill -TERM $SP; i=0; while runs $SP && [ $i -lt 100 ]; do /bin/sleep 0.05; i=$((i+1)); done; runs $SP && LEFT=1 || LEFT=0; kill -9 $SP 2>/dev/null; wait $SP 2>/dev/null; /bin/sleep 0.3
+ok "TERM alone: the step ends by itself and says so, its log capture with it; the keeper and its helper go on" "[ $LEFT = 0 ] && grep -q 'the boot step was stopped' $VS/events.log && ! runs $CP2 && [ ! -f $VS/resampler.pid ] && runs $KP && runs $HP"
+CP=$CP2
+kill $KP $HP $CP 2>/dev/null
 
 echo "$SH: $pass passed, $fail failed"
 [ $fail = 0 ]

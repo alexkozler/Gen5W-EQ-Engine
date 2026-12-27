@@ -179,4 +179,10 @@ final class Root {
         } catch (Throwable ignored) {
         }
     }
+
+    /** 0.9.0: the screen's size for the car report, before its command (the units' screens come in two widths). */
+    static String screen(android.content.Context c) {
+        android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+        return "EQE_SCREEN='" + m.widthPixels + "x" + m.heightPixels + " px, " + m.densityDpi + " dpi' ";
+    }
 }

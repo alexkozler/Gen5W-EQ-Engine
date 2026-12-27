@@ -229,7 +229,7 @@ int main(void) {
 
     /* ---- parameter checks */
     int32_t ver = 0;
-    CHECK(get_param(h, EQE_PARAM_VERSION, &ver, 4, &got) == 0 && ver == 0x32B);
+    CHECK(get_param(h, EQE_PARAM_VERSION, &ver, 4, &got) == 0 && ver == 0x32C);
     {
         /* very high quality loader: the marker was there at the first call, so the PC build of
            libaudio-resampler.so is loaded and its status is readable */
@@ -420,7 +420,7 @@ int main(void) {
         CHECK(c->clipped > 0);
         int32_t st[EQE_STATS_COUNT];
         CHECK(get_param(h, EQE_PARAM_STATS, st, sizeof(st), &got) == 0 && got == sizeof(st));
-        CHECK(st[0] == 3 && st[1] == 44100 && st[19] == 0x32B && st[6] == 70 && st[16] > 0 && st[23] == 1);
+        CHECK(st[0] == 3 && st[1] == 44100 && st[19] == 0x32C && st[6] == 70 && st[16] > 0 && st[23] == 1);
         AELI.release_effect(h);
     }
 
@@ -1757,7 +1757,133 @@ int main(void) {
         CHECK(apply(hm, s) == 0);
         tone_lr(hm, R48, 1000, 0.25, 0.0, 0.5, buf, NF, &gl, &gr);
         CHECK(CUR((eqe_ctx *)hm)->ms == 0 && fabs(gl) < 0.02 && gr < -80);
+        /* 0x32C: up to 200 % (a side-only sound +6.02 dB; a left-only one comes out of the right inverted, 9.5 dB
+           under the left), and below 0 the same with left and right swapped */
+        s.width_pct = 200;
+        CHECK(apply(hm, s) == 0);
+        tone_lr(hm, R48, 1000, 0.25, -0.25, 1.0, buf, NF, &gl, &gr);
+        CHECK(fabs(gl - 20 * log10(2.0)) < 0.02 && fabs(gr - 20 * log10(2.0)) < 0.02);
+        sl = gl;
+        tone_lr(hm, R48, 1000, 0.25, 0.25, 1.0, buf, NF, &gl, &gr);
+        CHECK(fabs(gl) < 0.02 && fabs(gr) < 0.02);
+        tone_lr(hm, R48, 1000, 0.25, 0.0, 1.0, buf, NF, &gl, &gr);
+        CHECK(fabs(gl - 20 * log10(1.5)) < 0.02 && fabs(gr - 20 * log10(0.5)) < 0.03);
+        printf("width 200%%: side-only %+.2f dB, left-only: left %+.2f dB, right %+.2f dB\n", sl, gl, gr);
+        s.width_pct = -100;
+        CHECK(apply(hm, s) == 0);
+        tone_lr(hm, R48, 1000, 0.25, 0.0, 1.0, buf, NF, &gl, &gr);
+        CHECK(gl < -80 && fabs(gr) < 0.02 && CUR((eqe_ctx *)hm)->ms == 0);
+        cl = gl;
+        sl = gr;
+        tone_lr(hm, R48, 1000, 0.0, 0.25, 1.0, buf, NF, &gl, &gr);
+        CHECK(fabs(gl) < 0.02 && gr < -80);
+        printf("swapped: left-only comes out left %.0f dB, right %+.2f dB; right-only: left %+.2f dB, right %.0f dB\n", cl, sl, gl, gr);
+        s.width_pct = -150;
+        CHECK(apply(hm, s) == 0);
+        tone_lr(hm, R48, 1000, 0.25, 0.0, 1.0, buf, NF, &gl, &gr);
+        CHECK(fabs(gr - 20 * log10(1.25)) < 0.02 && fabs(gl - 20 * log10(0.25)) < 0.05 && CUR((eqe_ctx *)hm)->ms == 1);
+        /* Auto preamp's answer does not depend on the side they are on */
+        {
+            int eb[EQE_NB] = {600, 300, -300, 0, 200, -400, 300, 0, -200, 500};
+            static const int wds[] = {100, 150, 200};
+            int32_t p1[3], p2[3];
+            for (int i = 0; i < 3; i++) {
+                eqe_settings q = mk(1, 0, 1, i == 2 ? NULL : eb);
+                q.width_pct = wds[i];
+                CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &q, sizeof(q)) == 0 && get_param(hm, EQE_PARAM_PEAK, p1, sizeof(p1), &got) == 0);
+                q.width_pct = -wds[i];
+                CHECK(set_param_raw(hm, EQE_PARAM_PEAK, &q, sizeof(q)) == 0 && get_param(hm, EQE_PARAM_PEAK, p2, sizeof(p2), &got) == 0);
+                CHECK(abs(p1[0] - p2[0]) <= 1 && abs(p1[1] - p2[1]) <= 1);
+                if (i == 2) CHECK(p1[0] >= 602 && p1[0] <= 603);
+            }
+            printf("largest boost at width 200%%: %+.2f dB, swapped %+.2f dB\n", p1[0] / 100.0, p2[0] / 100.0);
+        }
         AELI.release_effect(hm);
+
+        /* swapped while music plays: a flat EQ is bit for bit the other side's samples, 63 late; a curve's sound
+           is an unswapped copy's with the sides changed (2 LSB: rounding and dither), before the switch, after it
+           and after switching back; the switch itself is a ramp, with no step in it; with the EQ's bands off and
+           nothing else set it still swaps; the seat delay stays with the output it is for */
+        {
+            int16_t *in = (int16_t *)malloc(NF * 4), *oa = (int16_t *)malloc(NF * 4), *ob = (int16_t *)malloc(NF * 4), *pv = (int16_t *)calloc(NF, 4);
+            int eb[EQE_NB] = {600, 300, -300, 0, 200, -400, 300, 0, -200, 500};
+            audio_buffer_t ba = { NF, { in } }, bo = { NF, { oa } }, bp = { NF, { ob } };
+            for (int kind = 0; kind < 3; kind++) {
+                effect_handle_t ha = make(R48, in, oa, NF, 0), hb = make(R48, in, ob, NF, 0);
+                enable(ha, &reply);
+                enable(hb, &reply);
+                s = kind == 1 ? mk(1, -800, 1, eb) : mk(kind == 2 ? EQE_ON_REST : 1, 0, 1, kind == 2 ? eb : NULL);
+                CHECK(apply(ha, s) == 0 && apply(hb, s) == 0);
+                int worst = 0, exact = 0, msseen = 0;
+                double ph = 0.0, steady = 0.0, during = 0.0, h2[2][2] = {{0}};
+                for (int round = 0; round < 60; round++) {
+                    eqe_settings t = s;
+                    t.width_pct = -100;
+                    if (round == 20) CHECK(apply(ha, t) == 0);
+                    if (round == 40) CHECK(apply(ha, s) == 0);
+                    for (int i = 0; i < NF; i++) {
+                        ph += 2 * EQE_PI * 55.0 / R48;
+                        in[2 * i] = (int16_t)floor(9000 * sin(ph) + 3000 * sin(ph * 7.3) + 0.5);
+                        in[2 * i + 1] = (int16_t)floor(7000 * sin(ph * 1.7 + 1) + 2000 * sin(ph * 3.1) + 0.5);
+                    }
+                    (*ha)->process(ha, &ba, &bo);
+                    (*hb)->process(hb, &ba, &bp);
+                    msseen |= CUR((eqe_ctx *)ha)->ms;
+                    int sw = round >= 20 && round < 40, moving = round == 20 || round == 40;
+                    for (int i = 0; i < NF; i++)
+                        for (int ch = 0; ch < 2; ch++) {
+                            double v = oa[2 * i + ch], bend = fabs(v - 2 * h2[ch][0] + h2[ch][1]);
+                            h2[ch][1] = h2[ch][0];
+                            h2[ch][0] = v;
+                            if (round > 4 && !moving && bend > steady) steady = bend;
+                            if (moving && bend > during) during = bend;
+                            if (round > 4 && !moving) {
+                                int d = abs(oa[2 * i + ch] - ob[2 * i + (sw ? 1 - ch : ch)]);
+                                if (d > worst) worst = d;
+                                /* (bit for bit the input, 63 samples earlier) */
+                                int from = i - (LA - 1);
+                                int16_t x = from >= 0 ? in[2 * from + (sw ? 1 - ch : ch)] : pv[2 * (NF + from) + (sw ? 1 - ch : ch)];
+                                if (sw && x == oa[2 * i + ch]) exact++;
+                            }
+                        }
+                    memcpy(pv, in, NF * 4);
+                }
+                printf("swapped while playing (%s): %d LSB from an unswapped copy with the sides changed, %d of %d samples the input's; "
+                       "sharpest bend %.0f while switching, %.0f before and after\n", kind == 0 ? "flat EQ" : kind == 1 ? "a curve" : "EQ off",
+                       worst, exact, 19 * NF * 2, during, steady);
+                CHECK(msseen && CUR((eqe_ctx *)ha)->ms == 0 && CUR((eqe_ctx *)ha)->wd_cur == 1.0);
+                CHECK(kind == 1 ? worst <= 2 : worst == 0 && exact == 19 * NF * 2);
+                /* (the ramp's samples are rounded with dither, up to 1.5 LSB each: up to 8 here; a jump would be thousands) */
+                CHECK(during <= steady + 8);
+                AELI.release_effect(ha);
+                AELI.release_effect(hb);
+            }
+            hm = make(R48, buf, buf, NF, 0);
+            enable(hm, &reply);
+            s = mk(1, 0, 1, NULL);
+            s.width_pct = -100;
+            s.delay_us[0] = 500; /* the left output waits 24 samples */
+            CHECK(apply(hm, s) == 0);
+            audio_buffer_t b1 = { NF, { buf } };
+            for (int k = 0; k < 8; k++) {
+                memset(buf, 0, NF * 4);
+                (*hm)->process(hm, &b1, &b1);
+            }
+            memset(buf, 0, NF * 4);
+            buf[2 * 10 + 1] = 16000;     /* the right input */
+            buf[2 * 200] = 12000;        /* the left input */
+            (*hm)->process(hm, &b1, &b1);
+            CHECK(buf[2 * (10 + LA - 1 + 24)] == 16000 && buf[2 * (200 + LA - 1) + 1] == 12000);
+            int others = 0;
+            for (int i = 0; i < 2 * NF; i++) others += buf[i] != 0;
+            printf("swapped with the left output waiting 0.5 ms: the right input comes out of it 24 samples later, %d other samples\n", others - 2);
+            CHECK(others == 2);
+            AELI.release_effect(hm);
+            free(in);
+            free(oa);
+            free(ob);
+            free(pv);
+        }
 
         /* an Expert peak of +6 dB at 1 kHz on the mid only, then on the side only */
         hm = make(R48, buf, buf, NF, 0);
@@ -1879,7 +2005,7 @@ int main(void) {
                     int bands[EQE_NB];
                     for (int i = 0; i < EQE_NB; i++) bands[i] = (int)floor((rnd() * 2 - 1) * 1200) / 50 * 50;
                     s = mk(1, -(int)(rnd() * 1200) / 50 * 50, rnd() < 0.8, bands);
-                    s.width_pct = rnd() < 0.3 ? 100 : (int)(rnd() * 151);
+                    s.width_pct = rnd() < 0.3 ? 100 : (int)(rnd() * 401) - 200;
                     s.mono_hz = rnd() < 0.5 ? 0 : 40 + (int)(rnd() * 211);
                     if (rnd() < 0.6) {
                         s.mode = 1;
@@ -1920,9 +2046,9 @@ int main(void) {
         /* what layout 4 refuses, and layout 3 still taken (as as recorded) */
         hm = make(R48, buf, buf, NF, 0);
         s = mk(1, 0, 1, NULL);
-        s.width_pct = 151;
+        s.width_pct = 201;
         CHECK(apply(hm, s) == -EINVAL);
-        s.width_pct = -1;
+        s.width_pct = -201;
         CHECK(apply(hm, s) == -EINVAL);
         s = mk(1, 0, 1, NULL);
         s.mono_hz = 39;
@@ -2247,9 +2373,9 @@ int main(void) {
             { 3, 8000, 1200, 0 }, { 1, 8000, 1200, 1000 }, { 1 | 1 << 4, 8000, 1200, 1000 }, { 1 | 2 << 4, 8000, 1200, 1000 }, { 4, 3000, 0, 707 }, { 4, 20000, 0, 707 }, { 1, 100000, -900, 200 } };
         for (int i = 2; i < 14; i++) { st[i].nx = 1; memcpy(st[i].x[0], one[i - 2], sizeof(one[0])); }
         /* from, to (indexes in st; -1 flat, -2 the EQ's bands off with the rest on, -3 mono bass 120 Hz, -4 width 150 %
-         * together with a curve) */
+         * together with a curve, -5 a curve with left and right swapped) */
         static const int pairs[][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 2 }, { 2, 0 }, { 2, 3 }, { 3, 2 }, { 4, -1 }, { -1, 4 }, { 5, -1 }, { 6, 7 }, { 7, 6 },
-            { 8, 9 }, { 9, 10 }, { 10, 8 }, { 11, 12 }, { 12, 11 }, { 13, 3 }, { 0, -2 }, { -2, 0 }, { 2, -2 }, { -1, -3 }, { -3, -1 }, { 9, -4 }, { -4, 9 } };
+            { 8, 9 }, { 9, 10 }, { 10, 8 }, { 11, 12 }, { 12, 11 }, { 13, 3 }, { 0, -2 }, { -2, 0 }, { 2, -2 }, { -1, -3 }, { -3, -1 }, { 9, -4 }, { -4, 9 }, { 9, -5 }, { -5, 9 } };
         int worst = 0, n_pairs = (int)(sizeof(pairs) / sizeof(pairs[0]));
         for (int i = 0; i < CN; i++) {
             /* bass, voice and noise, the sides not alike */
@@ -2262,9 +2388,10 @@ int main(void) {
             eqe_settings s2[2];
             for (int e = 0; e < 2; e++) {
                 int q = pairs[p][e];
-                s2[e] = q >= 0 ? st[q] : q == -4 ? st[0] : mk(q == -2 ? EQE_ON_REST : 1, q == -2 ? 0 : -600, 0, NULL);
+                s2[e] = q >= 0 ? st[q] : q == -4 || q == -5 ? st[0] : mk(q == -2 ? EQE_ON_REST : 1, q == -2 ? 0 : -600, 0, NULL);
                 if (q == -3) s2[e].mono_hz = 120;
                 if (q == -4) s2[e].width_pct = 150;
+                if (q == -5) s2[e].width_pct = -100;
             }
             for (int run = 0; run < 3; run++) {
                 /* the old settings all along, the new ones from silence at the change, and the change */
@@ -2311,6 +2438,7 @@ int main(void) {
             f = e; f.band_cdb[1] += 900; CASE(e, f, 0);
             f = e; f.preamp_cdb = -1200; CASE(e, f, 1);
             f = e; f.width_pct = 150; CASE(e, f, 1);
+            f = e; f.width_pct = -100; CASE(e, f, 1); CASE(f, e, 1);
             f = e; f.ends = 1; CASE(e, f, 0);
             f = e; f.mono_hz = 80; CASE(e, f, 0);
             f = e; f.loud_lo_cdb = 110; f.loud_lo_hz = 200; CASE(e, f, 1);

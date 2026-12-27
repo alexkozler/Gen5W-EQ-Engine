@@ -8,13 +8,15 @@
  *   [0] CPE_MAGIC  [1] CPE_VERSION  [2] seq (changes with every write)
  *   [3] on: 1 = EQ on CarPlay's music, 0 = CarPlay plays untouched (Diagnostics' switch)
  *   [4] live_until: CLOCK_MONOTONIC ms (Android's uptimeMillis) until which the live view is wanted
- *   [5] 0
+ *   [5] the filter core's version (cpl_live.lib) of the watch the app last saw, 0 none (0.9.0; for the app itself: at a
+ *       car start it writes for that one until the new watch has its live file; the watch does not read it)
  *   [6 ..] the EQ settings, exactly what the app sends Android's filter (eqengine.c eqe_settings:
  *          layout 5, CPE_NSET values, for a watch from 0.8.2 on (with the loudness lift); layout 4,
  *          CPE_NSET4 values, for a watch from 0.7.8 on; layout 3, CPE_NSET3 values, which every watch
  *          takes; the app writes layout 5 only to a watch whose cpl_live.lib is 0x327 or later and
  *          layout 4 only to one whose lib is 0x326 or later; eq_on 2, the EQ's bands off and the rest on, only
- *          to one whose lib is 0x328 or later)
+ *          to one whose lib is 0x328 or later; a stereo width above 150 % or below 0 (left and right swapped)
+ *          only to one whose lib is 0x32C or later: an older one refuses the settings)
  *   Written to a temporary file and renamed, so the watch never reads half of one.
  *
  * The watch's live file, CPW_DIR "/live.bin" (CPL_BYTES long, written by the watch, read by the app

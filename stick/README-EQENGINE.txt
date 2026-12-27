@@ -1,4 +1,4 @@
-EQ Engine 0.8.8 (NEMESIS package "eqengine")
+EQ Engine 0.9.0 (NEMESIS package "eqengine")
 ===========================================
 
 A 10-band EQ (or a parametric one with up to 20 bands), clip guard,
@@ -45,7 +45,7 @@ package or mod has changed Android's audio effects list
 EQ Engine does not start at all (Android Auto, Bluetooth audio and CarPlay
 alike), and its Status page says why. If one has laid its own file over the
 CarPlay app's library, only EQ on CarPlay stays off, and the app tells you.
-HMG-API and its wireless package are fine: the tested car runs them.
+HMG-API and its wireless package are fine: EQ Engine was tested with both.
 NEMESIS 1.17 or later with Enhanced Phone Projection 3.x: NEMESIS then shows
 /system/lib through a layer of its own (LivePatch). EQ on CarPlay works with
 that from 0.8.0 on (tested with Enhanced Phone Projection 3.0.0 on NEMESIS
@@ -88,8 +88,8 @@ Pages (rail on the left)
   - Switches at the top: Easy / Expert, Live (how loud each part of the range
     is, behind the curve; off by default and off again when you leave the
     app), Clip guard, and EQ on/off (the sliders, bands and preamp; Loudness
-    and Positional Sound go on playing. With those unset too, off is
-    bit-exact).
+    and Positional Sound go on playing. With those and Swap left and right
+    off too, it is bit-exact).
 - EQ, Expert: a parametric EQ with up to 20 bands, for curves the 10 sliders
   cannot follow (a measured correction, say). The first switch asks whether
   to start from your Easy EQ (the same sound, as 10 bands) or flat; each mode
@@ -131,13 +131,15 @@ Pages (rail on the left)
   voice, and that chip brings it back later. Off (or a double tap on the
   slider) is as recorded. Volumes stay with the car's balance and fader. A
   sound centered for one seat is off for the other: use Off with passengers.
-  - Stereo width, 0 % (mono) to 150 % in 10 % steps (Off = 100 %, as
+  - Stereo width, 0 % (mono) to 200 % in 10 % steps (Off = 100 %, as
     recorded): turns only what differs between the speakers up or down; a
     centered voice and the bass stay as they are. On the car picture it is
     the line across the windshield: drag the line to set it. Wider also
-    raises a sound panned to one side (at 150 % a sound only on the left
-    comes out 1.9 dB louder there); Auto (with the EQ on) and the clip
-    guard allow for it.
+    raises a sound panned to one side (a sound only on the left comes out
+    1.9 dB louder there at 150 %, 3.5 dB at 200 %), and some of it comes
+    out of the other side inverted: if music sounds hollow, or voices sink
+    into it, set it lower. Auto (with the EQ on) and the clip guard allow
+    for it.
   - Mono bass, Off or below 80, 120 or 150 Hz: below that both speakers play
     the same bass. Most music's deep bass is mono already, so it changes
     little.
@@ -152,17 +154,17 @@ Pages (rail on the left)
   frequency to change it). Headroom: the preamp goes down by the larger
   of the two lifts playing now (all of it at and below the Low volume,
   none from the Normal one), so the lift has room and the clip guard
-  should seldom have to turn loud recordings down for it (in PC tests).
+  should seldom have to turn loud recordings down for it.
   Turn the car's volume up a step if you miss the level.
   - The amounts of Gentle, Moderate and Strong are calculated from the ISO
     226 standard (equal-loudness contours) for music 5, 10 and 15 dB quieter
     than at the normal volume; they were not measured in any car. Their
     volumes (Low 3, Normal 12) are about what suited one car: set them to
-    what you use, and the amounts to taste.
+    what you use, and the amounts to taste. That is Custom, and it keeps
+    your values while you try the other three.
   - EQ Engine reads the car's volume from the factory audio service (it
-    changes nothing there; seen with Android Auto and CarPlay so far). Not
-    part of User 1-4 or Undo; Android Auto, CarPlay and Bluetooth audio; it
-    plays with the EQ switch off too.
+    changes nothing there). Not part of User 1-4 or Undo; Android Auto,
+    CarPlay and Bluetooth audio; it plays with the EQ switch off too.
 - Settings:
   - Language (top right): English, Korean, French or Spanish. Automatic follows
     the head unit's language; when that is another one, EQ Engine asks once.
@@ -170,7 +172,12 @@ Pages (rail on the left)
     English; French writes numbers with a decimal comma. The Korean, French and Spanish texts were
     written by an AI and have not been checked by native speakers: if one
     reads badly, please say which.
-  - Equalizer, Clip guard.
+  - Swap left and right (off by default): for speakers wired to the wrong
+    sides. The music's left side then plays on the car's left again, and
+    Positional Sound moves it the way it says. Only what goes through EQ
+    Engine is swapped (the music of Android Auto, CarPlay and Bluetooth
+    audio); navigation prompts, calls and Siri are not: only the wiring can
+    put those right. It works with the EQ switch off too.
   - 48 kHz output (on by default), for what plays through Android (Android
     Auto, Bluetooth audio). On a stock car Android converts Android Auto's
     48 kHz music to 44.1 kHz with its simplest converter (duller treble and
@@ -276,6 +283,12 @@ possibly navigation details: share them only privately.
 
 Logs on the head unit stay small: EQ Engine's own log rolls over at 256 KB
 (one old copy is kept), and audio traces keep the newest two.
+
+If Android's audio starts before EQ Engine does, Android Auto and Bluetooth
+audio have no EQ in that car start (CarPlay is not affected). The EQ, Position
+and Loudness pages then say so in yellow, and the app offers to restart Android
+audio (parked) each time you open it. NEMESIS 1.18.0 starts EQ
+Engine sooner than 1.17.4 did, which makes this rarer.
 
 Failsafes: firmware check, two-strike rule, crash watch, rescue stick. Off =
 completely stock at the next start.

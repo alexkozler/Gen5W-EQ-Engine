@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.9.0
+
+All the changes from 0.8.8. Tested on the Ioniq 5 (260903) with Android Auto.
+
+### EQ Engine is in place sooner at a car start
+
+- NEMESIS 1.18.0 starts EQ Engine sooner than 1.17.4 did; most of the gain comes from that.
+- The boot step compares Android's effects list with the one it knows inside its own shell, and starts no other program
+  for it. Anything that differs is still checked with md5 before EQ Engine is laid over it, as before.
+- It reads only what this needs from its own file first, and the rest once EQ Engine is in place.
+- The timing line in the logs says which way the lists were checked.
+- Before: it started md5 twice first. Android's audio server reads its effects list once, early in the car start, and
+  when it was faster, Android Auto and Bluetooth audio had no EQ in that car start until Android's audio was restarted.
+
+### A drag moves a slider, a tap leaves it where it is
+
+- The sliders on the EQ page, the dots in Expert and the slider on Positional Sound move once the finger has gone about
+  2 mm. A tap or a slip changes nothing, and the EQ keeps its name.
+- A tap on a dot in Expert only selects its band. A drag up or down keeps the band's frequency, and one to the side its
+  gain, until the finger has gone about 2 mm the other way.
+- A double tap still sets a slider to 0 (Positional Sound to Off).
+- Before: two quick drags on one slider counted as a double tap and set it to 0, a tap on a dot or a small slip could
+  change its band, and one tap on the Positional Sound slider moved the sound to that place.
+
+### The pages say when EQ Engine is not playing
+
+- When EQ Engine is off or not connected to Android's audio, the EQ, Positional Sound and Loudness pages say so in
+  yellow, and the EQ page's sliders and curve are dimmed.
+- When Android's audio does not have EQ Engine at a car start, EQ Engine offers to restart it (parked) each time you open
+  the app, until it is connected.
+- Before: while it was not connected a message showed for a few seconds, then only the red dot at Status, and with EQ
+  Engine off these pages looked as they always do. The restart was offered once in a car start.
+
+### Updating and uninstalling leave the sound's sample rate in order
+
+- From this version on, a sample rate change under way is finished before an update goes on, and uninstalling EQ Engine or
+  using the rescue stick puts Android's output back to 44.1 kHz.
+- Before: NEMESIS stopped the part of EQ Engine that does this together with the boot step, so Android's output could
+  stay at 48 kHz until the head unit was restarted.
+
+### Loudness keeps your Custom values
+
+- Gentle, Moderate and Strong keep your own values aside, and Custom brings them back.
+- Before: a preset replaced them.
+
+### Stereo width goes up to 200 %
+
+- Positional Sound > Stereo width goes from 0 to 200 %, with - and + or the line on the car. At 200 % what differs between
+  left and right has twice the level (+6 dB); a centered voice stays as it is. Auto and the clip guard allow for it.
+- Before: it ended at 150 %.
+
+### Left and right can be swapped
+
+- Settings > Swap left and right is for speakers wired to the wrong sides: the music's left side plays on the car's left
+  again, and Positional Sound moves it the way it says. It works on Android Auto, CarPlay and Bluetooth audio, with the EQ
+  on or off.
+- Navigation prompts, calls and Siri do not go through EQ Engine and are not swapped.
+
+### The pages adapt to narrower displays
+
+- Every page adapts to the display's width, with the narrower display of 8-inch units in mind. On the 10.25 and 12.3-inch
+  units the pages are as before.
+- The car report has the display's size.
+- Before: on a narrower display Expert, Positional Sound, Loudness and Diagnostics had buttons and texts cut off.
+
+### EQ and clip guard are switched on the EQ page
+
+- Settings no longer repeats these two switches; the EQ page has both, as before.
+
+### Status shows the music that plays, and whether it is converted
+
+- Status > Output names the playing music's own rate: "48 kHz, unconverted" for Android Auto, "44.1 kHz to 48 kHz" with
+  the converter's name for Bluetooth audio, "44.1 kHz, unconverted" with 48 kHz output off, and "48 kHz" alone while
+  nothing plays.
+- EQ Engine asks Android for this only while its screen is open.
+- Before: at 48 kHz it said "48 kHz, unconverted" for everything Android played.
+
+### CarPlay through Android's audio is recognized
+
+- With a package that plays CarPlay through Android's audio, CarPlay gets the EQ there. Diagnostics, Settings, Status
+  and the EQ page now say so, with the music's rate and its conversion.
+- Before: Diagnostics said EQ Engine's part in the CarPlay app "found no audio to work on", and Settings that CarPlay is
+  never converted.
+
+### Logs and the car report
+
+- Diagnostics shows when All logs were last saved, and to which folder (by sirishant).
+- The car report has two samples of what EQ on CarPlay does, at its start and at its end (by sirishant).
+- The app's log leaves out the car's own repeated status messages, which were most of it, so it reaches further
+  back.
+
 ## 0.8.8
 
 All the changes from 0.8.7. Tested on the Ioniq 5 (260903) with CarPlay.

@@ -65,7 +65,9 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define EQE_LIB_VERSION 0x0000032B /* 0x32B (0.8.5): the clip guard holds its gain 20 ms after a peak and recovers with a
+#define EQE_LIB_VERSION 0x0000032C /* 0x32C (0.9.0): stereo width up to 200 % (was 150), and a negative width: left and right
+                                         swapped; the rest of the settings as 0x32A;
+                                      0x32B (0.8.5): the clip guard holds its gain 20 ms after a peak and recovers with a
                                          300 ms time constant (was none and 80 ms); settings as 0x32A;
                                       0x32A (0.8.4): a large change of the curve crossfades the old and the new
                                          filters (also the EQ's bands off and on, eq_on 1 <-> 2); the filter turned on or off
@@ -138,7 +140,7 @@ static void vhq_status(int32_t *v);
 #define EQE_CH_LR 0             /* left and right alike (as every band before 0x326) */
 #define EQE_CH_MID 1            /* the mid only ((L + R) / 2: what both sides share) */
 #define EQE_CH_SIDE 2           /* the side only ((L - R) / 2: what differs) */
-#define EQE_WIDTH_MAX 150       /* stereo width, percent: 0 mono, 100 as recorded */
+#define EQE_WIDTH_MAX 200       /* stereo width, percent: 0 mono, 100 as recorded (0x32C: was 150; below 0, swapped) */
 #define EQE_MONO_MIN 40         /* mono bass below this many Hz (0 = off) */
 #define EQE_MONO_MAX 250
 #define EQE_LOUD_LO_MAX 1500    /* 0x327: the loudness lift, 0.01 dB: bass up to +15 dB, treble +12 dB */
@@ -199,7 +201,10 @@ typedef struct {
     int32_t x[EQE_NX][4];      /* layout 3, each Expert band: type (EQE_X_*; layout 4: plus its channel
                                   EQE_CH_* << 4), frequency (0.01 Hz), gain (0.01 dB; not for the low cut),
                                   width (peak: bandwidth in 0.001 octave; low cut: Q x 1000; shelves: unused) */
-    int32_t width_pct;         /* layout 4: stereo width, 0 .. EQE_WIDTH_MAX percent (100 = as recorded) */
+    int32_t width_pct;         /* layout 4: stereo width, 0 .. EQE_WIDTH_MAX percent (100 = as recorded); 0x32C: the
+                                  same below 0 with left and right swapped (-100: swapped, else as recorded): the side
+                                  (L - R) / 2 the other way round. The seat delay comes after it: delay_us are the two
+                                  outputs' (for speakers wired to the wrong sides the app sends them exchanged). */
     int32_t mono_hz;           /* layout 4: mono bass below this frequency, Hz (0 = off) */
     int32_t loud_lo_cdb;       /* layout 5: the loudness lift now: the low shelf's gain (0.01 dB, 0 = off) */
     int32_t loud_lo_hz;        /*   and its midpoint (Hz) */
@@ -230,7 +235,8 @@ typedef struct {
     band_t band[EQE_NFILT];
     int ramp_left;
     int ms;                    /* 0x326: the bands run on mid and side (see band_t) */
-    double wd_cur, wd_tgt, wd_inc; /* stereo width as a factor on the side, ramped like the bands */
+    double wd_cur, wd_tgt, wd_inc; /* stereo width as a factor on the side, ramped like the bands (0x32C: below 0, left
+                                  and right swapped; at -1 with ms 0 the bands' output is swapped as it is) */
     int wd_left;
     double pre_cur, pre_tgt;   /* preamp */
     int bands_on;              /* 0x328: the EQ's bands play (1), or are off with the rest on (0) */
@@ -750,6 +756,9 @@ static void chain_targets(eqe_ctx *c, chain_t *k, int bands) {
 /* 0x326: the stereo width (the settings before the first arrive, layout 0, mean as recorded) */
 static double width_of(const eqe_ctx *c) { return c->set.layout >= 4 ? c->set.width_pct / 100.0 : 1.0; }
 
+/* 0x32C: a width that needs no mid and side: as recorded, or that with left and right swapped */
+static int plain_width(double w) { return w == 1.0 || w == -1.0; }
+
 static int same_coefs(const coefs_t *a, const coefs_t *b) { return memcmp(a, b, sizeof(coefs_t)) == 0; }
 
 /* 0x32A: chain k at c->set at once. With o (the chain that plays now): the filters both have keep o's state,
@@ -759,7 +768,7 @@ static void chain_make(eqe_ctx *c, chain_t *k, int bands, const chain_t *o) {
     chain_targets(c, k, bands);
     k->wd_tgt = width_of(c);
     chain_settle(k);
-    k->ms = k->wd_tgt != 1.0;
+    k->ms = !plain_width(k->wd_tgt);
     for (int j = 0; j < EQE_NFILT && !k->ms; j++) k->ms = !same_coefs(&k->band[j].tgt, &k->band[j].tgt1);
     for (int j = 0; j < EQE_NFILT; j++) k->band[j].active = !band_identity(k, &k->band[j]);
     if (o == NULL) return;
@@ -939,7 +948,7 @@ static int xband_valid(const int32_t b[4]) {
 
 static int settings_valid(const eqe_settings *s) {
     if (s->layout != 5) return 0;
-    if (s->width_pct < 0 || s->width_pct > EQE_WIDTH_MAX) return 0;
+    if (s->width_pct < -EQE_WIDTH_MAX || s->width_pct > EQE_WIDTH_MAX) return 0;
     if (s->loud_lo_cdb < 0 || s->loud_lo_cdb > EQE_LOUD_LO_MAX || s->loud_hi_cdb < 0 || s->loud_hi_cdb > EQE_LOUD_HI_MAX) return 0;
     if (s->loud_lo_cdb > 0 && (s->loud_lo_hz < EQE_LOUD_LO_FMIN || s->loud_lo_hz > EQE_LOUD_LO_FMAX)) return 0;
     if (s->loud_hi_cdb > 0 && (s->loud_hi_hz < EQE_LOUD_HI_FMIN || s->loud_hi_hz > EQE_LOUD_HI_FMAX)) return 0;
@@ -1289,15 +1298,22 @@ static void bands_block(const eqe_ctx *c, chain_t *k, const int16_t *src, size_t
         if (k->ramp_left == 0)
             for (int j = 0; j < EQE_NFILT; j++) k->band[j].cur = k->band[j].tgt;
     }
+    /* 0x32C: left and right swapped (the only other width while the bands run on left and right) */
+    if (k->wd_cur < 0.0)
+        for (size_t f = 0; f < n; f++) {
+            double l = y[2 * f];
+            y[2 * f] = y[2 * f + 1];
+            y[2 * f + 1] = l;
+        }
 }
 
-/* 0x326: whether the bands must run on mid and side: a width other than 100 % (or on its way), or a
+/* 0x326: whether the bands must run on mid and side: a width other than 100 or -100 % (or on its way), or a
  * filter whose two lanes differ (an Expert band on the mid or the side only, the mono bass, or one
  * still ramping out of that). On a change the filters' states are carried over to the other lanes
  * (the filters are linear and, while the lanes are left and right, the same on both, so the
  * output carries on as if nothing changed). Called at the start of each buffer. */
 static void ms_update(chain_t *k) {
-    int need = k->wd_cur != 1.0 || k->wd_tgt != 1.0 || k->wd_left > 0;
+    int need = !plain_width(k->wd_cur) || k->wd_tgt != k->wd_cur || k->wd_left > 0;
     for (int j = 0; j < EQE_NFILT && !need; j++) {
         const band_t *b = &k->band[j];
         if (memcmp(&b->tgt, &b->tgt1, sizeof(coefs_t)) != 0) need = 1;
@@ -1390,7 +1406,7 @@ static void bands_block_ms(const eqe_ctx *c, chain_t *k, const int16_t *src, siz
 }
 
 /* One buffer. The per-sample work is only what the settings need (0.6.6):
- * - "transparent" (EQ on but flat, preamp 0 dB, no seat delay, the guard idle): the input goes
+ * - "transparent" (EQ on but flat, preamp 0 dB, not swapped, no seat delay, the guard idle): the input goes
  *   through the look-ahead delay as in the bit-exact path, which gives exactly the same samples
  *   as the full path would;
  * - only bands that are not at 0 dB are run, a chunk at a time (bands_block, 0.7.4);
@@ -1418,8 +1434,8 @@ static void process_frames(eqe_ctx *c, const int16_t *src, int16_t *dst, size_t 
         for (int j = 0; j < EQE_NFILT; j++)
             if (ck[i]->band[j].active) act[i][nb[i]++] = &ck[i]->band[j];
     }
-    int transparent = c->processing && c->cf == 0 && nb[0] == 0 && !ck[0]->ms && ck[0]->ramp_left == 0 && ck[0]->pre_cur == 1.0 &&
-                      ck[0]->pre_tgt == 1.0 && c->w == 1.0 && c->w_tgt == 1.0 && c->dcur[0] == 0 && c->dcur[1] == 0 && c->dtgt[0] == 0 &&
+    int transparent = c->processing && c->cf == 0 && nb[0] == 0 && !ck[0]->ms && ck[0]->wd_cur == 1.0 && ck[0]->ramp_left == 0 &&
+                      ck[0]->pre_cur == 1.0 && ck[0]->pre_tgt == 1.0 && c->w == 1.0 && c->w_tgt == 1.0 && c->dcur[0] == 0 && c->dcur[1] == 0 && c->dtgt[0] == 0 &&
                       c->dtgt[1] == 0 && c->gq_n == 0 && c->box_low == 0 && c->g2 == 1.0;
     const double *yb = ck[0]->yb;
     size_t cbase = 0, cend = 0;

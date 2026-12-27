@@ -20,7 +20,11 @@ final class NavRail extends View {
 
     static final int EQ = 0, POSITION = 1, LOUDNESS = 2, SETTINGS = 3, STATUS = 4;
     /** The rail's width (0.7.3: 100 dp, was 116; labels 15.5 dp, were 17), for more room on the pages. */
-    static final int WIDTH_DP = 100;
+    /** 100 dp, less on a narrower screen (0.9.0), but room for the pill and the labels. */
+    static int width(Context c) {
+        return Math.max(Ui.dp(c, 84), Ui.wdp(c, 100));
+    }
+
     private static final float LABEL_DP = 15.5f, PILL_HALF_DP = 32;
     private static final int[] LABELS = {R.string.rail_eq, R.string.rail_position, R.string.rail_loudness, R.string.rail_settings,
             R.string.rail_status};

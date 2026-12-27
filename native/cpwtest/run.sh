@@ -53,6 +53,12 @@ for w in 6 7 8; do
         -DCPE_CTL="\"$O/share$w/cp_eq.bin\"" -DCPE_OFF="\"$O/share$w/disabled\"" \
         -o $O/w$w/libCarPlayAndroid.so $HERE/../cpwatch.c -ldl -lpthread -lm
 done
+# (0.9.0) an audio library of another package that plays without TinyALSA (none of its functions imported)
+mkdir -p $O/n1 $O/w9 $O/notes9
+gcc $CF $SAN -shared $NOW -DNO_TINYALSA -o $O/n1/libCarPlayAudio.so $HERE/fake_cpaudio.c -lm
+gcc $CF $SAN -shared $NOW -DNEEDS_AUDIO -Wl,--no-as-needed -o $O/n1/libCarPlayAndroid.car.so $HERE/fake_cpandroid.c -L$O/n1 -lCarPlayAudio
+gcc $CF $SAN $W -DCPW_DIR="\"$O/notes9\"" -DCPS_COPY="\"$O/n1/libCarPlayAndroid.car.so\"" \
+    -o $O/w9/libCarPlayAndroid.so $HERE/../cpwatch.c -ldl -lpthread -lm
 gcc $CF $SAN -o $O/test_cps $HERE/test_cps.c -ldl
 gcc -std=gnu11 -O1 -g -Wall -Wextra -Werror $SAN -o $O/eqe_lab $HERE/../eqe_lab.c -ldl
 export ASAN_OPTIONS=detect_leaks=0
@@ -175,6 +181,12 @@ for m in badphoff badphnum baddyn; do
     esac
     ok "$m: the CarPlay app goes on, nothing is watched, the notes say why; the music still played" "[ -n '$PID' ] && grep -q \"libCarPlayAudio.so: $why (laid out unlike the factory file): nothing is watched\" $O/notes5/cpw_$PID.log && grep -qx 'state=not watching' $O/notes5/status.$PID && grep -qx 'imports=0 of 0' $O/notes5/status.$PID"
 done
+
+echo "== (0.9.0) another package's audio library that plays without TinyALSA"
+LD_LIBRARY_PATH=$O/n1:$O/lib $O/test_cps $O/w9/libCarPlayAndroid.so $O/n1/libCarPlayAndroid.car.so nopcm 0.3 || fail=$((fail+1))
+PID=$(pid_of $O/notes9)
+ok "nothing is watched, the notes say why, and the status tells the app that the library imports no TinyALSA" "grep -q 'libCarPlayAudio.so imports none of pcm_open, pcm_close, pcm_write, pcm_read: nothing is watched' $O/notes9/cpw_$PID.log && grep -qx 'state=not watching' $O/notes9/status.$PID && grep -qx 'tinyalsa=not imported' $O/notes9/status.$PID"
+ok "every other case: no such line (the factory library, one with another package in front, one laid out differently)" "! grep -l '^tinyalsa=' $O/notes/status.* $O/notes3/status.* $O/notes5/status.* $O/notes7/status.* $O/notes8/status.*"
 
 echo "== the check before use (eqe_lab cpcheck <watch> <copy>)"
 NB=$(ls $O/notes | wc -l)

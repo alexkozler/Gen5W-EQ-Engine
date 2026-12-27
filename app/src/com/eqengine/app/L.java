@@ -65,11 +65,6 @@ final class L {
         return code;
     }
 
-    /** The shown language is one the layouts were not made for: texts may have to get smaller. */
-    static boolean longer() {
-        return !code.equals("en");
-    }
-
     static String name(String k) {
         for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(k)) return NAMES[i];
         return k;

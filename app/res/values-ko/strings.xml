@@ -13,6 +13,7 @@
     <string name="eq_sub_bands_one">밴드 %1$s개</string>
     <string name="eq_sub_bands_many">밴드 %1$s개</string>
     <string name="eq_sub_loudness">라우드니스 +%1$s / +%2$s dB</string>
+    <string name="eq_sub_not_connected">EQ Engine 연결 안 됨, 상태 페이지 참고</string>
     <string name="eq_src_carplay_no_eq">CarPlay, 지금은 EQ 없음</string>
     <string name="eq_src_no_eq">%1$s, EQ 없음</string>
 
@@ -90,15 +91,17 @@
     <string name="set_language">언어</string>
     <string name="set_language_auto">자동 (%1$s)</string>
     <string name="set_sound">사운드</string>
-    <string name="set_eq">이퀄라이저</string>
-    <string name="set_eq_sub">꺼도 라우드니스와 음상 위치는 계속 적용됩니다</string>
-    <string name="set_guard">클립 가드</string>
-    <string name="set_guard_sub">EQ 등으로 키운 소리가 최대치(0 dBFS)를 넘는 순간을 눌러 줍니다</string>
+    <string name="set_swap">좌우 바꾸기</string>
+    <string name="set_swap_sub">음악에만 적용: 스피커 좌우 배선이 바뀐 경우에 사용</string>
+    <string name="set_swap_next">다음 시동부터 좌우가 바뀝니다(지금 필터는 이전 버전)</string>
     <string name="set_rate48">48 kHz 출력</string>
     <string name="set_rate48_sub">Android Auto 음악을 변환 없이 재생. 매번 확인하고 문제가 있으면 44.1 kHz로 돌아갑니다</string>
     <string name="set_rate48_for">Android Auto와 Bluetooth용. CarPlay는 자체 샘플레이트 유지</string>
+    <string name="set_rate48_for_android">Android Auto, Bluetooth, CarPlay용</string>
     <string name="set_rate48_measured">실측 초당 %1$s프레임. CarPlay는 자체 샘플레이트 유지</string>
+    <string name="set_rate48_measured_android">실측 초당 %1$s프레임. CarPlay도 이 출력으로 재생</string>
     <string name="set_rate48_unmeasured">48 kHz, 음악 재생 시 측정. CarPlay는 자체 샘플레이트 유지</string>
+    <string name="set_rate48_unmeasured_android">48 kHz, 음악 재생 시 측정. CarPlay도 이 출력으로 재생</string>
     <string name="set_rate48_engine_off">EQ Engine 꺼짐: 44.1 kHz</string>
     <string name="set_rate48_cut">꺼짐: %1$s</string>
     <string name="set_rate48_switches">켜짐: 몇 초 안에 전환됩니다</string>
@@ -144,6 +147,7 @@
     <string name="set_conv_unconfirmed">초고품질. Android가 테이블을 사용하는지 확인되지 않았습니다</string>
     <string name="set_conv_unconfirmed_at">초고품질(오디오 서버, %1$s). Android가 테이블을 사용하는지 확인되지 않았습니다</string>
     <string name="set_conv_carplay">CarPlay는 변환되지 않습니다</string>
+    <string name="set_conv_carplay_android">CarPlay도 Android를 거쳐 재생되므로 이 설정이 적용됩니다</string>
     <string name="set_conv_switching_vhq">초고품질로 전환 중: 오디오를 재시작하는 중</string>
     <string name="set_conv_switching_high">고품질로 전환 중: 오디오를 재시작하는 중</string>
     <string name="set_conv_switching_stock">Android 기본으로 전환 중: 오디오를 재시작하는 중</string>
@@ -161,6 +165,7 @@
     <string name="set_cp_off">꺼짐: CarPlay는 EQ Engine 없이 재생됩니다</string>
     <string name="set_cp_playing">켜짐: CarPlay 음악이 EQ Engine을 거칩니다(%1$s, 변환 없음)</string>
     <string name="set_cp_on">켜짐: CarPlay 음악을 자체 샘플레이트 그대로, 변환 없이 처리(Siri와 통화 제외)</string>
+    <string name="set_cp_android">스위치와 관계없음: CarPlay는 Android 오디오를 거쳐 EQ가 적용됩니다</string>
     <string name="set_cp_waiting">켜짐: CarPlay 앱이 시작되기를 기다리는 중</string>
     <string name="set_cp_next">다음 시동부터 켜짐(주차 상태에서 시동을 껐다 켜세요)</string>
     <string name="set_restart">Android 오디오 재시작</string>
@@ -206,7 +211,9 @@
     <string name="status_out_switching">전환 중</string>
     <string name="status_out_48">48 kHz, 변환 없음</string>
     <string name="status_out_48_checking">48 kHz, 확인 중</string>
+    <string name="status_out_to_48">%1$s → 48 kHz</string>
     <string name="status_out_44_vhq">44.1 kHz, 초고품질</string>
+    <string name="status_out_44_plain">44.1 kHz, 변환 없음</string>
     <string name="status_out_44_high">44.1 kHz, 고품질</string>
     <string name="status_out_44_stock">44.1 kHz, 기본</string>
     <string name="status_out_44_other">44.1 kHz, %1$s</string>
@@ -221,6 +228,7 @@
     <string name="status_out_confirmed">오디오 서버에서 확인됨: %1$s</string>
     <string name="status_out_not_used">이 오디오 서버에서 아직 사용 안 함</string>
     <string name="status_out_other_rates">그 외 샘플레이트 변환: %1$s</string>
+    <string name="status_out_conv">변환: %1$s</string>
     <string name="status_out_next_restart">다음 오디오 재시작: %1$s</string>
     <string name="status_out_48_line">48 kHz: %1$s</string>
     <string name="status_out_converts">Android Auto의 48 kHz 오디오를 변환</string>
@@ -288,9 +296,12 @@
     <string name="diag_cp_eq">EQ</string>
     <string name="diag_cp_siri">Siri와 통화</string>
     <string name="diag_cp_never">처리하지 않음</string>
+    <string name="diag_cp_siri_android">Siri에도 EQ가 적용될 수 있음</string>
     <string name="diag_cp_note">스위치는 설정(CarPlay EQ)에 있습니다.</string>
     <string name="diag_cp_no_audio">시동 때 로드되었지만 처리할 오디오를 찾지 못함(이유는 전체 로그에 있음)</string>
+    <string name="diag_cp_other_lib">CarPlay가 다른 패키지의 오디오 라이브러리를 사용 중. CarPlay를 재생하면 소리의 경로가 여기에 표시됨</string>
     <string name="diag_cp_loaded">시동 때 로드됨</string>
+    <string name="diag_cp_android">이번 시동에는 필요 없음: CarPlay가 Android 오디오를 거쳐 재생됨</string>
     <string name="diag_cp_loaded_hmg">시동 걸 때 로드됨. HMG-API의 훅도 이 앱에 걸려 있음</string>
     <string name="diag_cp_waiting">시동 때 오버레이됨. CarPlay 앱이 아직 로드하지 않음</string>
     <string name="diag_cp_pending">아직 로드 안 됨: 다음 시동부터</string>
@@ -298,6 +309,8 @@
     <string name="diag_cp_failed">실패했습니다. 이유는 전체 로그에 있습니다</string>
     <string name="diag_cp_not_loaded">로드 안 됨</string>
     <string name="diag_cp_not_played">아직 CarPlay 재생 없음</string>
+    <string name="diag_cp_music_android">Android 오디오를 거쳐 재생</string>
+    <string name="diag_cp_music_android_at">Android 오디오를 거쳐 재생, %1$s</string>
     <string name="diag_cp_main_link">메인 링크 %1$s Hz</string>
     <string name="diag_cp_other_link">카드 %1$s 장치 %2$s %3$s Hz</string>
     <string name="diag_cp_measured">실측 초당 %1$s프레임</string>
@@ -408,6 +421,7 @@
     <string name="msg_curves_saved">커브를 USB 메모리에 저장했습니다.</string>
     <string name="msg_curves_loaded">USB 메모리에서 커브를 불러왔습니다.</string>
     <string name="msg_stereo_later">스테레오 폭과 모노 저음은 다음 시동부터 적용됩니다(지금 작동 중인 필터는 이전 버전입니다).</string>
+    <string name="msg_wider_later">150%를 넘는 스테레오 폭은 다음 시동부터 적용됩니다(지금 작동 중인 필터는 이전 버전입니다).</string>
     <string name="msg_loud_later">라우드니스는 다음 시동부터 적용됩니다(지금 작동 중인 필터는 이전 버전입니다).</string>
     <string name="msg_conv_engine_off">EQ Engine이 꺼져 있습니다. 변환기는 EQ Engine의 부팅 단계에서 설정되므로 먼저 켜세요.</string>
     <string name="msg_conv_now_vhq">이제 초고품질을 사용합니다.</string>

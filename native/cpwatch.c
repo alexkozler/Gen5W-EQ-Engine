@@ -350,6 +350,9 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
    "not watching" (the factory library runs, the imports were left alone) or "failed" (the factory
    library did not load: CarPlay does not work in this start of the app) */
 static const char *volatile g_state = "loading";
+/* 1: libCarPlayAudio.so was read whole and imports none of the four TinyALSA functions (another package's
+   library in its place, which plays another way, through Android's audio server for example) */
+static volatile int g_no_pcm;
 static int g_slots, g_slots_want;   /* imports pointed here, of those found */
 /* (after 0.8.7) the imports pointed here that held another library's code ("pcm_write:libx.so ...",
    for the status file), and those another package changed afterwards; both under g_lock */
@@ -588,11 +591,13 @@ static void set_desc(const eqe_settings *s, char *b, size_t n) {
                 side += EQE_X_CH(s->x[j][0]) == EQE_CH_SIDE;
             }
         size_t l = strlen(b);
+        /* (0.9.0: a width below 0 is that width with left and right swapped) */
+        const char *sw = s->width_pct < 0 ? "left and right swapped, " : "";
         if (s->mono_hz)
-            snprintf(b + l, n - l, ", width %d%%, mono bass below %d Hz, %d mid and %d side bands", s->width_pct, s->mono_hz,
+            snprintf(b + l, n - l, ", %swidth %d%%, mono bass below %d Hz, %d mid and %d side bands", sw, abs(s->width_pct), s->mono_hz,
                      mid, side);
         else
-            snprintf(b + l, n - l, ", width %d%%, no mono bass, %d mid and %d side bands", s->width_pct, mid, side);
+            snprintf(b + l, n - l, ", %swidth %d%%, no mono bass, %d mid and %d side bands", sw, abs(s->width_pct), mid, side);
     }
 }
 
@@ -1134,6 +1139,7 @@ static void write_status(void) {
                             "untracked=%u\nimports=%d of %d\nhmgapi=%s\n", CPW_VERSION, (int)getpid(), g_name, g_state,
                             (unsigned long long)(g_since / 1000000u), g_ids, open_n, __atomic_load_n(&g_untracked, __ATOMIC_RELAXED),
                             g_slots, g_slots_want, g_hmgapi == 1 ? "yes" : g_hmgapi == 0 ? "no" : "?");
+    if (g_no_pcm) len += (size_t)snprintf(b + len, sizeof(b) - len, "tinyalsa=not imported\n");
     if (g_chained[0]) len += (size_t)snprintf(b + len, sizeof(b) - len, "chained=%s\n", g_chained);
     if (g_replaced[0]) len += (size_t)snprintf(b + len, sizeof(b) - len, "replaced=%s\n", g_replaced);
     if (m != NULL) {
@@ -1990,6 +1996,7 @@ static void swap_imports(void) {
         }
     }
     if (ns == 0) {
+        g_no_pcm = 1;
         note("%s imports none of %s, %s, %s, %s: nothing is watched", CPS_TARGET, k_want[0], k_want[1], k_want[2], k_want[3]);
         return;
     }

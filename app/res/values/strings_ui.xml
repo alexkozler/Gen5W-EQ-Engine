@@ -40,7 +40,7 @@
          right). Room 185 dp at 13 sp bold; shrinks. As said_ch_side. -->
     <string name="xpanel_side">Side</string>
 
-    <!-- Position page, the car from above: the stereo width, over the windshield; %1$s is a number from 0 to 150.
+    <!-- Position page, the car from above: the stereo width, over the windshield; %1$s is a number from 0 to 200.
          Room 155 dp at 14 sp bold, centred; shrinks. -->
     <string name="car_width">Width %1$s%%</string>
     <!-- Position page, left of the car: the car's left side. Room 180 dp at 15 sp; shrinks. -->

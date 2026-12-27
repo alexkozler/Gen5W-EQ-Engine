@@ -6,7 +6,8 @@
 # written. A restart without this step running gives the stock list back.
 #
 # Failsafes:
-#  - Applies only if the stock list is byte-for-byte the one this package was built from (md5).
+#  - Applies only if the stock list is byte-for-byte the one this package was built from (md5, or (0.9.0)
+#    the same text as a copy that md5 checked at an earlier start: see same_text).
 #  - Two-strike rule: it marks "applied" before mounting and "good" after GOOD_AFTER seconds
 #    with no unexpected audio-server restart. A start that never reached "good" is a strike;
 #    two strikes in a row turn EQ Engine off until the app turns it back on.
@@ -49,7 +50,7 @@
 # Toolbox only: no awk, sed, grep, head or busybox.
 
 umask 022
-VER=0.8.8
+VER=0.9.0
 D=/data/eqengine
 S=$D/state
 TARGET=/system/etc/audio_effects.conf
@@ -65,10 +66,12 @@ KEEP_CMD="sh $D/bin/act.sh keep"
 CPW_CMD="sh $D/bin/act.sh cpwboot"
 EXPECT_ORIG=4d98c1b38bd1d9eaf929d9b616c0d118
 EXPECT_OURS=69613834029b0e891c927e5843077c0d
+# (0.9.0) both lists as md5 checked them, for the next start's quick check (same_text, lists_keep)
+CHK=$D/conf/checked
 GOOD_AFTER=45
 # Tests can point these elsewhere.
 [ -n "$EQE_TEST_ROOT" ] && {
-    D=$EQE_TEST_ROOT/data/eqengine; S=$D/state; OURS=$D/conf/audio_effects.conf; LIB=$D/lib/libeqengine.so; SET=$D/settings
+    D=$EQE_TEST_ROOT/data/eqengine; S=$D/state; OURS=$D/conf/audio_effects.conf; LIB=$D/lib/libeqengine.so; SET=$D/settings; CHK=$D/conf/checked
     VHQLIB=$D/lib/libaudio-resampler.so; VHQSUM=$D/conf/libaudio-resampler.md5
     HAL_T=$EQE_TEST_ROOT/system/lib/hw/audio.primary.tcc803x.so
     TARGET=$EQE_TEST_ROOT/system/etc/audio_effects.conf; VENDOR=$EQE_TEST_ROOT/vendor/etc/audio_effects.conf
@@ -84,12 +87,8 @@ PROC=${EQE_PROC:-/proc}
 MOUNT=mount
 [ -z "$EQE_TEST_ROOT" ] && [ -x /system/bin/mount ] && MOUNT=/system/bin/mount
 
-up() { read _u _r < $PROC/uptime; echo "${_u%%.*}"; }
-
-event() {
-    echo "$(up) $*"
-    echo "$(up) $*" >> $S/events.log
-}
+# uptime with its decimals ("3.12"), with no subshell
+up_at() { read _ua _ur < $PROC/uptime; UP_AT=$_ua; }
 
 # (after 0.7.8) NEMESIS 1.17's LivePatch shows a folder in which a package adds a new file through a
 # "farm": a read-only tmpfs of symlinks laid over the folder, each pointing at a view of the stock
@@ -154,6 +153,203 @@ ours() {
 md5of() {
     set -- $(md5 "$1" 2>/dev/null)
     echo "$1"
+}
+
+# (0.9.0) same_text <a> <b>: both files hold the same text (blank lines at the very end aside). The shell reads and compares them itself
+# (mksh: $(<file) starts no program), where md5 is a program started for each file, in the race with the
+# audio server reading its effects list. No answer (1) when they differ, one is missing or empty, or the
+# shell does not know $(<file): the caller then checks with md5 as before.
+same_text() {
+    [ -f "$1" ] && [ -r "$1" ] && [ -f "$2" ] && [ -r "$2" ] || return 1
+    _sa=$(<"$1")
+    [ -n "$_sa" ] || return 1
+    [ "$_sa" = "$(<"$2")" ]
+}
+
+# ---- The overlay first (0.6.9). Android's audio server is started by init at the same moment as
+# NEMESIS (class main, about 2.9 s after power-on) and reads its effects list once, early. Until
+# the mount, this step does only what guards it, with shell builtins (0.9.0: the two md5s only when the
+# lists are not the text they were checked as before): no event lines, no chmod, no housekeeping. Those
+# come right after. (0.9.0) So do the functions they need: the shell reads this file as it goes, and here
+# it has read only what the overlay needs. Keep it that way.
+up_at
+T_START=$UP_AT
+T_MOUNT=""
+SNAP_MS=""
+SNAP_FX=unknown
+T_CHECK=""
+CHECKED=""
+[ -d $S ] || mkdir -p $S
+
+BID=""
+[ -f $PROC/sys/kernel/random/boot_id ] && read BID < $PROC/sys/kernel/random/boot_id
+[ -n "$BID" ] || BID="unknown-${T_START%%.*}"
+
+# Started by NEMESIS right after an install? (postinstall leaves this; only this run uses it)
+FRESH=0
+[ -f $S/fresh_install ] && FRESH=1
+
+STRIKES=0
+[ -f $S/strikes ] && read STRIKES < $S/strikes
+case "$STRIKES" in
+    ''|*[!0-9]*) STRIKES=0 ;;
+esac
+
+# How did the previous start end? (its event line is written after the mount)
+EV_PREV=""
+if [ -f $S/lastboot ]; then
+    read PBID PPHASE < $S/lastboot
+    if [ "$PBID" != "$BID" ]; then
+        case "$PPHASE" in
+            applied|crashed)
+                STRIKES=$((STRIKES + 1))
+                EV_PREV="previous start ended before it was confirmed good ($PPHASE): strike $STRIKES"
+                ;;
+            installed)
+                EV_PREV="previous start was the install's (the running audio server could not load the filter yet): not counted"
+                ;;
+            good)
+                STRIKES=0
+                ;;
+        esac
+        echo $STRIKES > $S/strikes
+    fi
+fi
+
+# A start that lays no overlay: NM_STATE, NM_REASON, NM_PHASE (stop_here after the housekeeping)
+NM_STATE=""
+PRE_MOUNTED=0
+GO=0
+if [ -f $S/disabled ]; then
+    read WHY < $S/disabled
+    NM_STATE=off; NM_REASON="turned off ($WHY). Turn it back on in the EQ Engine app."; NM_PHASE=off
+elif [ $STRIKES -ge 2 ]; then
+    echo "two starts in a row ended before EQ Engine was confirmed good" > $S/disabled
+    NM_STATE=off; NM_REASON="two starts in a row ended before EQ Engine was confirmed good. Turn it back on in the app."; NM_PHASE=off
+elif [ -f $VENDOR ]; then
+    NM_STATE=refused; NM_REASON="this unit has $VENDOR, which Android reads instead; not applying"; NM_PHASE=refused
+elif [ -f $LIB ] && same_text $TARGET $CHK/factory.conf && same_text $OURS $CHK/ours.conf; then
+    # (0.9.0) what the audio server would open is the factory list, so EQ Engine's is not laid over it yet and
+    # neither is another package's: the mount table (read one byte at a time) need not be gone through
+    CHECKED=text
+    GO=1
+elif mounted; then
+    if ours $TARGET $OURS; then
+        # Already applied during this start (the service was restarted, for example by a reinstall).
+        # Only EQ Engine's own list counts (after 0.7.6): another package's file laid over it is
+        # refused, untouched. (If conf/audio_effects.conf ever changes, an update before a restart
+        # would meet the old version's list here: accept its md5 too then.)
+        PRE_MOUNTED=1
+    else
+        NM_STATE=refused; NM_REASON="another package's file is laid over Android's effects list: EQ Engine does not apply itself while it is there, and leaves it alone"; NM_PHASE=refused
+    fi
+elif [ ! -f $LIB ]; then
+    NM_STATE=refused; NM_REASON="the filter library is missing ($LIB)"; NM_PHASE=refused
+elif [ ! -f $OURS ]; then
+    NM_STATE=refused; NM_REASON="EQ Engine's effects list is missing ($OURS)"; NM_PHASE=refused
+else
+    CHECKED=md5
+    O=$(md5of $TARGET)
+    W=""
+    [ "$O" = "$EXPECT_ORIG" ] && W=$(md5of $OURS)
+    if [ "$O" != "$EXPECT_ORIG" ]; then
+        NM_STATE=refused; NM_REASON="Android's effects list is not the one this package was built for (md5 $O); not applying"; NM_PHASE=refused
+    elif [ "$W" != "$EXPECT_OURS" ]; then
+        NM_STATE=refused; NM_REASON="EQ Engine's copy of the effects list is damaged (md5 $W); not applying"; NM_PHASE=refused
+    else
+        GO=1
+    fi
+fi
+if [ $GO = 1 ]; then
+    # Mark first: if the unit restarts during or right after this, the next start counts a
+    # strike. Except right after an install (state/fresh_install, from postinstall): the audio
+    # server that is running then started before the install and cannot load the filter until
+    # it restarts, so that start can never be confirmed good, and restarting the car after
+    # installing is the instruction. That start is marked "installed" and does not count.
+    PHASE=applied
+    [ $FRESH = 1 ] && PHASE=installed
+    echo "$BID $PHASE" > $S/lastboot
+    # (after 0.7.8) on the file the audio server really opens (real_path: a LivePatch farm's)
+    real_path $TARGET
+    if $MOUNT -o bind $OURS $RP; then
+        up_at
+        T_MOUNT=$UP_AT
+    else
+        NM_STATE=refused; NM_REASON="the in-memory overlay could not be mounted"; NM_PHASE=refused
+    fi
+fi
+
+# ---- The overlay is in place (or not to be): the functions for everything else, the look at the audio
+# server first.
+# $1 = pid: FX = ours (EQ Engine's filter is loaded, so it read EQ Engine's list), factory (effect
+# libraries from the factory list and not EQ Engine's) or none (no effect library loaded yet)
+fx_now() {
+    FX=none
+    [ -f $PROC/$1/maps ] || return 0
+    while read _a _p _o _d _i _f; do
+        case "$_f" in
+            # (after 0.7.6: also the previous version's, removed by an update before a restart)
+            */libeqengine.so|*/libeqengine.so" (deleted)") FX=ours; return 0 ;;
+            */soundfx/*) FX=factory ;;
+        esac
+    done < $PROC/$1/maps
+}
+
+# Right after the mount (0.6.10), with builtins only: the audio server's pid and what it has
+# loaded at that moment (SNAP_MS, SNAP_FX, T_CHECK). 0.6.9 looked after the housekeeping, so a list
+# read in between could not be told from one read before the overlay.
+snap_ms() {
+    SNAP_MS=""
+    for _sf in $PROC/[0-9]*/stat; do
+        [ -f $_sf ] || continue
+        _sl=""
+        { read -r _sl < $_sf; } 2>/dev/null
+        case "$_sl" in
+            *" (mediaserver) "*) SNAP_MS=${_sl%% *}; break ;;
+        esac
+    done
+    SNAP_FX=unknown
+    if [ -n "$SNAP_MS" ]; then
+        fx_now $SNAP_MS
+        SNAP_FX=$FX
+    fi
+    up_at
+    T_CHECK=$UP_AT
+}
+
+[ -n "$T_MOUNT" ] && snap_ms
+
+up() { read _u _r < $PROC/uptime; echo "${_u%%.*}"; }
+
+event() {
+    echo "$(up) $*"
+    echo "$(up) $*" >> $S/events.log
+}
+
+# (0.9.0) After the mount: the copies same_text compares with at the next start, checked with md5 at
+# every start and made again when they are missing or do not check out. The factory list is under the
+# overlay then, so its copy is EQ Engine's list without the lines EQ Engine added (each part starts with
+# a "# EQ Engine" line and ends with its closing brace).
+lists_keep() {
+    [ "$(md5of $CHK/factory.conf)" = "$EXPECT_ORIG" ] && [ "$(md5of $CHK/ours.conf)" = "$EXPECT_OURS" ] && return 0
+    rm -rf $CHK
+    mkdir -p $CHK
+    _lk=0
+    while IFS= read -r _ll; do
+        case "$_ll" in
+            "# EQ Engine"*) _lk=1 ;;
+        esac
+        [ $_lk = 0 ] && echo "$_ll"
+        [ "$_ll" = "  }" ] && _lk=0
+    done < $OURS > $CHK/factory.conf
+    cp $OURS $CHK/ours.conf
+    chmod 755 $CHK
+    chmod 644 $CHK/factory.conf $CHK/ours.conf
+    if [ "$(md5of $CHK/factory.conf)" != "$EXPECT_ORIG" ] || [ "$(md5of $CHK/ours.conf)" != "$EXPECT_OURS" ]; then
+        rm -rf $CHK
+        return 1
+    fi
+    return 0
 }
 
 ms_pid() {
@@ -528,9 +724,6 @@ stop_here() {
     exit 0
 }
 
-# uptime with its decimals ("3.12"), with no subshell
-up_at() { read _ua _ur < $PROC/uptime; UP_AT=$_ua; }
-
 # clock ticks (1/100 s, as in /proc/<pid>/stat) -> seconds with two decimals (CS_SECS)
 cs_secs() {
     _ct=$(($1 / 100))
@@ -556,20 +749,6 @@ stat_start() {
     STAT_START=$CS_SECS
 }
 
-# $1 = pid: FX = ours (EQ Engine's filter is loaded, so it read EQ Engine's list), factory (effect
-# libraries from the factory list and not EQ Engine's) or none (no effect library loaded yet)
-fx_now() {
-    FX=none
-    [ -f $PROC/$1/maps ] || return 0
-    while read _a _p _o _d _i _f; do
-        case "$_f" in
-            # (after 0.7.6: also the previous version's, removed by an update before a restart)
-            */libeqengine.so|*/libeqengine.so" (deleted)") FX=ours; return 0 ;;
-            */soundfx/*) FX=factory ;;
-        esac
-    done < $PROC/$1/maps
-}
-
 # (after 0.7.6) EQ Engine's filter is in that process only as the file an update removed: the
 # previous version, until the next car start or audio restart
 maps_old_only() {
@@ -589,28 +768,6 @@ maps_old_only() {
 # audio restarts: state/late_list tells the app, which offers that restart (parked). Not right
 # after an install: that audio server started before EQ Engine existed (expected, and the install
 # says to restart the car).
-# Right after the mount (0.6.10), with builtins only: the audio server's pid and what it has
-# loaded at that moment (SNAP_MS, SNAP_FX, T_CHECK). 0.6.9 looked after the housekeeping, so a list
-# read in between could not be told from one read before the overlay.
-snap_ms() {
-    SNAP_MS=""
-    for _sf in $PROC/[0-9]*/stat; do
-        [ -f $_sf ] || continue
-        _sl=""
-        { read -r _sl < $_sf; } 2>/dev/null
-        case "$_sl" in
-            *" (mediaserver) "*) SNAP_MS=${_sl%% *}; break ;;
-        esac
-    done
-    SNAP_FX=unknown
-    if [ -n "$SNAP_MS" ]; then
-        fx_now $SNAP_MS
-        SNAP_FX=$FX
-    fi
-    up_at
-    T_CHECK=$UP_AT
-}
-
 early_check() {
     _ms=$SNAP_MS
     stat_start $$
@@ -643,6 +800,7 @@ early_check() {
         echo "step_start=$T_START"
         echo "step_process=$T_PROC"
         echo "overlay_at=$T_MOUNT"
+        echo "lists_checked_by=$CHECKED"
         echo "checked_at=$T_CHECK"
         echo "audio_server_pid=$_ms"
         echo "audio_server_start=$MS_START"
@@ -651,7 +809,7 @@ early_check() {
         echo "fresh_install=$FRESH"
     } > $S/boot_timing
     chmod 644 $S/boot_timing
-    event "timing: this step started at ${T_START} s (its process at ${T_PROC:-?} s), the overlay was in place at ${T_MOUNT} s; Android's audio server (pid ${_ms:-not found}) started at ${MS_START:-?} s and had loaded at ${T_CHECK:-?} s: $_fxt"
+    event "timing: this step started at ${T_START} s (its process at ${T_PROC:-?} s), the overlay was in place at ${T_MOUNT} s (lists checked by $CHECKED); Android's audio server (pid ${_ms:-not found}) started at ${MS_START:-?} s and had loaded at ${T_CHECK:-?} s: $_fxt"
     if [ "$RESULT" = late ] && [ $FRESH = 0 ]; then
         echo "$BID $_ms" > $S/late_list
         chmod 644 $S/late_list
@@ -659,105 +817,6 @@ early_check() {
         event "Android's audio server ($_ms) read the factory effects list before the overlay was in place: EQ Engine is not active this start. Restart Android audio once (parked); the EQ Engine app offers it"
     fi
 }
-
-# ---- The overlay first (0.6.9). Android's audio server is started by init at the same moment as
-# NEMESIS (class main, about 2.9 s after power-on) and reads its effects list once, early. Until
-# the mount, this step does only what guards it, with shell builtins where it can (two md5s are
-# the exception): no event lines, no chmod, no housekeeping. Those come right after.
-up_at
-T_START=$UP_AT
-T_MOUNT=""
-SNAP_MS=""
-SNAP_FX=unknown
-T_CHECK=""
-[ -d $S ] || mkdir -p $S
-
-BID=""
-[ -f $PROC/sys/kernel/random/boot_id ] && read BID < $PROC/sys/kernel/random/boot_id
-[ -n "$BID" ] || BID="unknown-${T_START%%.*}"
-
-# Started by NEMESIS right after an install? (postinstall leaves this; only this run uses it)
-FRESH=0
-[ -f $S/fresh_install ] && FRESH=1
-
-STRIKES=0
-[ -f $S/strikes ] && read STRIKES < $S/strikes
-case "$STRIKES" in
-    ''|*[!0-9]*) STRIKES=0 ;;
-esac
-
-# How did the previous start end? (its event line is written after the mount)
-EV_PREV=""
-if [ -f $S/lastboot ]; then
-    read PBID PPHASE < $S/lastboot
-    if [ "$PBID" != "$BID" ]; then
-        case "$PPHASE" in
-            applied|crashed)
-                STRIKES=$((STRIKES + 1))
-                EV_PREV="previous start ended before it was confirmed good ($PPHASE): strike $STRIKES"
-                ;;
-            installed)
-                EV_PREV="previous start was the install's (the running audio server could not load the filter yet): not counted"
-                ;;
-            good)
-                STRIKES=0
-                ;;
-        esac
-        echo $STRIKES > $S/strikes
-    fi
-fi
-
-# A start that lays no overlay: NM_STATE, NM_REASON, NM_PHASE (stop_here after the housekeeping)
-NM_STATE=""
-PRE_MOUNTED=0
-if [ -f $S/disabled ]; then
-    read WHY < $S/disabled
-    NM_STATE=off; NM_REASON="turned off ($WHY). Turn it back on in the EQ Engine app."; NM_PHASE=off
-elif [ $STRIKES -ge 2 ]; then
-    echo "two starts in a row ended before EQ Engine was confirmed good" > $S/disabled
-    NM_STATE=off; NM_REASON="two starts in a row ended before EQ Engine was confirmed good. Turn it back on in the app."; NM_PHASE=off
-elif [ -f $VENDOR ]; then
-    NM_STATE=refused; NM_REASON="this unit has $VENDOR, which Android reads instead; not applying"; NM_PHASE=refused
-elif mounted && ours $TARGET $OURS; then
-    # Already applied during this start (the service was restarted, for example by a reinstall).
-    # Only EQ Engine's own list counts (after 0.7.6): another package's file laid over it goes on
-    # to the checks below and is refused, untouched. (If conf/audio_effects.conf ever changes, an
-    # update before a restart would meet the old version's list here: accept its md5 too then.)
-    PRE_MOUNTED=1
-elif mounted; then
-    NM_STATE=refused; NM_REASON="another package's file is laid over Android's effects list: EQ Engine does not apply itself while it is there, and leaves it alone"; NM_PHASE=refused
-elif [ ! -f $LIB ]; then
-    NM_STATE=refused; NM_REASON="the filter library is missing ($LIB)"; NM_PHASE=refused
-elif [ ! -f $OURS ]; then
-    NM_STATE=refused; NM_REASON="EQ Engine's effects list is missing ($OURS)"; NM_PHASE=refused
-else
-    O=$(md5of $TARGET)
-    W=""
-    [ "$O" = "$EXPECT_ORIG" ] && W=$(md5of $OURS)
-    if [ "$O" != "$EXPECT_ORIG" ]; then
-        NM_STATE=refused; NM_REASON="Android's effects list is not the one this package was built for (md5 $O); not applying"; NM_PHASE=refused
-    elif [ "$W" != "$EXPECT_OURS" ]; then
-        NM_STATE=refused; NM_REASON="EQ Engine's copy of the effects list is damaged (md5 $W); not applying"; NM_PHASE=refused
-    else
-        # Mark first: if the unit restarts during or right after this, the next start counts a
-        # strike. Except right after an install (state/fresh_install, from postinstall): the audio
-        # server that is running then started before the install and cannot load the filter until
-        # it restarts, so that start can never be confirmed good, and restarting the car after
-        # installing is the instruction. That start is marked "installed" and does not count.
-        PHASE=applied
-        [ $FRESH = 1 ] && PHASE=installed
-        echo "$BID $PHASE" > $S/lastboot
-        # (after 0.7.8) on the file the audio server really opens (real_path: a LivePatch farm's)
-        real_path $TARGET
-        if $MOUNT -o bind $OURS $RP; then
-            up_at
-            T_MOUNT=$UP_AT
-            snap_ms
-        else
-            NM_STATE=refused; NM_REASON="the in-memory overlay could not be mounted"; NM_PHASE=refused
-        fi
-    fi
-fi
 
 # ---- Housekeeping (after the mount)
 chmod 755 $D $S
@@ -780,6 +839,8 @@ _rb=""
 if [ "$_rb" != "$BID" ]; then
     # the previous start's timing and late-list note
     rm -f $S/late_list $S/boot_timing
+    # what Android played, and whether CarPlay played through Android (act.sh play_tick)
+    rm -f $S/playing $S/playing.tmp $S/cp_android
     rm -f $S/resampler.log $S/resampler.log.1 $S/resampler_now.log $S/last_restart $S/expected_restart $S/restart_as.log
     rm -rf $S/restart.lock $S/cpwatch.lock
     # Lab tests and the 48 kHz switch are in memory: a new start has neither
@@ -855,6 +916,23 @@ if [ -f $S/cpw_want ]; then
 $_cpo
 EOL
 fi
+# (0.9.0) the lists' copies for the next start's quick check: last, nothing at this start waits for them
+if [ $PRE_MOUNTED = 0 ]; then
+    lists_keep || event "the effects lists could not be kept for a quick check at the next start; it checks them with md5"
+fi
+# (0.9.0) NEMESIS stops this step at an update, an uninstall and when EQ Engine is turned back on: a
+# TERM to this shell, and a KILL 0.2 s later. The car's shell (mksh) ends on a TERM it has no trap for by
+# sending it on to every program this step started. The 48 kHz keeper has to outlast the step: at an
+# uninstall it puts 44.1 kHz back, and a rate change under way needs it and its helper to the end. So TERM
+# has a trap, and then nothing is sent on. From here only, where the keeper is started: a stop before this
+# ends everything, as it should. (The pause below is built into the car's shell, so the trap runs at once. A
+# shell that waits for a program then gets the KILL, and that is not sent on either.)
+step_stop() {
+    stop_capture
+    event "the boot step was stopped"
+    exit 0
+}
+trap step_stop TERM
 LASTR=0
 LASTWD=0
 LASTCH=0
